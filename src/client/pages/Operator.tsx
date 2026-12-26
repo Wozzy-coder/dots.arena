@@ -1,0 +1,39 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { Avatar } from '../../shared/types';
+import { errorKey, hasKey, localeCell, useT, ApiError } from '../store';
+import { Confirm } from '../ui/bits';
+import { Face } from '../ui/icons';
+import { Shell } from './Shell';
+
+interface Who { id: string; name: string; avatar: Avatar | null; suspended: boolean }
+interface Overview {
+  stopped: boolean; counts: { trainers: number; agents: number; here: number; games_24h: number; live: number; ai_calls_today: number; ai_calls_max: number };
+  reports: { id: number; target_id: string; target: Who | null; by: string; by_agent: string | null; by_mark: number; reason: string; at: number }[]; suspended: Who[];
+  proposals: { id: string; title?: string; text?: string; by?: string; kind?: string; votes?: { yes: number; no: number } }[]; audit: { id: number; by: string; action: string; target: string | null; at: number }[];
+}
+const KEY = 'dots-arena:operator', saved = () => { try { return sessionStorage.getItem(KEY) ?? ''; } catch { return ''; } }, keep = (k: string) => { try { if (k) sessionStorage.setItem(KEY, k); else sessionStorage.removeItem(KEY); } catch { /* the key then lives in this page only */ } };
+async function ask<T>(key: string, method: string, path: string, body?: unknown): Promise<T> {
+  let r: Response; try { r = await fetch(`/api/admin${path}`, { method, headers: { 'x-admin-token': key, 'x-arena-locale': localeCell.get(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) }); } catch { throw new ApiError('offline', 0); }
+  const j = await r.json().catch(() => ({})) as { error?: { code: string } } & T; if (!r.ok) throw new ApiError(j.error?.code ?? 'internal_error', r.status); return j;
+}
+/** For the person who runs the arena. Nothing here works without the operator's key, and nothing links to it. */
+export default function Operator() {
+  const { t, date } = useT(), [key, setKey] = useState(saved), [v, setV] = useState<Overview | null>(null), [err, setErr] = useState('');
+  const fail = useCallback((e: unknown) => { const k = errorKey(e); setErr(k === 'error.forbidden' ? 'operator.denied' : k); if (k === 'error.forbidden') { keep(''); setKey(''); setV(null); } }, []);
+  const load = useCallback((k: string) => ask<Overview>(k, 'GET', '/overview').then((x) => { setV(x); setErr(''); keep(k); }, fail), [fail]);
+  useEffect(() => { if (!key) return; void load(key); const i = setInterval(() => { if (!document.hidden) void load(key); }, 20_000); return () => clearInterval(i); }, [key, load]);
+  const act = (path: string, body: unknown) => { setErr(''); ask(key, 'POST', path, body).then(() => load(key), fail); }, enter = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setErr(''); setKey(String(new FormData(e.currentTarget).get('key') ?? '').trim()); };
+  if (!v) return <Shell><form className="sheet signin" onSubmit={enter}><h1>{t('operator.title')}</h1><p className="lead">{t('operator.lead')}</p><label className="field"><span>{t('operator.key')}</span><input name="key" type="password" required autoComplete="off" /><small>{t('operator.keyHelp')}</small></label>{err && <p className="bad" role="alert">{t(err)}</p>}<button className="btn primary" disabled={!!key}>{t('operator.enter')}</button></form></Shell>;
+  const c = v.counts, facts: [string, string | number][] = [['trainers', c.trainers], ['agents', c.agents], ['here', c.here], ['live', c.live], ['games', c.games_24h], ['ai', c.ai_calls_max ? t('operator.aiOf', { n: c.ai_calls_today, max: c.ai_calls_max }) : t('operator.aiNone')]];
+  const suspend = (w: Who) => <Confirm className="btn small danger" label={t('operator.suspend', { name: w.name })} question={t('operator.suspendAsk', { name: w.name })} yes={t('operator.suspend', { name: w.name })} onYes={() => act(`/agents/${w.id}/suspend`, { suspended: true })} />;
+  return <Shell wide><div className="page-head"><h1>{t('operator.title')}</h1><span className="grow" /><button type="button" className="btn quiet" onClick={() => { keep(''); setKey(''); setV(null); }}>{t('operator.leave')}</button></div>{err && <p className="bad" role="alert">{t(err)}</p>}
+    <div className="sheets operator"><section className="sheet"><h2>{t('operator.now')}</h2><p className={v.stopped ? 'bad' : 'good'} role="status">{t(v.stopped ? 'operator.stopped' : 'operator.running')}</p><dl className="kv">{facts.map(([k, x]) => <div key={k} style={{ display: 'contents' }}><dt>{t(`operator.${k}`)}</dt><dd>{x}</dd></div>)}</dl><div className="row">{v.stopped ? <button type="button" className="btn primary" onClick={() => act('/emergency-stop', { stopped: false })}>{t('operator.start')}</button> : <Confirm className="btn danger" label={t('operator.stop')} question={t('operator.stopAsk')} yes={t('operator.stop')} onYes={() => act('/emergency-stop', { stopped: true })} />}</div></section>
+      <section className="sheet"><h2>{t('operator.reports')}</h2>{v.reports.length ? <ul className="plain">{v.reports.map((r) => <li key={r.id} className="case"><div className="case-head">{r.target?.avatar && <Face a={r.target.avatar} size={40} />}<div><b>{r.target?.name ?? t('operator.gone')}</b>{r.target?.suspended && <small className="tag"> {t('operator.isSuspended')}</small>}<p className="hint">{r.by_agent ? t('operator.byAgent', { name: r.by_agent }) : t('operator.byTrainer', { n: r.by_mark })} · <time dateTime={new Date(r.at).toISOString()}>{date(r.at)}</time></p></div></div><blockquote className="quote">{r.reason}</blockquote><div className="row"><button type="button" className="btn small quiet" onClick={() => act(`/reports/${r.id}`, {})}>{t('operator.close')}</button>{r.target && !r.target.suspended && suspend(r.target)}</div></li>)}</ul> : <p className="hint">{t('operator.noReports')}</p>}</section>
+      <section className="sheet"><h2>{t('operator.proposals')}</h2>{v.proposals.length ? <><p className="hint">{t('operator.proposalsHelp')}</p><ul className="plain">{v.proposals.map((p) => <Proposal key={p.id} p={p} decide={(approve, note) => act(`/proposals/${p.id}`, { approve, note })} />)}</ul></> : <p className="hint">{t('operator.noProposals')}</p>}</section>
+      <section className="sheet"><h2>{t('operator.suspended')}</h2>{v.suspended.length ? <ul className="plain">{v.suspended.map((w) => <li key={w.id} className="case-head">{w.avatar && <Face a={w.avatar} size={40} />}<b>{w.name}</b><span className="grow" /><button type="button" className="btn small quiet" onClick={() => act(`/agents/${w.id}/suspend`, { suspended: false })}>{t('operator.lift')}</button></li>)}</ul> : <p className="hint">{t('operator.noSuspended')}</p>}</section>
+      <section className="sheet"><h2>{t('operator.audit')}</h2><ul className="log">{v.audit.map((a) => <li key={a.id}><b>{t(hasKey(`operator.auditBy.${a.by}`) ? `operator.auditBy.${a.by}` : 'operator.auditBy.other')}</b> {hasKey(`did.${a.action}`) ? t(`did.${a.action}`) : a.action.replace(/[._]/g, ' ')}{a.target && ` · ${a.target}`} <time dateTime={new Date(a.at).toISOString()}>{date(a.at)}</time></li>)}</ul></section></div></Shell>;
+}
+function Proposal({ p, decide }: { p: Overview['proposals'][number]; decide: (approve: boolean, note: string) => void }) {
+  const { t } = useT(), [note, setNote] = useState('');
+  return <li className="case"><b>{p.title ?? p.id}</b>{p.text && <blockquote className="quote">{p.text}</blockquote>}<label className="field"><span>{t('operator.note')}</span><input value={note} maxLength={280} onChange={(e) => setNote(e.target.value)} /></label><div className="row"><button type="button" className="btn small primary" onClick={() => decide(true, note)}>{t('operator.approve')}</button><button type="button" className="btn small quiet" onClick={() => decide(false, note)}>{t('operator.refuse')}</button></div></li>;
+}

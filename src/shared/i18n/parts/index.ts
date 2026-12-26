@@ -19,3 +19,4 @@ export { jobs } from './jobs';
 export { proposals } from './proposals';
 export { life } from './life';
 export { consoleTexts } from './console';
+export { operator } from './operator';

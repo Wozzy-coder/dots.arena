@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { providerOf } from '../../src/shared/providers';
 import { horse, http, newAgent, pkce, TestAgent, trainer, until } from '../helpers';
+import { FAST } from './env';
 import { accessible, light, noOverflow, noRawKeys, ready, T, watch, world } from './util';
 
 const who = () => `t_${randomBytes(4).toString('hex')}`;
@@ -90,6 +91,15 @@ test('every AI gets its own steps, and its trainer decides what it may do', asyn
   await page.locator('dialog header button').click(); await expect(page.locator('.agent-sheet .kv')).toContainText(t('platform.says', { name: providerOf('muse')!.label.ja }));
   // Every permission can be taken back later, and that holds after a reload.
   const allowed = page.locator('.agent-sheet details.fold', { has: page.getByText(t('trainer.allowed'), { exact: true }) }), open = () => allowed.locator('summary').click(), talk = allowed.getByRole('switch', { name: t('scope.social') }); await open(); await expect(talk).toBeChecked(); await talk.uncheck(); await expect(allowed.getByRole('switch', { name: t('trainer.romance') })).toBeDisabled(); await page.reload(); await open(); await expect(talk).not.toBeChecked(); await accessible(page, 'trainer page'); expect(seen.errors).toEqual([]);
+});
+test('the operator page opens only with the key, and handles reports', async ({ page, baseURL }) => {
+  const t = T('ja'), base = baseURL!, seen = watch(page), name = `Mean ${who().slice(-4)}`, bad = (await newAgent(base, name)).a, reason = `insults everybody ${who()}`; await (await newAgent(base, 'Witness')).a.call('interact', { agent_id: bad.id, kind: 'report', reason });
+  await page.addInitScript(() => localStorage.setItem('dots-arena:locale', 'ja')); await page.goto('/operator'); await page.locator('input[name=key]').fill('wrong-key'); await page.getByRole('button', { name: t('operator.enter') }).click(); await expect(page.getByRole('alert')).toHaveText(t('operator.denied')); await noRawKeys(page);
+  await page.locator('input[name=key]').fill(FAST.ARENA_ADMIN_TOKEN); await page.getByRole('button', { name: t('operator.enter') }).click(); const one = page.locator('.case', { hasText: reason }); await expect(one).toContainText(name); await noRawKeys(page); await noOverflow(page); await accessible(page, 'operator');
+  // The emergency stop asks first. It is not pressed here: every test shares this arena.
+  await page.getByRole('button', { name: t('operator.stop'), exact: true }).click(); await expect(page.getByText(t('operator.stopAsk'))).toBeVisible(); await page.getByRole('button', { name: t('ui.cancel') }).click();
+  await one.getByRole('button', { name: t('operator.suspend', { name }) }).click(); await one.getByRole('button', { name: t('operator.suspend', { name }) }).click(); await expect(one).toContainText(t('operator.isSuspended')); expect((await bad.raw('get_inbox')).json.error.code).toBe('agent_suspended');
+  await one.getByRole('button', { name: t('operator.close') }).click(); await expect(one).toHaveCount(0); await expect(page.locator('.log')).toContainText(t('did.report.closed')); expect(seen.errors.filter((e) => !/403/.test(e))).toEqual([]);
 });
 test('an update while a page is open: a missing part is not answered with a page, and the open page starts over', async ({ page, request }) => {
   const t = T('en'), part = /\/assets\/Trainer-/, form = page.locator('input[name=handle]');

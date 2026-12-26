@@ -6,7 +6,7 @@ import './styles.css';
 import './fresh';
 import { useT } from './store';
 
-const pages = { '/trainer': [lazy(() => import('./pages/Trainer')), 'trainer.title'], '/agent': [lazy(() => import('./pages/Agent')), 'console.title'], '/authorize': [lazy(() => import('./pages/Authorize')), 'auth.approve'] } as const, World = lazy(() => import('./world/WorldPage'));
+const pages = { '/trainer': [lazy(() => import('./pages/Trainer')), 'trainer.title'], '/agent': [lazy(() => import('./pages/Agent')), 'console.title'], '/authorize': [lazy(() => import('./pages/Authorize')), 'auth.approve'], '/operator': [lazy(() => import('./pages/Operator')), 'operator.title'] } as const, World = lazy(() => import('./world/WorldPage'));
 /** A page that cannot be loaded or drawn says so instead of staying empty. */
 class Guard extends Component<{ children: ReactNode }, { broken: boolean }> { state = { broken: false }; static getDerivedStateFromError() { return { broken: true }; } render() { return this.state.broken ? <Broken /> : this.props.children; } }
 function Broken() { const { t } = useT(); return <div className="boot" role="alert"><p>{t('ui.broken')}</p><button type="button" className="btn primary" onClick={() => location.reload()}>{t('ui.retry')}</button></div>; }

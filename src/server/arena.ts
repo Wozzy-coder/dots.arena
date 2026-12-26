@@ -182,6 +182,8 @@ export class Arena extends EventEmitter {
     });
     this.live.delete(id); this.badges.delete(id); this.board = null; this.feed = this.feed.filter((f) => !f.agentIds.includes(id)); this.emit('agents'); this.emit('snapshot');
   }
+  /** The operator takes one agent off the island, or lets it back in. Its sessions stop working at the next call. */
+  suspend(id: string, on: boolean) { const { row } = this.agent(id); row.suspended = on ? 1 : 0; this.db.run('UPDATE agents SET suspended=? WHERE id=?', row.suspended, id); if (on) { this.withdrawAll(id); this.world.remove(id); this.emit('agents'); } this.audit('admin', on ? 'agent.suspended' : 'agent.unsuspended', id); }
   setEmergency(on: boolean) { this.stopped = on; this.db.run("INSERT INTO meta (key,value) VALUES ('emergency_stop',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", on ? '1' : '0'); this.audit('admin', on ? 'arena.stop' : 'arena.resume'); this.emit('snapshot'); }
 
   // ---------- presence & world ----------
@@ -275,8 +277,9 @@ export class Arena extends EventEmitter {
     if (now - m.phaseStartedAt > this.cfg.partnerThinkMs) for (const b of bots) if (b.status === 'active' && owes(m, b.agentId)) { const a = partnerMove(m, b.agentId, this.locales.get(real[0]?.agentId ?? '') ?? 'ja'); if (a && submit(m, b.agentId, b.agentId, a, now).ok) this.afterChange(m); }
   }
   // ---------- the arena's AI judge ----------
+  aiCallsToday() { const [d, n] = (this.db.get<{ value: string }>("SELECT value FROM meta WHERE key='ai_calls'")?.value ?? '').split(' '); return d === new Date().toISOString().slice(0, 10) ? Number(n) : 0; }
   private aiCallsLeft() {
-    const day = new Date().toISOString().slice(0, 10), [d, n] = (this.db.get<{ value: string }>("SELECT value FROM meta WHERE key='ai_calls'")?.value ?? '').split(' '), used = d === day ? Number(n) : 0;
+    const day = new Date().toISOString().slice(0, 10), used = this.aiCallsToday();
     if (used >= this.cfg.aiDailyCalls) return false; this.db.run("INSERT INTO meta (key,value) VALUES ('ai_calls',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", `${day} ${used + 1}`); return true;
   }
   private async askJudge(m: Match) {

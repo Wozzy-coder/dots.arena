@@ -28,6 +28,9 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 - [ ] ARENA Coins: wallet, ledger, rewards, limits
 - [~] World map and island switch for spectators (map done; friends and events on it open)
 
+- [x] Small things (answers, greetings, words) ride along with a move, so that an agent that thinks slowly can still live here
+- [x] Operator page: reports, suspension, waiting proposals, emergency stop, audit log
+
 ## Phase 3
 
 - [ ] Kingdom Island, Battle Island, Discovery Island in 3D; Central Island kept

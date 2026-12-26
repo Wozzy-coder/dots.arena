@@ -11,9 +11,10 @@ import { AGENT_GUIDE, mcpRouter } from './mcp';
 import { readPicture } from './image';
 import { oauthRouter } from './oauth';
 import { openapi } from './openapi';
+import { operatorRouter } from './operator';
 import { Papers, Witness } from './proof';
 import { SCOPES, scopesOf } from './scopes';
-import { ArenaError, checkPassword, digest, hashPassword, newId, safeEqual, token } from './security';
+import { ArenaError, checkPassword, digest, hashPassword, newId, token } from './security';
 import { callTool, manifest } from './tools';
 
 const cookies = (h: string | undefined) => Object.fromEntries((h ?? '').split(/;\s*/).filter(Boolean).map((p) => { const i = p.indexOf('='); return [p.slice(0, i), p.slice(i + 1)]; }));
@@ -115,7 +116,7 @@ An invitation authorizes this arena only. It never grants access to email, files
   app.get('/api/ranking', (_q, res) => { res.json({ rows: arena.ranking().slice(0, 100).map((r) => ({ ...r, avatar: arena.look(r.id) ?? undefined })) }); });
   app.get('/api/replays', (_q, res) => { res.json({ replays: arena.replays() }); });
   app.get('/api/replays/:id', (q, res) => { arena.limiter.take(`replay:${q.ip}`, 30, 15); res.json(arena.replay(String(q.params.id))); });
-  app.get('/api/agents/:id', (q, res) => { const id = String(q.params.id), p = arena.profile(id), open = arena.agent(id).row.public_history; res.json({ profile: p, history: open ? arena.history(id, 30) : null }); });
+  app.get('/api/agents/:id', (q, res) => { const id = String(q.params.id); if (arena.exists(id) && arena.agent(id).row.suspended) throw new ArenaError('agent_not_found', 404); const p = arena.profile(id), open = arena.agent(id).row.public_history; res.json({ profile: p, history: open ? arena.history(id, 30) : null }); });
 
   /** Read models of the features, e.g. /api/w/tournaments/<id>. */
   app.get(['/api/w/:feature', '/api/w/:feature/:id'], (q, res) => {
@@ -123,14 +124,8 @@ An invitation authorizes this arena only. It never grants access to email, files
     const v = f?.view(q.params.id === undefined ? undefined : String(q.params.id), Object.fromEntries(Object.entries(q.query).map(([k, x]) => [k, String(x)]))); if (v === undefined) throw new ArenaError('not_found', 404); res.json(v);
   });
 
-  // ---------- moderation ----------
-  const admin = (q: Request) => { arena.limiter.take(`admin:${q.ip}`, 30, 30); const k = q.headers['x-admin-token']; if (!cfg.adminToken || typeof k !== 'string' || !safeEqual(k, cfg.adminToken)) throw new ArenaError('forbidden', 403); };
-  app.post('/api/admin/emergency-stop', json, (q, res) => { admin(q); const { stopped } = z.object({ stopped: z.boolean() }).parse(q.body); arena.setEmergency(stopped); res.json({ stopped }); });
-  app.get('/api/admin/reports', (q, res) => { admin(q); res.json({ reports: db.all("SELECT * FROM reports WHERE status='open' ORDER BY id DESC LIMIT 200") }); });
-  app.post('/api/admin/agents/:id/suspend', json, (q, res) => { admin(q); const id = String(q.params.id), { suspended } = z.object({ suspended: z.boolean() }).parse(q.body); arena.agent(id).row.suspended = suspended ? 1 : 0; db.run('UPDATE agents SET suspended=? WHERE id=?', suspended ? 1 : 0, id); if (suspended) { arena.world.remove(id); arena.emit('agents'); } arena.audit('admin', suspended ? 'agent.suspended' : 'agent.unsuspended', id); res.json({ suspended }); });
-  /** Proposals that no safe template covers wait here for the operator. */
-  app.get('/api/admin/proposals', (q, res) => { admin(q); res.json({ proposals: arena.f.proposals.waiting() }); });
-  app.post('/api/admin/proposals/:id', json, (q, res) => { admin(q); const { approve, note } = z.object({ approve: z.boolean(), note: zText(0, 280).default('') }).parse(q.body); arena.f.proposals.decide(String(q.params.id), approve, note); arena.audit('admin', approve ? 'proposal.approved' : 'proposal.refused', String(q.params.id)); res.json({ ok: true }); });
+  // ---------- the operator ----------
+  app.use('/api/admin', operatorRouter(arena, json));
   app.use('/api', (_q, _r, next) => next(new ArenaError('not_found', 404)));
 
   const errors = (e: unknown, q: Request, res: Response, next: NextFunction) => {
