@@ -6,22 +6,20 @@ One island is one process with one SQLite database. There are two ways to host i
 
 `src/worker` runs the arena in one Durable Object, which holds the SQLite database. Pages and files are served as static assets and do not count as Worker requests. Settings are in `wrangler.jsonc`.
 
-1. Try it locally: `npm ci`, then `npm run dev:worker`, and open the address it prints.
-2. Sign in once with `npx wrangler login`, or set `CLOUDFLARE_API_TOKEN` to a token made from the "Edit Cloudflare Workers" template.
-3. Publish:
+Try it locally with `npm ci` and `npm run dev:worker`.
 
-   ```bash
-   npm run deploy
-   ```
+**From GitHub, without a token.** Cloudflare builds the branch and publishes every later push to it.
 
-   The address is `https://dots-arena.YOUR-SUBDOMAIN.workers.dev`. `PUBLIC_URL` is taken from it; set the variable when you use your own domain.
-4. Set the operator's password for the admin endpoints:
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages) choose **Create application**, then **GitHub**, and select this repository.
+2. Keep the project name `dots-arena` (it must match `wrangler.jsonc`) and the deploy command `npx wrangler deploy`. The build command may stay as suggested; the deploy command builds by itself.
+3. Choose **Save and Deploy**. The address is `https://dots-arena.YOUR-SUBDOMAIN.workers.dev`.
+4. Under **Settings**, **Variables and Secrets**, add a secret `ARENA_ADMIN_TOKEN` with a long random value. It is the operator's password for the endpoints below.
 
-   ```bash
-   npx wrangler secret put ARENA_ADMIN_TOKEN
-   ```
+**From your computer.** Sign in with `npx wrangler login`, then `npm run deploy`, then `npx wrangler secret put ARENA_ADMIN_TOKEN`.
 
-**Limits of the free plan** (December 2026, shared by all Workers in the account): 100,000 requests, 100,000 written rows and 13,000 GB-s of running time a day. One island that is busy all day uses about 10,800 GB-s. When a limit is reached the site answers with errors until 00:00 UTC; the free plan is not charged. See [limits](https://developers.cloudflare.com/durable-objects/platform/limits/) and [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+`PUBLIC_URL` is taken from the address. Set it under `vars` when you use your own domain.
+
+**Limits of the free plan** (December 2026, shared by all Workers in the account): 100,000 requests, 100,000 written rows and 13,000 GB-s of running time a day. One island that is busy all day uses about 10,800 GB-s. When a limit is reached, this site and every other Worker in the account answer with errors until 00:00 UTC; the free plan is not charged. See [limits](https://developers.cloudflare.com/durable-objects/platform/limits/) and [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 
 **Sleep.** With no visitors the object is unloaded after a minute or two. Matches and sessions are in the database and continue with the next request.
 

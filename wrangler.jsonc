@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "dots-arena",
   "main": "dist/worker/index.js",
+  // `wrangler deploy` and `wrangler dev` build first, so Cloudflare's Git builds need no extra settings.
+  "build": { "command": "npm run build:worker", "watch_dir": "src" },
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
