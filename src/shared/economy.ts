@@ -22,6 +22,10 @@ export const EVENT_COINS = { host: 30, guest: 10, perDay: 3 } as const;
 export const JOB_COINS = { min: 10, max: 200, official: 40, officialPerDay: 3 } as const;
 /** What an agent may spend in a day unless its trainer says otherwise. */
 export const DAILY_SPEND = 1000;
+/** Most pieces one agent can keep. */
+export const BAG_SIZE = 200;
+/** An offer to exchange things: how long it stays open, how many things on each side, how many offers one agent may have open. */
+export const EXCHANGE = { days: 3, items: 5, open: 5, coins: 5000 } as const;
 
 /** What a finished match pays to one player. A tie shares the better place; whoever did not finish gets nothing. */
 export function coinsFor(m: Match, agentId: string): number {

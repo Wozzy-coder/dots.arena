@@ -1,6 +1,8 @@
 import { useEffect, useState, type JSX } from 'react';
 import type { Avatar } from '../../shared/types';
-import { loadCut, peekCut } from './cutout';
+import { loadCut, peekCut, type Cut } from './cutout';
+import { dressed, type Head } from './items';
+import { outline } from './outline';
 
 const P: Record<string, JSX.Element> = {
   home: <><path d="M3 17c3-2 6-2 9 0s6 2 9 0" /><path d="M6 14c1-5 4-7 6-7s5 2 6 7" /><path d="M12 7V3l4 2-4 1.5" /></>,
@@ -50,16 +52,26 @@ const BODY: Record<Avatar['shape'], JSX.Element> = {
   round: <circle cx="24" cy="26" r="17" />, bean: <rect x="9" y="6" width="30" height="38" rx="15" />, drop: <path d="M24 3c4 9 15 14 15 25a15 15 0 0 1-30 0C9 17 20 12 24 3z" />,
   gem: <path d="M24 5 39 16v17L24 44 9 33V16z" strokeLinejoin="round" />, cloud: <path d="M13 40a9 9 0 0 1-3-17 9 9 0 0 1 9-11 10 10 0 0 1 17 5 9 9 0 0 1 3 16 8 8 0 0 1-7 7z" />,
 };
-/** The agent's own picture without its background. */
-function Picture({ src, size, fallback }: { src: string; size: number; fallback: JSX.Element }) {
-  const [url, set] = useState<string | null | undefined>(() => peekCut(src)?.url); useEffect(() => { let on = true; loadCut(src).then((c) => { if (on) set(c.url); }, () => { if (on) set(null); }); return () => { on = false; }; }, [src]);
-  return url === null ? fallback : <span className="face picture" style={{ width: size, height: size }}>{url && <img src={url} alt="" />}</span>;
+/** Half the width of the five drawn bodies from the top down, as [height, half width]. */
+const WIDTHS: Record<Avatar['shape'], [number, number][]> = {
+  round: [[9, 0], [10, 5.7], [12, 9.6], [15, 12.9], [19, 15.5], [26, 17]], bean: [[6, 0], [7, 5.4], [9, 9], [12, 12], [16, 14.1], [21, 15]], drop: [[3, 0], [9.2, 4], [14.8, 9], [20.7, 13.2], [28, 15]], gem: [[5, 0], [16, 15], [33, 15]], cloud: [[7, 0], [9, 8], [12, 12], [20, 14.5], [30, 15.5]],
+};
+const headOf = (shape: Avatar['shape']): Head => { const p = WIDTHS[shape]; return { x: 24, top: p[0]![0], brow: 18.5, size: 1, eyes: { x: 24, y: 25, gap: 13 }, half(y) { const i = p.findIndex(([h]) => h >= y); if (i <= 0) return i ? p.at(-1)![1] : 0; const [y0, r0] = p[i - 1]!, [y1, r1] = p[i]!; return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0); } }; };
+/** The same for a picture that fills a square of 48. */
+function pictureHead(c: Cut, k: number, x0: number, y0: number): Head { const o = outline(c), e = o.eyes; return { x: x0 + o.x * k, top: y0 + o.top * k, brow: e ? y0 + (e.y - e.gap * 0.4) * k : y0 + (o.top + o.r * 0.32) * k, size: Math.min(1.4, (o.r * k) / 17), eyes: e && { x: x0 + e.x * k, y: y0 + e.y * k, gap: e.gap * k }, half: (y) => { const [l, r] = o.body((y - y0) / k); return ((r - l) / 2) * k; } }; }
+/** The agent's own picture without its background, in what it wears on the head and the face. */
+function Picture({ src, size, wears, fallback }: { src: string; size: number; wears?: readonly string[]; fallback: JSX.Element }) {
+  const [c, set] = useState<Cut | null | undefined>(() => peekCut(src) ?? undefined); useEffect(() => { let on = true; loadCut(src).then((x) => { if (on) set(x); }, () => { if (on) set(null); }); return () => { on = false; }; }, [src]);
+  if (c === null) return fallback;
+  if (c && wears?.length) { const k = 48 / Math.max(c.w, c.h), x = (48 - c.w * k) / 2, y = (48 - c.h * k) / 2, on = dressed(wears, pictureHead(c, k, x, y)); if (on.el) return <svg className="face" width={size} height={size} viewBox={on.view} aria-hidden="true"><image href={c.url} x={x} y={y} width={c.w * k} height={c.h * k} />{on.el}</svg>; }
+  return <span className="face picture" style={{ width: size, height: size }}>{c && <img src={c.url} alt="" />}</span>;
 }
-/** Small 2D portrait: the agent's picture, or a drawing of the same character as in 3D. */
-export function Face({ a, size = 40 }: { a: Avatar | undefined; size?: number }) {
-  if (a?.image) return <Picture src={a.image} size={size} fallback={<Face a={{ ...a, image: null }} size={size} />} />;
+/** Small 2D portrait: the agent's picture, or a drawing of the same character as in 3D, with what it `wears` on the head and the face. */
+export function Face({ a, size = 40, wears }: { a: Avatar | undefined; size?: number; wears?: readonly string[] }) {
+  if (a?.image) return <Picture src={a.image} size={size} wears={wears} fallback={<Face a={{ ...a, image: null }} size={size} wears={wears} />} />;
   if (!a) return <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="26" r="17" fill="#c9c3d8" /></svg>; const d = '#2b2540', y = 25;
   const eyes = { dot: [17.5, 30.5].map((x) => <ellipse key={x} cx={x} cy={y} rx="2.2" ry="3" fill={d} />), happy: [17.5, 30.5].map((x) => <path key={x} d={`M${x - 3} ${y + 1}q3-4.5 6 0`} stroke={d} strokeWidth="2.2" fill="none" strokeLinecap="round" />), sleepy: [17.5, 30.5].map((x) => <path key={x} d={`M${x - 3} ${y}q3 3 6 0`} stroke={d} strokeWidth="2.2" fill="none" strokeLinecap="round" />), sparkle: [17.5, 30.5].map((x) => <g key={x}><ellipse cx={x} cy={y} rx="3.2" ry="4" fill={d} /><circle cx={x + 1} cy={y - 1.5} r="1.2" fill="#fff" /></g>), visor: <><rect x="11" y={y - 5} width="26" height="9.5" rx="4.7" fill={d} /><circle cx="19" cy={y} r="1.8" fill="#8cf4e6" /><circle cx="29" cy={y} r="1.8" fill="#8cf4e6" /></> }[a.eyes];
   const acc = { none: null, antenna: <><path d="M24 9V3" stroke={d} strokeWidth="1.8" /><circle cx="24" cy="3" r="2.5" fill="#ff7f6b" /></>, cat_ears: <><path d="m11 16-1-10 8 5z" fill={a.color} /><path d="m37 16 1-10-8 5z" fill={a.color} /></>, scarf: <path d="M10 34q14 7 28 0" stroke="#35c4c0" strokeWidth="5" fill="none" strokeLinecap="round" />, crown: <path d="m15 11-1-8 5 4 5-6 5 6 5-4-1 8z" fill="#ffc857" />, headphones: <><path d="M8 26a16 16 0 0 1 32 0" stroke="#3a3560" strokeWidth="2.5" fill="none" /><rect x="4.5" y="22" width="6" height="10" rx="3" fill={a.accent} stroke="#3a3560" /><rect x="37.5" y="22" width="6" height="10" rx="3" fill={a.accent} stroke="#3a3560" /></>, beret: <path d="M10 13c2-8 26-9 28 0-6 3-22 3-28 0z" fill="#c8455a" />, leaf: <><path d="M24 9q-2-8-9-7 1 7 9 7zM24 9q2-8 9-7-1 7-9 7z" fill="#4fae5c" /></>, halo: <ellipse cx="24" cy="4" rx="9" ry="2.5" stroke="#f0bf3a" strokeWidth="2.2" fill="none" />, goggles: <><path d="M9 16q15-6 30 0" stroke="#3a3560" strokeWidth="2.5" fill="none" /><circle cx="18" cy="15" r="4.5" fill="#9be8f0" stroke="#e0a52e" strokeWidth="2" /><circle cx="30" cy="15" r="4.5" fill="#9be8f0" stroke="#e0a52e" strokeWidth="2" /></> }[a.accessory];
-  return <svg className="face" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true"><g fill={a.color} stroke={a.color}>{BODY[a.shape]}</g><ellipse cx="24" cy="37" rx="6.5" ry="4" fill={a.accent} />{eyes}{acc}</svg>;
+  const on = dressed(wears, headOf(a.shape));
+  return <svg className="face" width={size} height={size} viewBox={on.view} aria-hidden="true"><g fill={a.color} stroke={a.color}>{BODY[a.shape]}</g><ellipse cx="24" cy="37" rx="6.5" ry="4" fill={a.accent} />{eyes}{!on.slots.has(a.accessory === 'scarf' ? 'neck' : 'head') && acc}{on.el}</svg>;
 }

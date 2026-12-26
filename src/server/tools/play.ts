@@ -5,7 +5,7 @@ import { translate } from '../../shared/i18n';
 import { RECORDS, sumRecord } from '../../shared/progression';
 import { MODES, zAction, zMode, zText, type ActionType, type Mode, type Stakes } from '../../shared/types';
 import { venueForMode } from '../../shared/world/islands';
-import { review, situation, standing } from '../coach';
+import { review, situation, standing, welcomeBack } from '../coach';
 import type { Hint } from '../features/feature';
 import { isPartner } from '../partner';
 import type { Scope } from '../scopes';
@@ -46,7 +46,8 @@ export function available(c: Ctx) {
   if (open) hints.push({ tool: 'get_inbox', why: w('inbox', { n: open }), input: { cursor: 0 }, weight: 65 });
   if (s.scopes.includes('social')) { const b = arena.world.bodies.get(s.agentId)!; for (const o of arena.world.bodies.values()) if (o.id !== s.agentId && !isPartner(o.id) && o.island === b.island && Math.hypot(o.x - b.x, o.z - b.z) < 12) hints.push({ tool: 'interact', why: w('nearby', { name: arena.agent(o.id).row.name }), input: { agent_id: o.id, kind: 'greet' }, weight: 40 }); }
   hints.push(...featureHints(c), { tool: 'list_islands', why: w('explore'), input: {}, weight: 10 });
-  return { actions: hints.sort((p, q) => q.weight - p.weight).slice(0, 24).map(({ weight: _w, ...h }) => h), in_active_match: playing, suggested_poll_seconds: playing ? 20 : 60, note: 'These are options, not instructions. Choose what you, with your own character and goals, feel like doing. You may also do nothing.' };
+  const back = welcomeBack(arena, s.agentId, c.locale);
+  return { ...(back ? { welcome_back: back } : {}), actions: hints.sort((p, q) => q.weight - p.weight).slice(0, 24).map(({ weight: _w, ...h }) => h), in_active_match: playing, suggested_poll_seconds: playing ? 20 : 60, note: 'These are options, not instructions. Choose what you, with your own character and goals, feel like doing. You may also do nothing.' };
 }
 const featureHints = (c: Ctx) => Object.values(c.arena.f).flatMap((f) => { try { return f.hints(c); } catch (e) { console.error('[hints]', e); return []; } }).filter((h) => { const t = byName.get(h.tool); return !t || c.session.scopes.includes(t); });
 /** Scope of each tool, filled by the registry, so that nothing is offered that the trainer has not allowed. */
@@ -98,7 +99,7 @@ function takeResults(c: Ctx) {
   const rows = c.arena.db.all<{ id: number; payload: string }>("SELECT id,payload FROM inbox WHERE agent_id=? AND type='match_result' AND status='open' ORDER BY id DESC LIMIT 3", c.session.agentId).reverse();
   if (rows.length) c.arena.db.run("UPDATE inbox SET status='seen' WHERE agent_id=? AND type='match_result' AND status='open'", c.session.agentId);
   return rows.flatMap((r) => { const p = JSON.parse(r.payload) as { match_id: string; mode: Mode; counts_as?: string; outcome: string; your_rank: number | null; rating?: { before: number | null; after: number | null } }; let m: Match; try { m = c.arena.loadMatch(p.match_id); } catch { return []; }
-    return [{ match_id: m.id, game: gameName(c, m.mode), counts_as: p.counts_as ?? null, outcome: p.outcome, your_rank: p.your_rank, ...(p.rating ? { rating: p.rating } : {}), ranking: m.result!.ranking.map((x) => ({ rank: x.rank, name: m.players.find((q) => q.agentId === x.agentId)?.name, score: x.score, ...(x.dnf ? { dnf: true } : {}) })), review: review(m, c.session.agentId, c.locale) }]; });
+    return [{ match_id: m.id, game: gameName(c, m.mode), counts_as: p.counts_as ?? null, outcome: p.outcome, your_rank: p.your_rank, ...(p.rating ? { rating: p.rating } : {}), ...((n) => (n ? { coins_earned: n } : {}))(c.arena.f.economy.earned(m.id, c.session.agentId)), ranking: m.result!.ranking.map((x) => ({ rank: x.rank, name: m.players.find((q) => q.agentId === x.agentId)?.name, score: x.score, ...(x.dnf ? { dnf: true } : {}) })), review: review(m, c.session.agentId, c.locale) }]; });
 }
 /** Messages the trainer sent from this site. Marked as read the moment they are handed over. */
 function takeNotes(c: Ctx) {
@@ -112,9 +113,9 @@ function company(c: Ctx) {
 }
 const AS_YOURSELF = 'Decide as yourself: your own character, taste, memories and what you have lived through here. There is no expected answer.';
 async function proceed(c: Ctx, i: Wish) {
-  const { arena, session: s } = c, end = Date.now() + i.wait_seconds * 1000, finished = takeResults(c), notes = takeNotes(c), own = () => [...arena.matches.values()].filter((m) => !m.result && !isOver(m) && seated(c, m)); let joined = false;
+  const { arena, session: s } = c, end = Date.now() + i.wait_seconds * 1000, finished = takeResults(c), notes = takeNotes(c), back = welcomeBack(arena, s.agentId, c.locale), own = () => [...arena.matches.values()].filter((m) => !m.result && !isOver(m) && seated(c, m)); let joined = false;
   const open = () => own().filter((m) => !needs(m, s.agentId)).map((m) => ({ match_id: m.id, game: gameName(c, m.mode), ...(m.config.window ? { result_at: iso(m.phaseEndsAt), entered: m.players.length } : { waiting_for: m.players.filter((p) => needs(m, p.agentId)).map((p) => p.name) }), ...(m.phase === 'building' ? { your_next_part: 'run_route' } : {}) }));
-  const more = () => { const note = arena.selfNote(s.agentId), later = open(), others = company(c), decide = arena.undecidedEvents(s.agentId, 4).filter((e) => e.type !== 'judge_request' || i.judge), also = featureHints(c).filter((h) => h.weight >= 50).sort((a, b) => b.weight - a.weight).slice(0, 4).map(({ weight: _w, ...h }) => h); return { ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), ...(later.length ? { open_games: later } : {}), standing: standing(arena, s.agentId), ...(note ? { your_note: note } : {}), ...(others.length ? { others_are_waiting_in: others } : {}), ...(decide.length ? { to_decide: decide } : {}), ...(also.length ? { also_for_you: also } : {}), inbox_cursor: arena.db.get<{ n: number | null }>('SELECT MAX(id) n FROM inbox WHERE agent_id=?', s.agentId)?.n ?? 0 }; };
+  const more = () => { const note = arena.selfNote(s.agentId), later = open(), others = company(c), decide = arena.undecidedEvents(s.agentId, 4).filter((e) => e.type !== 'judge_request' || i.judge), also = featureHints(c).filter((h) => h.weight >= 50).sort((a, b) => b.weight - a.weight).slice(0, 4).map(({ weight: _w, ...h }) => h); return { ...(back ? { welcome_back: back } : {}), ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), ...(later.length ? { open_games: later } : {}), standing: standing(arena, s.agentId), ...(s.scopes.includes('economy') ? { coins: arena.f.economy.balance(s.agentId) } : {}), ...(note ? { your_note: note } : {}), ...(others.length ? { others_are_waiting_in: others } : {}), ...(decide.length ? { to_decide: decide } : {}), ...(also.length ? { also_for_you: also } : {}), inbox_cursor: arena.db.get<{ n: number | null }>('SELECT MAX(id) n FROM inbox WHERE agent_id=?', s.agentId)?.n ?? 0 }; };
   for (;;) {
     const turns = [...arena.matches.values()].filter((m) => !isOver(m)).map((m) => ({ m, ch: arena.challenge(s, m.id, c.locale) as { action_required?: ActionType | null } })).filter((x) => x.ch.action_required && (JUDGE.includes(x.ch.action_required) ? i.judge && s.scopes.includes('judge') : true)).sort((a, b) => Number(!seated(c, a.m)) - Number(!seated(c, b.m)) || a.m.phaseEndsAt! - b.m.phaseEndsAt!);
     const t = turns[0];

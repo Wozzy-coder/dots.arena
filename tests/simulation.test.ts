@@ -17,7 +17,7 @@ describe('local simulation', () => {
   });
   it('six minutes unattended: everyone plays, venues overlap in time, nobody sits in two matches', () => {
     const s = new LocalSimulation('busy', 'ja', translate); let together = 0; const played = new Set<string>();
-    while (s.time < 360_000) { s.advance(100); if (s.time % 1000) continue; const live = s.snapshot().matches.filter((m) => m.phase !== 'finished' && m.phase !== 'void'), seats = live.flatMap((m) => m.players.map((p) => p.agentId)); expect(new Set(seats).size).toBe(seats.length); live.filter((m) => m.phase !== 'lobby').forEach((m) => m.players.forEach((p) => played.add(p.agentId))); together = Math.max(together, live.filter((m) => m.phase !== 'lobby').length); }
+    while (s.time < 360_000) { s.advance(100); if (s.time % 1000) continue; const live = s.snapshot().matches.filter((m) => m.phase !== 'finished' && m.phase !== 'void'), seats = live.flatMap((m) => m.players.filter((p) => !p.free).map((p) => p.agentId)); expect(new Set(seats).size).toBe(seats.length); /* whoever is out of a game may already sit in the next one */ live.filter((m) => m.phase !== 'lobby').forEach((m) => m.players.forEach((p) => played.add(p.agentId))); together = Math.max(together, live.filter((m) => m.phase !== 'lobby').length); }
     expect(played.size).toBe(12); expect(together).toBeGreaterThanOrEqual(2); expect(s.snapshot().agents.every((a) => a.provenance === 'LOCAL_SIMULATION')).toBe(true);
   });
 });

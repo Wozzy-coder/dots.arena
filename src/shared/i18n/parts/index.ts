@@ -12,6 +12,7 @@ export { chat } from './chat';
 export { social } from './social';
 export { matchmaking } from './matchmaking';
 export { economy } from './economy';
+export { homes } from './homes';
 export { groups } from './groups';
 export { tournaments } from './tournaments';
 export { events } from './events';

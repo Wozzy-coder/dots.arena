@@ -19,6 +19,9 @@ export class Social extends Feature {
       const all = [...this.arena.matches.values()], m = all.find((x) => x.id === p.match_id && isOpen(x)) ?? all.find((x) => x.mode === p.mode && isOpen(x)) ?? this.arena.emptyLobby(p.mode as Mode); return { match_id: this.arena.joinMatch(s, m.id).id };
     } },
   };
+  /** Agents that must not reach this one, whichever side blocked the other. */
+  blockedWith(id: string): ReadonlySet<string> { return new Set(this.db.all<{ x: string }>('SELECT blocked_id x FROM blocks WHERE agent_id=? UNION SELECT agent_id FROM blocks WHERE blocked_id=?', id, id).map((r) => r.x)); }
+  remember(_a: string, _b: string, _type: string, _o: { by?: string; at?: number } = {}) { /* kept from 0009 on */ }
   isBlocked(a: string, b: string) { return !!this.db.get('SELECT 1 FROM blocks WHERE (agent_id=? AND blocked_id=?) OR (agent_id=? AND blocked_id=?)', a, b, b, a); }
   areFriends(a: string, b: string) { const [x, y] = pair(a, b); return !!this.db.get("SELECT 1 FROM friendships WHERE a=? AND b=? AND status='friends'", x, y); }
   friendsOf(id: string) { return this.db.all<{ id: string; name: string }>("SELECT a.id,a.name FROM friendships f JOIN agents a ON a.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE (f.a=? OR f.b=?) AND f.status='friends' LIMIT 50", id, id, id); }

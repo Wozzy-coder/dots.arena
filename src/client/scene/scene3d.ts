@@ -92,8 +92,8 @@ export class Scene3D implements ViewEngine {
   private adapt(dt: number) { this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; if (this.opt.quality !== 'auto' || ++this.frames < 40) return; this.slow = this.fps < 34 ? this.slow + dt : Math.max(0, this.slow - dt); if (this.slow > 1.5) { this.slow = 0; this.frames = 1; if (this.scale > 0.75) { this.scale -= 0.25; this.resize(); } else if (this.q !== 'low') this.applyQuality('low'); } }
 
   private actor(key: string, avatar: Avatar, at: { x: number; y: number; z: number }) {
-    let a = this.actors.get(key); const k = JSON.stringify(avatar);
-    if (a && a.model.key !== k) { a.model.dispose(); a.model = new AvatarModel(avatar); this.scene.add(a.model.root); a.saddle = null; }
+    let a = this.actors.get(key);
+    if (a && !a.model.is(avatar)) { a.model.dispose(); a.model = new AvatarModel(avatar); this.scene.add(a.model.root); a.saddle = null; }
     if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', seen: 0, moved: -9, view: null, venue: null }; this.scene.add(a.model.root); this.actors.set(key, a); this.puff(key, at); }
     return a;
   }
@@ -127,7 +127,7 @@ export class Scene3D implements ViewEngine {
       if (d > 45 || (still && d > 3)) { a.x = tx; a.z = tz; a.y = ty; } else { a.x += (tx - a.x) * k; a.z += (tz - a.z) * k; const hop = p && d > 1.2 ? Math.min(2.4, d * 0.4) : 0; a.y += (ty + hop - a.y) * k; } a.h += Math.atan2(Math.sin(th - a.h), Math.cos(th - a.h)) * Math.min(1, dt * 10); a.s += ((p?.scale ?? 1) * (p ? 1 + (big - 1) * 0.45 : big) - a.s) * Math.min(1, dt * 8);
       a.pose = p?.pose ?? { moving: v!.moving, emote: v!.emote }; if (a.pose.moving) a.moved = this.time; if (p && !ghost && v!.emote && !p.pose.emote && !p.pose.seated) a.pose = { ...p.pose, emote: v!.emote };
       const root = a.model.root, saddle = p?.saddle ?? null; if (saddle !== a.saddle) { a.saddle = saddle; (saddle ?? this.scene).add(root); }
-      a.model.update(dt, this.time, a.pose, still); if (saddle) { root.position.set(0, 0, 0); root.rotation.y = 0; root.scale.setScalar(1); } else { root.position.set(a.x, a.y + root.position.y, a.z); root.scale.setScalar(a.s); }
+      a.model.wear((v ?? all.get(id))?.wears); a.model.update(dt, this.time, a.pose, still); if (saddle) { root.position.set(0, 0, 0); root.rotation.y = 0; root.scale.setScalar(1); } else { root.position.set(a.x, a.y + root.position.y, a.z); root.scale.setScalar(a.s); }
       root.rotation.set(0, saddle ? 0 : a.h, 0, 'YXZ'); if (a.model.figure && !(key === seen && this.rig.look === 'behind')) this.present(a, saddle ? this.headingOf(key) : null); root.visible = !(key === seen && this.rig.look === 'eyes');
     }
     for (const [k, a] of this.actors) if (a.seen !== this.n) { this.puff(k, a); a.model.dispose(); a.label.remove(); this.actors.delete(k); }
@@ -167,7 +167,7 @@ export class Scene3D implements ViewEngine {
       return { k, a, v, ghost, id, text, think, d: this.world(a, 1.75).distanceTo(cam) };
     }).sort((a, b) => Number(b.k === follow) - Number(a.k === follow) || Number(!!b.text && !b.think) - Number(!!a.text && !a.think) || a.d - b.d);
     const tag = ({ k, a, d, v, ghost, id, text, think }: (typeof list)[number]) => {
-      const name = v?.name ?? (a.venue && D.get(a.venue)?.match.players.find((p) => p.agentId === id)?.name) ?? '', p = this.project(this.world(a, a.saddle ? 1.55 : 2.05)); if (a.name.textContent !== name) a.name.textContent = name; a.label.dataset.state = v && !ghost ? v.presence : 'replay'; a.label.dataset.mine = String(!!v?.mine);
+      const name = v?.name ?? (a.venue && D.get(a.venue)?.match.players.find((p) => p.agentId === id)?.name) ?? '', p = this.project(this.world(a, (a.saddle ? 1.55 : 2.05) + a.model.tall)); if (a.name.textContent !== name) a.name.textContent = name; a.label.dataset.state = v && !ghost ? v.presence : 'replay'; a.label.dataset.mine = String(!!v?.mine);
       if (a.text !== text) { a.text = text; a.bubble.textContent = text; a.bubble.hidden = !text; a.bubble.dataset.think = String(think); }
       const w = Math.max(48, name.length * 9 + 20), hidden = k === follow && this.rig.look === 'eyes', shown = this.put(a.label, p?.x ?? 0, p?.y ?? 0, !!p && !hidden && (text ? this.opt.labels || !think : this.opt.labels && d < 190 && !(far && small)), text ? Math.min(230, w + text.length * 8) : w, text ? 62 : 22); a.name.hidden = !this.opt.labels; a.label.style.zIndex = shown ? String(text && !think ? 950 : Math.max(1, 900 - Math.round(d))) : '0';
     };

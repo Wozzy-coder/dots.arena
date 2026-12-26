@@ -1,9 +1,10 @@
 import { replayMatch, spectatorView, type SpectatorMatch } from '../shared/games/match';
+import { localView } from '../shared/sim/books';
 import { LocalSimulation } from '../shared/sim/simulation';
 import type { Persona } from '../shared/sim/residents';
 import type { AgentProfile, AgentView, FeedItem, RankRow, WorldSnapshot } from '../shared/view';
 import type { Avatar, Mode } from '../shared/types';
-import { translate } from '../shared/i18n';
+import { say, translate } from '../shared/i18n';
 import { islandDef, registerIsland, START } from '../shared/world/islands';
 import type { IslandId } from '../shared/world/terrain';
 import { api, clearLocal, loadLocal, localeCell, saveLocal, settingsCell } from './store';
@@ -38,7 +39,7 @@ export class LocalSource implements WorldSource {
   async detail(id: string) { const profile = this.sim.profile(id); return profile && { profile, feed: this.sim.history(id) }; } async ranking() { return this.sim.ranking().filter((r) => r.matches > 0); }
   async replays() { return this.sim.replays.map((r) => ({ id: r.id, mode: r.mode, at: r.createdAt, label: r.inputs.flatMap((i) => (i.k === 'join' ? [i.p.name] : [])).join(', ') })); }
   async replay(id: string) { const r = this.sim.replays.find((x) => x.id === id)!, { match, verified } = replayMatch(r); return { match: spectatorView(match), verified }; }
-  cheer(id: string) { this.onCheer?.(id); } watch() {} async view() { return null; } dispose() { this.off(); }
+  cheer(id: string) { this.onCheer?.(id); } watch() {} async view<T>(feature: string, id?: string, query?: Record<string, string>) { return localView(this.sim, (m) => say(localeCell.get(), m), feature, id, query) as T | null; } dispose() { this.off(); }
 }
 
 type Wire = { t: 'snapshot'; world: WorldSnapshot } | { t: 'agents'; agents: AgentView[] } | { t: 'pos'; island?: IslandId; a: [string, number, number, number, 0 | 1, AgentView['emote'], AgentView['presence']][] } | { t: 'match'; match: SpectatorMatch; time: number } | { t: 'feed'; item: FeedItem } | { t: 'cheer'; agentId: string };

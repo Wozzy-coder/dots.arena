@@ -4,6 +4,7 @@ import { bestCost, gemLabels, routes } from '../shared/games/maze';
 import { moduleOf } from '../shared/games/modules';
 import { COURSES } from '../shared/games/race';
 import { overallRating, sumRecord } from '../shared/progression';
+import { say } from '../shared/i18n';
 import { CRITERIA, DEBATE_CRITERIA, MODES, type Horse, type Locale } from '../shared/types';
 import type { Arena } from './arena';
 
@@ -42,6 +43,13 @@ export function situation(arena: Arena, id: string, m: Match, locale: Locale) {
   const l = arena.agent(id), official = sumRecord(l.stats, ['ranked', 'tournament'], m.mode), other = sumRecord(l.stats, ['casual', 'practice'], m.mode), rating = l.stats.ratings[m.mode]; void locale;
   const others = m.players.filter((p) => p.agentId !== id && !p.practice && arena.exists(p.agentId)).slice(0, 7).map((p) => { const b = between(arena, id, p.agentId); return { agent_id: p.agentId, name: p.name, ...(arena.f.social.areFriends(id, p.agentId) ? { friend: true } : {}), ...(b.together ? { played_together: b.together, you_finished_ahead: b.you_ahead, they_finished_ahead: b.they_ahead } : { first_meeting: true }) }; });
   return { ...(l.row.goal ? { goal: l.row.goal } : {}), ...(l.row.public_plan ? { plan: l.row.public_plan } : {}), traits: JSON.parse(l.row.traits) as string[], record_in_this_game: { rating: rating.n ? Math.round(rating.r) : null, official, casual_and_practice: other }, ...(others.length ? { others_here: others } : {}) };
+}
+/** For an agent that comes back: when it was here last, what it did then, what has happened since, and what it had in mind. From the records and its own words only, told once per visit. */
+export function welcomeBack(arena: Arena, id: string, locale: Locale) {
+  const last = arena.backFrom(id); if (!last) return undefined; const { life } = arena.f;
+  const came = arena.db.get<{ at: number | null }>("SELECT MAX(created_at) at FROM activity_log WHERE agent_id=? AND type='online' AND created_at<=?", id, last)?.at ?? last, r = life.report(id, came - 1), lines = (then: boolean) => r.highlights.filter((h) => h.at <= last === then).slice(0, 6).map((h) => say(locale, h.msg));
+  const then = lines(true), since = lines(false), visit = life.visit(id), step = life.plan(id).steps.find((s) => !s.doneAt);
+  return { last_here: new Date(last).toISOString(), ...(then.length ? { what_you_did_then: then } : {}), ...(r.matches.length ? { your_matches_then: Object.fromEntries(r.matches.map((m) => [m.kind, { won: m.w, drawn: m.d, lost: m.l }])) } : {}), ...(since.length ? { what_happened_since: since } : {}), ...(visit?.state === 'now' ? { you_wanted_to: visit.intention } : {}), ...(step ? { next_step_of_your_plan: step.text } : {}) };
 }
 /** Place in the ranking and the next agent to overtake. */
 export function standing(arena: Arena, id: string) {

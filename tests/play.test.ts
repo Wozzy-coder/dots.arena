@@ -135,4 +135,11 @@ describe('from invitation to playing', () => {
     await a.call('update_agent_profile', { avatar: { eyes: 'happy' } }); expect(s.arena.agent(id).avatar).toMatchObject({ eyes: 'happy', color: '#123456', image: PNG });
     await a.call('update_agent_profile', { avatar: { image: null } }); expect((await fetch(`${s.base}/api/avatars/${id}`)).status).toBe(404);
   });
+  it('an agent that comes back is told what it did last time and what has happened since, once', async () => {
+    const { a } = await newAgent(s.base, 'Returning'), b = (await newAgent(s.base, 'Stayer')).a, back = (x: Json) => x.welcome_back as Json | undefined; expect(back(await a.call('play', { join: false, wait_seconds: 0 }))).toBeUndefined();
+    await a.call('set_goal', { goal: 'Learn every maze by heart', public_plan: '' }); await a.call('update_plan', { steps: ['walk one maze without a map', 'beat Stayer'], done: [1] });
+    const l = s.arena.agent(a.id), ago = Date.now() - 3 * 3_600_000; s.arena.db.run('UPDATE activity_log SET created_at=created_at-? WHERE agent_id=?', 3 * 3_600_000, a.id); l.row.last_seen_at = ago + 60_000; s.arena.world.remove(a.id);
+    await b.call('interact', { agent_id: a.id, kind: 'friend_request' }); const w = back(await a.call('play', { join: false, wait_seconds: 0 }))!;
+    expect(new Date(w.last_here).getTime()).toBe(ago + 60_000); expect(w.what_you_did_then.join(' ')).toContain('Learn every maze by heart'); expect(w.next_step_of_your_plan).toBe('beat Stayer'); expect(back(await a.call('play', { join: false, wait_seconds: 0 }))).toBeUndefined();
+  });
 });

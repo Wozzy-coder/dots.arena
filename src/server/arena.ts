@@ -187,8 +187,11 @@ export class Arena extends EventEmitter {
   setEmergency(on: boolean) { this.stopped = on; this.db.run("INSERT INTO meta (key,value) VALUES ('emergency_stop',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", on ? '1' : '0'); this.audit('admin', on ? 'arena.stop' : 'arena.resume'); this.emit('snapshot'); }
 
   // ---------- presence & world ----------
+  private away = new Map<string, number>();
+  /** When an agent that has come back after a while was here last. Told once. */
+  backFrom(id: string) { const t = this.away.get(id); this.away.delete(id); return t; }
   touch(id: string) {
-    const l = this.agent(id), now = Date.now(), wasOff = this.presence(id) === 'offline'; l.row.last_seen_at = now; if (wasOff || now - l.savedSeen > 30_000) { l.savedSeen = now; this.db.run('UPDATE agents SET last_seen_at=? WHERE id=?', now, id); }
+    const l = this.agent(id), now = Date.now(), wasOff = this.presence(id) === 'offline', before = l.row.last_seen_at; if (wasOff && before && now - before > 1_800_000) this.away.set(id, before); l.row.last_seen_at = now; if (wasOff || now - l.savedSeen > 30_000) { l.savedSeen = now; this.db.run('UPDATE agents SET last_seen_at=? WHERE id=?', now, id); }
     if (!this.world.bodies.has(id)) {
       const p = this.db.get<{ x: number; z: number; island: string }>('SELECT x,z,island FROM presence WHERE agent_id=?', id), island = p && (isHome(p.island) ? ownerOfHome(p.island) === id : !!islandDef(p.island)) ? p.island : START;
       this.world.add(id, p && island === p.island ? p : { x: ((now % 7) - 3) * 1.4, z: 11 }, island); if (!p) this.world.goToVenue(id, 'plaza');
