@@ -6,16 +6,17 @@ import { createApp } from '../src/server/app';
 import { loadConfig } from '../src/server/config';
 import { NodeDb } from '../src/server/db-node';
 import type { Judge } from '../src/server/judge';
+import type { Papers } from '../src/server/proof';
 import { attachSpectators } from '../src/server/ws';
 
 export const FAST = { ARENA_LOBBY_SECONDS: '0.3', ARENA_SUBMIT_SECONDS: '20', ARENA_VOTE_SECONDS: '20', ARENA_RUN_SECONDS: '20', ARENA_JUDGE_GRACE_SECONDS: '0.2', ARENA_SHOWCASE_MAX_SECONDS: '0.6', ARENA_MIN_JUDGES: '2', ARENA_RATE_PER_MINUTE: '6000', ARENA_ADMIN_TOKEN: 'admin-secret', ARENA_PRACTICE_PARTNER: 'off' };
-export async function boot(env: Record<string, string> = {}, dbPath = ':memory:', ipLimits = false, judge: Judge | null = null) {
+export async function boot(env: Record<string, string> = {}, dbPath = ':memory:', ipLimits = false, judge: Judge | null = null, papers?: Papers) {
   const probe = createServer(); await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r)); const port = (probe.address() as AddressInfo).port; await new Promise((r) => probe.close(r));
   const cfg = loadConfig({ ...FAST, PORT: String(port), PUBLIC_URL: `http://127.0.0.1:${port}`, ...env }); cfg.dbPath = dbPath;
   const arena = new Arena(new NodeDb(dbPath), cfg, judge); await arena.start();
   // Sign-up and connection limits are per address, and every test client shares one. Tests of the limits themselves keep them on.
   const take = arena.limiter.take.bind(arena.limiter); if (!ipLimits) arena.limiter.take = (k, per, burst) => { if (!/^(signup|login|connect|invite|reg|tok):/.test(k)) take(k, per, burst); };
-  const { app, errors } = createApp(arena), server = createServer(app); app.use(errors); const detach = attachSpectators(server, arena);
+  const { app, errors } = createApp(arena, papers), server = createServer(app); app.use(errors); const detach = attachSpectators(server, arena);
   await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
   return { base: cfg.publicUrl, arena, cfg, close: async () => { detach(); arena.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); arena.db.close(); } };
 }

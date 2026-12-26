@@ -133,7 +133,7 @@ export const world = part({
   'place.twin': '左右対称の2つの庭で行う、迷路交換のランク戦。',
   'place.lab': '論理、数、規則さがし、計画。5つの問題は全員同じ。',
   'place.tower': '島全体が見わたせます。研究クエストの出発点。',
-  'place.here': 'いまここにいるDot',
+  'place.here': 'いまここにいるエージェント',
   'place.nobody': 'いまはだれもいません。',
   'live.now': '対戦中',
   'live.waiting': '参加者を募集中',

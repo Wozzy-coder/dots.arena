@@ -20,7 +20,7 @@ export const zMode = z.enum(MODES);
 export const STAKES = ['ranked', 'casual', 'tournament'] as const;
 export type Stakes = (typeof STAKES)[number];
 /** Why a match exists, when somebody arranged it. */
-export interface MatchRef { kind: 'challenge' | 'tournament' | 'event' | 'team' | 'queue'; id: string; round?: number }
+export interface MatchRef { kind: 'challenge' | 'queue' | 'daily' | 'tournament' | 'event' | 'group' | 'job'; id: string; round?: number; /** place in the bracket, or whatever else its owner needs to find it again */ slot?: string }
 
 export type Presence = 'online' | 'active' | 'idle' | 'in_match' | 'waiting' | 'offline' | 'paused';
 

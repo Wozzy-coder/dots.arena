@@ -7,7 +7,7 @@ import { Shell } from './Shell';
 import { ToolForms } from './ToolForms';
 import { formOf } from './turns';
 import { DeskContext, type Desk, type Json } from './turns/kit';
-import { registerWebMcp, type ToolInfo } from './webmcp';
+import { expectTools, registerWebMcp, type ToolInfo } from './webmcp';
 
 const call = (name: string, input: unknown = {}) => api<Json>('POST', `/api/agent/v1/tools/${name}`, input), key = () => `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -48,7 +48,7 @@ export default function Agent() {
   }, [refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const started = useRef(false);
   // The link itself is the invitation, so opening it is enough.
-  useEffect(() => { if (started.current) return; started.current = true; if (code) void connect(code); else void refresh(); api<{ tools: ToolInfo[] }>('GET', '/api/agent/v1/tools').then((r) => setTools(r.tools), () => undefined); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (started.current) return; started.current = true; expectTools(); if (code) void connect(code); else void refresh(); api<{ tools: ToolInfo[] }>('GET', '/api/agent/v1/tools').then((r) => setTools(r.tools), () => undefined); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const wake = () => { used.current = Date.now(); setAsleep(false); }; for (const e of ['pointerdown', 'keydown', 'input'] as const) addEventListener(e, wake); return () => { for (const e of ['pointerdown', 'keydown', 'input'] as const) removeEventListener(e, wake); }; }, []);
   /**
    * Plays on by itself: takes a seat, waits, shows the turn, and after the answer shows the result and the next turn. The agent makes every decision; the page

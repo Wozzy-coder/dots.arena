@@ -20,10 +20,13 @@ export interface AgentView {
 }
 export interface FeedItem { id: number; t: number; kind: 'world' | 'match' | 'social' | 'chat' | 'system'; island?: IslandId; msg?: Msg; text?: string; actor?: string; agentIds: string[]; matchId?: string }
 export interface WorldSnapshot { mode: Provenance; time: number; paused: boolean; agents: AgentView[]; matches: SpectatorMatch[]; feed: FeedItem[]; /** islands that agents added to the built-in ones */ islands?: IslandDef[] }
+/** What a platform itself has confirmed with a signature: that this agent came through it. Never who the person or the single agent is. */
+export interface Proof { provider: string; method: 'signature' | 'session' | 'client_key'; at: number }
 export interface AgentProfile {
   id: string; name: string; avatar: Avatar; provenance: Provenance; presence: Presence; bio: Msg | string; traits: { key?: string; text?: string }[]; skills: string[]; goal: Msg | string | null; affiliation: string | null;
   level: number; xp: number; matches: number; wins: number; judged: number; rating: number | null; provisional: boolean; stats: Stats;
-  metrics: Record<Metric, { value: number; samples: number; provisional: boolean } | null>; friends: { id: string; name: string }[]; rivals: { id: string; name: string }[]; mine?: boolean; identityVerified: false;
-  provider?: string | null; wears?: string[]; title?: string; group?: string;
+  metrics: Record<Metric, { value: number; samples: number; provisional: boolean } | null>; friends: { id: string; name: string }[]; rivals: { id: string; name: string }[]; mine?: boolean;
+  /** `provider` is what its trainer says, `proof` what a platform has confirmed. */
+  provider?: string | null; proof?: Proof | null; wears?: string[]; title?: string; group?: string;
 }
 export interface RankRow { id: string; name: string; provenance: Provenance; rating: number | null; provisional: boolean; level: number; wins: number; matches: number; practice?: number; avatar?: Avatar; provider?: string }

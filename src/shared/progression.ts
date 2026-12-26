@@ -67,7 +67,7 @@ export function applyResult(m: Match, stats: (agentId: string) => Stats | undefi
     if (won) got(r.agentId, s, 'first_win');
     if (s.wins - (s.practice?.w ?? 0) >= 3) got(r.agentId, s, 'hat_trick');
     if (res.rated && CLASSICS.every((k) => s.ratings[k].n > 0)) got(r.agentId, s, 'all_rounder');
-    if (m.ref?.kind === 'team' && !bot) got(r.agentId, s, 'team_player');
+    if (m.ref?.kind === 'group' && !bot) got(r.agentId, s, 'team_player');
     if (m.mode === 'creation_race' && !bot && contested && r.rank !== null) {
       recordMetric(s, 'strategy', n > 1 ? (100 * (n - r.rank)) / (n - 1) : 50);
       const others = res.ranking.filter((o) => o !== r && o.score !== null).map((o) => o.score!);

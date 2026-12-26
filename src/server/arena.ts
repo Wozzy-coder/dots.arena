@@ -13,7 +13,7 @@ import { applyResult, award, emptyStats, fullStats, levelOf, metricView, overall
 import { provenanceOf } from '../shared/providers';
 import { MODES, zAvatar, type Avatar, type GameAction, type Locale, type MatchRef, type Mode, type Presence, type Stakes } from '../shared/types';
 import type { Person } from '../shared/society';
-import type { AgentProfile, AgentView, FeedItem, Msg, RankRow, WorldSnapshot } from '../shared/view';
+import type { AgentProfile, AgentView, FeedItem, Msg, Proof, RankRow, WorldSnapshot } from '../shared/view';
 import { allVenues, BUILT_IN, isHome, islandDef, islandIds, ownerOfHome, standing, START, terrainOf, venueOf } from '../shared/world/islands';
 import type { IslandId, VenueId } from '../shared/world/terrain';
 import { WALK_SPEED, World, type Emote } from '../shared/world/world';
@@ -107,6 +107,8 @@ export class Arena extends EventEmitter {
     const id = newId('agt'); this.db.run('INSERT INTO agents (id,trainer_id,name,avatar,stats,created_at,provider) VALUES (?,?,?,?,?,?,?)', id, trainerId, name, JSON.stringify(avatar), JSON.stringify(emptyStats()), Date.now(), provider); return id;
   }
   ownAgent(trainerId: string, id: string): Live { const a = this.agent(id); if (a.row.trainer_id !== trainerId) throw new ArenaError('agent_not_found', 404); return a; }
+  /** A platform has confirmed that this agent came through it. Kept as the latest moment, one row a day at most. */
+  prove(id: string, p: Proof) { const { row } = this.agent(id), old = row.provider_proof ? JSON.parse(row.provider_proof) as Proof : null; if (old && old.provider === p.provider && old.method === p.method && p.at - old.at < 86_400_000) return; row.provider_proof = JSON.stringify(p); this.db.run('UPDATE agents SET provider_proof=? WHERE id=?', row.provider_proof, id); this.audit('platform', 'agent.confirmed', id, p); }
   updateAgent(id: string, f: Partial<Pick<AgentRow, 'name' | 'bio' | 'affiliation' | 'goal' | 'public_plan' | 'public_history' | 'provider'>> & { avatar?: Avatar; traits?: string[]; skills?: string[] }) {
     if (f.avatar?.image) readPicture(f.avatar.image);
     const l = this.agent(id), row = { ...f, ...(f.avatar ? { avatar: JSON.stringify(f.avatar) } : {}), ...(f.traits ? { traits: JSON.stringify(f.traits) } : {}), ...(f.skills ? { skills: JSON.stringify(f.skills) } : {}) } as Record<string, string | number | null>;
@@ -477,10 +479,10 @@ export class Arena extends EventEmitter {
   private added() { return islandIds().filter((i) => !(BUILT_IN as readonly string[]).includes(i)).map((i) => islandDef(i)!); }
   snapshot(): WorldSnapshot { const more = this.added(); return { mode: 'EXTERNAL_LIVE', time: Date.now(), paused: this.stopped, agents: this.agentViews(), matches: [...this.matches.values()].map(spectatorView), feed: this.feed.slice(-60), ...(more.length ? { islands: more } : {}) }; }
   profile(id: string): AgentProfile {
-    const bot = partnerById(id); if (bot) { const st = emptyStats(); return { id, name: bot.name, avatar: bot.avatar, provenance: 'LOCAL_SIMULATION', presence: this.presence(id), bio: { key: bot.bioKey }, traits: [], skills: [], goal: null, affiliation: null, level: 1, xp: 0, matches: 0, wins: 0, judged: 0, rating: null, provisional: true, stats: st, metrics: metricView(st), friends: [], rivals: [], identityVerified: false }; }
+    const bot = partnerById(id); if (bot) { const st = emptyStats(); return { id, name: bot.name, avatar: bot.avatar, provenance: 'LOCAL_SIMULATION', presence: this.presence(id), bio: { key: bot.bioKey }, traits: [], skills: [], goal: null, affiliation: null, level: 1, xp: 0, matches: 0, wins: 0, judged: 0, rating: null, provisional: true, stats: st, metrics: metricView(st), friends: [], rivals: [] }; }
     const l = this.agent(id), o = overallRating(l.stats);
     return { id, name: l.row.name, avatar: l.shown, provenance: provenanceOf(l.row.provider), provider: l.row.provider || null, presence: this.presence(id), bio: l.row.bio, traits: (JSON.parse(l.row.traits) as string[]).map((text) => ({ text })), skills: JSON.parse(l.row.skills), goal: l.row.goal, affiliation: l.row.affiliation,
-      level: levelOf(l.stats.xp), xp: l.stats.xp, matches: l.stats.matches, wins: l.stats.wins, judged: l.stats.judged, rating: o.rating, provisional: o.provisional, stats: l.stats, metrics: metricView(l.stats), friends: [], rivals: [], identityVerified: false, ...this.badge(id), ...Object.assign({}, ...this.features.map((f) => f.profile(id))) };
+      level: levelOf(l.stats.xp), xp: l.stats.xp, matches: l.stats.matches, wins: l.stats.wins, judged: l.stats.judged, rating: o.rating, provisional: o.provisional, stats: l.stats, metrics: metricView(l.stats), friends: [], rivals: [], proof: l.row.provider_proof ? JSON.parse(l.row.provider_proof) as Proof : null, ...this.badge(id), ...Object.assign({}, ...this.features.map((f) => f.profile(id))) };
   }
   /** More for the agent's own trainer: wallet, home, plans and so on. */
   forTrainer(id: string): Record<string, unknown> { return Object.assign({}, ...this.features.map((f) => f.forTrainer(id))); }
