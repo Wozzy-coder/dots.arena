@@ -1,7 +1,7 @@
 import type { VenueId } from '../../shared/world/map';
 import type { Msg, WorldSnapshot } from '../../shared/view';
 import type { Replay } from './display';
-import type { CamMode } from './rig';
+import type { CamMode, Look } from './rig';
 
 export type Quality = 'low' | 'medium' | 'high';
 export interface Insets { left: number; right: number; top: number; bottom: number }
@@ -12,6 +12,6 @@ export interface EngineEvents { onAgent: (id: string) => void; onVenue: (v: Venu
 /** Both renderers (3D and flat map) implement this. They only read snapshots, so neither can influence the world. */
 export interface ViewEngine {
   readonly kind: '3d' | '2d'; readonly mode: CamMode;
-  frame(f: FrameInput): void; setMode(m: CamMode): void; setOverhead(on: boolean): void; setInsets(i: Insets): void; setOptions(o: EngineOptions): void; setText(t: EngineText): void;
+  frame(f: FrameInput): void; setMode(m: CamMode): void; setOverhead(on: boolean): void; setLook(l: Look): void; setInsets(i: Insets): void; setOptions(o: EngineOptions): void; setText(t: EngineText): void;
   cheer(agentId: string): void; stats(): { fps: number; calls: number; triangles: number; quality: string }; dispose(): void;
 }

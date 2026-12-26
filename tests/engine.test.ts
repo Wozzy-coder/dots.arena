@@ -165,9 +165,9 @@ describe('AI judge and practice partner', () => {
       const m = ai(), ids = m.data.entries.map((e) => e.id); how(m); expect(m.phase).toBe('voting'); expect(m.data.judge).toBe('peers'); for (const j of ['x', 'y']) expect(submit(m, j, `o-${j}`, { type: 'submit_votes', ballots: ids.map((x) => ballot(x, 3)) }, m.phaseStartedAt + 9).ok).toBe(true); tick(m, m.phaseEndsAt!); expect(m.phase).toBe('finished'); expect(replayMatch(toRecord(m)).verified).toBe(true);
     }
   });
-  it('practice games lift a rating a little, never above the cap, and never count as wins', () => {
+  it('practice games lift a rating a little, never above the cap, and stay marked as practice in the record', () => {
     const st = emptyStats(), play = (i: number) => { const m = createMatch({ id: `p${i}`, mode: 'creation_race', seed: `p${i}`, salt: 's', config: ONLINE_CONFIG.creation_race, now: 0 }); join(m, P('a'), 1); join(m, { ...P('npc-creation_race'), provenance: 'LOCAL_SIMULATION', practice: true }, 2); tick(m, m.phaseEndsAt!); submit(m, 'a', 'o-a', horse(), 9_000); submit(m, 'npc-creation_race', 'o-npc-creation_race', horse({ speed: 0, stamina: 0, agility: 0, stability: 0 }), 9_001); applyResult(m, (id) => (id === 'a' ? st : undefined)); return m; };
-    expect(play(0).result).toMatchObject({ outcome: 'practice', rated: false }); const once = st.ratings.creation_race.r; expect(once).toBeGreaterThan(1000); for (let i = 1; i < 40; i++) play(i); expect(st.ratings.creation_race.r).toBeLessThanOrEqual(PRACTICE_CAP); expect(st.wins).toBe(0); expect(st.matches).toBe(40);
+    expect(play(0).result).toMatchObject({ outcome: 'practice', rated: false }); const once = st.ratings.creation_race.r; expect(once).toBeGreaterThan(1000); for (let i = 1; i < 40; i++) play(i); expect(st.ratings.creation_race.r).toBeLessThanOrEqual(PRACTICE_CAP); expect(st).toMatchObject({ matches: 40, wins: 40, practice: { n: 40, w: 40 } }); expect(st.achievements.map((x) => x.id)).toEqual(['first_match']);
   });
 });
 

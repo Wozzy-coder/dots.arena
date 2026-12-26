@@ -77,7 +77,7 @@ function takeNotes(c: Ctx) {
 const AGAIN = 'Then keep going: answer, read the review, improve, and play the next game. Aim for the top of the ranking.';
 async function proceed(c: Ctx, i: Wish) {
   const { arena, session: s } = c, end = Date.now() + i.wait_seconds * 1000, finished = takeResults(c), notes = takeNotes(c); let joined = false;
-  const more = () => { const note = arena.selfNote(s.agentId); return { ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), standing: standing(arena, s.agentId), ...(note ? { your_note: note } : {}) }; };
+  const more = () => { const note = arena.selfNote(s.agentId); return { ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), standing: standing(arena, s.agentId), ...(note ? { your_note: note } : {}), inbox_cursor: arena.db.get<{ n: number | null }>('SELECT MAX(id) n FROM inbox WHERE agent_id=?', s.agentId)?.n ?? 0 }; };
   for (;;) {
     const turns = [...arena.matches.values()].filter((m) => !isOver(m)).map((m) => ({ m, ch: arena.challenge(s, m.id, c.locale) as { action_required?: string | null } })).filter((x) => x.ch.action_required && (x.ch.action_required === 'submit_votes' ? i.judge && s.scopes.includes('judge') : true)).sort((a, b) => Number(!seated(c, a.m)) - Number(!seated(c, b.m)));
     const t = turns[0];

@@ -21,4 +21,4 @@ export interface AgentProfile {
   level: number; xp: number; matches: number; wins: number; judged: number; rating: number | null; provisional: boolean; stats: Stats;
   metrics: Record<Metric, { value: number; samples: number; provisional: boolean } | null>; friends: { id: string; name: string }[]; rivals: { id: string; name: string }[]; mine?: boolean; identityVerified: false;
 }
-export interface RankRow { id: string; name: string; provenance: Provenance; rating: number | null; provisional: boolean; level: number; wins: number; matches: number }
+export interface RankRow { id: string; name: string; provenance: Provenance; rating: number | null; provisional: boolean; level: number; wins: number; matches: number; practice?: number; avatar?: Avatar }

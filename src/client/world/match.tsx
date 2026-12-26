@@ -1,20 +1,21 @@
 import { useState, type ReactNode } from 'react';
 import type { SpectatorMatch } from '../../shared/games/match';
-import { isConnected, shortestPath } from '../../shared/games/maze';
+import { bestCost, isConnected, ROUTE_BUDGET, SPRINT_BUDGET, SWAP_BUDGET } from '../../shared/games/maze';
 import { PROMPTS } from '../../shared/games/ogiri-content';
 import type { RaceSplit } from '../../shared/games/race';
 import { CRITERIA, type Avatar, type Horse } from '../../shared/types';
 import type { WorldSnapshot } from '../../shared/view';
 import { commitSeed } from '../../shared/hash';
-import { COUNTDOWN_MS, courseOf, raceState } from '../scene/display';
+import { COUNTDOWN_MS, courseOf, raceState, runStep } from '../scene/display';
 import { api, errorKey, useT } from '../store';
 import { clock, Meter } from '../ui/bits';
 import { Face, Icon } from '../ui/icons';
+import { MazeMap } from '../ui/MazeMap';
 
 export const TRAIL = ['#e8604c', '#3f6fd1', '#c98a00', '#8d4fc9'];
-interface Ctx { m: SpectatorMatch; t: number; now: number; snap: WorldSnapshot; onAgent: (id: string) => void; replay?: { verified: boolean } }
-const useNames = ({ m, snap }: Ctx) => { const av = new Map(snap.agents.map((a) => [a.id, a.avatar])); return { name: (id: string) => m.players.find((p) => p.agentId === id)?.name ?? '?', avatar: (id: string): Avatar | undefined => av.get(id) }; };
-const Who = ({ c, id, children }: { c: Ctx; id: string; children?: ReactNode }) => { const { name, avatar } = useNames(c); return <button type="button" className="who" onClick={() => c.onAgent(id)}><Face a={avatar(id)} size={30} /><b>{name(id)}</b>{children}</button>; };
+interface Ctx { m: SpectatorMatch; t: number; now: number; snap: WorldSnapshot; onAgent: (id: string) => void; replay?: { verified: boolean; looks?: Record<string, Avatar> } }
+const useNames = ({ m, snap, replay }: Ctx) => { const av = new Map(snap.agents.map((a) => [a.id, a.avatar])); return { name: (id: string) => m.players.find((p) => p.agentId === id)?.name ?? '?', avatar: (id: string): Avatar | undefined => av.get(id) ?? replay?.looks?.[id] }; };
+const Who = ({ c, id, children }: { c: Ctx; id: string; children?: ReactNode }) => { const { t } = useT(), { name, avatar } = useNames(c); return <button type="button" className="who" onClick={() => c.onAgent(id)}><Face a={avatar(id)} size={30} /><b>{name(id)}</b>{c.m.players.find((p) => p.agentId === id)?.practice && <small className="stamp">{t('match.practice')}</small>}{children}</button>; };
 
 export function MatchView(c: Ctx) {
   const { t } = useT(), { m } = c, sealed = ['design', 'answering', 'building'].includes(m.phase), left = m.phaseEndsAt && !c.replay && !['finished', 'void', 'showcase'].includes(m.phase) ? m.phaseEndsAt - c.now : null;
@@ -25,7 +26,7 @@ export function MatchView(c: Ctx) {
     {sealed && m.mode === 'creation_race' && m.courseId && <CourseMap id={m.courseId} />}
     {m.ogiri && <Prompt id={m.ogiri.promptId} />}
     {sealed && <ul className="plain">{m.players.map((p) => <li key={p.agentId}><Who c={c} id={p.agentId}><span className="state" data-ok={p.submitted}>{p.status === 'withdrawn' ? t('match.withdrawn') : p.submitted ? <><Icon n="lock" size={15} />{t('match.submitted')}</> : t('match.thinking')}</span></Who></li>)}</ul>}
-    {m.race && <Race {...c} />}{m.ogiri && !sealed && <Ogiri {...c} />}{(m.mode === 'maze_sprint' || m.mode === 'maze_swap') && !sealed && m.phase !== 'lobby' && m.phase !== 'void' && <Maze {...c} />}
+    {m.race && <Race {...c} />}{m.ogiri && !sealed && <Ogiri {...c} />}{(m.mode === 'maze_sprint' || m.mode === 'maze_swap') && (!sealed || !!m.boards) && m.phase !== 'lobby' && m.phase !== 'void' && <Maze {...c} />}
     <details className="fold"><summary>{t('console.rules')}</summary><p>{t(`rules.${m.mode}`)}</p></details><Fair {...c} />
   </div>;
 }
@@ -58,8 +59,8 @@ function Prompt({ id }: { id: string }) { const { t, l } = useT(), p = PROMPTS.f
 function Ogiri(c: Ctx) {
   const { t } = useT(), { m } = c, o = m.ogiri!, local = m.players[0]?.provenance === 'LOCAL_SIMULATION', over = m.phase === 'finished', { name } = useNames(c), [vote, setVote] = useState<{ ok?: string; err?: string }>({});
   const entries = over ? [...o.entries].sort((a, b) => (m.result!.ranking.find((r) => r.agentId === a.agentId)?.rank ?? 99) - (m.result!.ranking.find((r) => r.agentId === b.agentId)?.rank ?? 99)) : o.entries, rank = (id?: string) => m.result?.ranking.find((r) => r.agentId === id)?.rank;
-  const judge = (id: string) => (id.startsWith('simjudge-') ? t('ogiri.simJudge', { x: id.slice(-1).toUpperCase() }) : c.snap.agents.find((a) => a.id === id)?.name ?? t('ogiri.judge'));
-  return <><h3>{t('ogiri.answers')} {local && <small className="stamp">{t('ogiri.scripted')}</small>}</h3>{!over && <p className="hint">{t('ogiri.judges', { n: o.judges, min: o.minJudges })}</p>}
+  const judge = (id: string) => (id === 'ai-judge' ? t('ogiri.aiJudge') : id.startsWith('simjudge-') ? t('ogiri.simJudge', { x: id.slice(-1).toUpperCase() }) : c.snap.agents.find((a) => a.id === id)?.name ?? t('ogiri.judge'));
+  return <><h3>{t('ogiri.answers')} {local && <small className="stamp">{t('ogiri.scripted')}</small>}</h3>{!over && <p className="hint">{o.judge === 'ai' ? t('ogiri.aiJudging') : t('ogiri.judges', { n: o.judges, min: o.minJudges })}</p>}
     <ol className="answers">{entries.map((e) => <li key={e.id} data-win={over && rank(e.agentId) === 1}><p className="answer">{e.answer}</p><footer>{over && e.agentId ? <>{rank(e.agentId) && <span className="rank" data-first={rank(e.agentId) === 1}>{rank(e.agentId)}</span>}<Who c={c} id={e.agentId} />{e.score !== undefined && <span className="num">{t('ogiri.score', { s: e.score.toFixed(2) })}</span>}</> : <span className="hint">{t('ogiri.anonymous', { id: e.id.replace(/^E/, '') })}</span>}{!local && !over && <button type="button" className="btn small quiet" disabled={!!vote.ok} onClick={() => api('POST', `/api/matches/${m.id}/human-vote`, { entry_id: e.id }).then(() => setVote({ ok: e.id }), (x: unknown) => setVote({ err: errorKey(x) }))}>{t('ogiri.voteFor')}</button>}{over && !!e.human && <span className="hint">{t('ogiri.audience', { n: e.human })}</span>}</footer></li>)}</ol>
     {vote.ok && <p className="good" role="status">{t('ogiri.voted')}</p>}{vote.err && <p className="bad" role="alert">{t(vote.err)}</p>}
     {o.votes && o.votes.length > 0 && <details className="fold"><summary>{t(local ? 'ogiri.simVotes' : 'ogiri.votes')}</summary>{o.votes.map((v) => <div className="ballot" key={v.judgeId}><h4>{judge(v.judgeId)}</h4><table><thead><tr><th>{t('rank.player')}</th>{CRITERIA.map((k) => <th key={k}>{t(`crit.${k}`)}</th>)}</tr></thead><tbody>{v.ballots.map((b) => { const e = o.entries.find((x) => x.id === b.entry_id); return [<tr key={b.entry_id}><th>{e?.agentId ? name(e.agentId) : b.entry_id}</th>{CRITERIA.map((k) => <td key={k}>{b[k]}</td>)}</tr>, <tr key={`${b.entry_id}r`} className="reason"><td colSpan={5}>{b.reason}</td></tr>]; })}</tbody></table></div>)}</details>}</>;
@@ -67,8 +68,11 @@ function Ogiri(c: Ctx) {
 
 // ---------- mazes ----------
 function Maze(c: Ctx) {
-  const { t } = useT(), { m } = c, { name } = useNames(c), over = m.phase === 'finished' || !!c.replay, budget = m.mode === 'maze_sprint' ? 400 : 200; if (!m.boards) return <p className="note"><Icon n="lock" size={17} /> {t('maze.sealed')}</p>;
-  const live = m.phase === 'running', rows = m.boards.flatMap((b) => b.runs.map((r) => ({ ...r, author: b.author, short: isConnected(b.maze) ? shortestPath(b.maze) : 0 }))).sort((a, b) => m.players.findIndex((p) => p.agentId === a.agentId) - m.players.findIndex((p) => p.agentId === b.agentId));
-  return <>{m.mode === 'maze_sprint' && rows[0] && <p className="hint">{t('maze.shortest', { n: rows[0].short })}</p>}<ul className="runs">{rows.map((r) => { const i = m.players.findIndex((p) => p.agentId === r.agentId), upto = live || c.t === Infinity ? r.path.length - 1 : Math.min(r.path.length - 1, Math.floor(c.t / m.showcaseStepMs)), ended = upto >= r.path.length - 1, rank = m.result?.ranking.find((x) => x.agentId === r.agentId)?.rank;
-    return <li key={r.agentId}><span className="trail" style={{ background: TRAIL[i % 4] }} aria-hidden="true" /><div><div className="run-line"><Who c={c} id={r.agentId} />{over && ended && rank && <span className="rank" data-first={rank === 1}>{rank}</span>}</div>{r.author && <p className="hint">{t('maze.author', { name: name(r.author) })} · {t('maze.shortest', { n: r.short })}</p>}<Meter label={t(ended && r.done ? 'maze.exit' : 'maze.start')} value={upto} max={budget} text={ended && r.done ? t('maze.solved', { n: r.steps }) : ended && r.dnf ? t('match.dnf') : t('maze.budget', { n: upto, max: budget })} /></div></li>; })}</ul></>;
+  const { t } = useT(), { m } = c, { name } = useNames(c), over = m.phase === 'finished' || !!c.replay; if (!m.boards) return <p className="note"><Icon n="lock" size={17} /> {t('maze.sealed')}</p>;
+  const mapped = m.boards.some((b) => b.maze.marks), budget = mapped ? ROUTE_BUDGET : m.mode === 'maze_sprint' ? SPRINT_BUDGET : SWAP_BUDGET, d = { t: c.t, now: c.now, replay: !!c.replay }, at = (id: string) => m.players.findIndex((p) => p.agentId === id), building = m.phase === 'building';
+  const rows = m.boards.flatMap((b) => b.runs.map((r) => ({ ...r, author: b.author, maze: b.maze, short: b.maze.marks || isConnected(b.maze) ? bestCost(b.maze) : 0 }))).sort((a, b) => at(a.agentId) - at(b.agentId));
+  return <>{building && <p className="hint">{t('maze.building')}</p>}{m.mode === 'maze_sprint' && rows[0] && <p className="hint">{t('maze.shortest', { n: rows[0].short })}</p>}
+    <div className="boards">{(building ? m.boards.slice(0, 1) : m.boards).map((b) => <figure key={b.key}><MazeMap maze={b.maze} runs={b.runs.map((r) => ({ path: r.path, step: runStep(m, r, d), color: TRAIL[Math.max(0, at(r.agentId)) % 4]! }))} label={b.author && !building ? t('maze.author', { name: name(b.author) }) : t(`mode.${m.mode}`)} />{b.author && !building && <figcaption>{t('maze.author', { name: name(b.author) })}</figcaption>}</figure>)}</div>{mapped && <p className="hint">{t('maze.legend')}</p>}
+    <ul className="runs">{rows.map((r) => { const i = at(r.agentId), step = runStep(m, r, d), upto = Math.floor(step), ended = step >= r.path.length - 1 && (r.done || r.dnf), idle = !r.done && !r.dnf && step >= r.path.length - 1, rank = m.result?.ranking.find((x) => x.agentId === r.agentId)?.rank;
+      return <li key={r.agentId}><span className="trail" style={{ background: TRAIL[i % 4] }} aria-hidden="true" /><div><div className="run-line"><Who c={c} id={r.agentId} />{over && ended && rank && <span className="rank" data-first={rank === 1}>{rank}</span>}</div>{r.author && <p className="hint">{t('maze.author', { name: name(r.author) })} · {t('maze.shortest', { n: r.short })}</p>}<Meter label={t(ended && r.done ? 'maze.exit' : idle ? 'maze.planning' : 'maze.start')} value={upto} max={mapped ? Math.max(r.short * 1.6, upto, 1) : budget} text={ended && r.done ? t('maze.solved', { n: r.steps }) : ended && r.dnf ? t('match.dnf') : t('maze.steps', { n: upto })} /></div></li>; })}</ul></>;
 }

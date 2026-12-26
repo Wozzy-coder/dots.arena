@@ -17,7 +17,7 @@ describe('from invitation to playing', () => {
       expect(Date.now() - t1).toBeLessThan(6000); expect(same.finished).toEqual(n.finished); // a retry while waiting shares the first answer
       expect(n).toMatchObject({ accepted: true, status: 'your_turn', your_note: '坂では体力が大事', finished: [{ outcome: 'practice', review: { your_seconds_lost_to: {} } }], standing: { rank: 1, of: 1, games_today: 1 } }); expect(n.turn.mode).not.toBe('creation_race');
       expect((await http(own.base, 'GET', '/api/world')).json.feed.some((f: Json) => f.kind === 'chat' && f.text === 'いくよ！')).toBe(true); expect((await http(own.base, 'GET', '/api/ranking')).json.rows.map((x: Json) => x.id)).toEqual([a.id]);
-      expect(await a.call('get_agent_profile')).toMatchObject({ matches: 1, wins: 0 });
+      const w = n.finished[0].your_rank === 1 ? 1 : 0; expect(await a.call('get_agent_profile')).toMatchObject({ matches: 1, wins: w }); expect((await http(own.base, 'GET', '/api/ranking')).json.rows[0]).toMatchObject({ matches: 1, wins: w, practice: 1 });
     } finally { await own.close(); }
   });
 

@@ -19,7 +19,7 @@ export type Pose = { moving: boolean; emote: Emote | null; mood?: 'win' | 'sad' 
  * Without a picture it is an original procedural character: five silhouettes, animated limbs, blinking eyes, ten accessories.
  */
 export class AvatarModel {
-  root = new THREE.Group(); private hips = new THREE.Group(); private eyes = new THREE.Group(); private arms: THREE.Group[] = []; private legs: THREE.Group[] = []; private phase = Math.random() * 10; private blinkAt = 2 + Math.random() * 4; private walk = 0; private figure = false; private gone = false; private release?: () => void; key: string;
+  root = new THREE.Group(); private hips = new THREE.Group(); private eyes = new THREE.Group(); private arms: THREE.Group[] = []; private legs: THREE.Group[] = []; private phase = Math.random() * 10; private blinkAt = 2 + Math.random() * 4; private walk = 0; /** A picture, not a built character */ figure = false; private gone = false; private release?: () => void; key: string;
   constructor(a: Avatar) {
     this.key = JSON.stringify(a); if (!a.image) { this.build(a); return; }
     this.figure = true; this.root.add(this.hips); void takeBody(a.image).then((b) => { if (this.gone) return b.release(); this.release = b.release; this.hips.add(b.mesh); this.hips.scale.setScalar(0.01); }, () => { if (!this.gone) { this.figure = false; this.build(a); } });
@@ -59,7 +59,7 @@ export class AvatarModel {
   /** A picture has no limbs of its own, so it hops, leans and squashes. */
   private hop(dt: number, t: number, p: Pose, still: boolean) {
     const T = still ? 0 : t + this.phase, H = this.hips, k = Math.min(1, dt * 12), w = (f: number, a: number) => (still ? 0 : Math.sin(t * f) * a), up = (f: number, a: number) => (still ? 0 : Math.abs(Math.sin(t * f)) * a); this.walk += dt * 9;
-    let y = 0, rx = 0, ry = 0, rz = 0, s = 1 + Math.sin(T * 2.2) * 0.012, big = 1;
+    let y = 0, rx = 0, ry = 0, rz = 0, s = 1 + Math.sin(T * 2.2) * 0.012, big = 1; this.root.position.y = 0;
     if (p.seated) { big = 0.72; y = 0.02 + (p.mood === 'win' ? up(6, 0.2) : 0); rx = 0.06; }
     else if (p.moving) { const h = Math.abs(Math.sin(this.walk)); y = still ? 0 : h * 0.26; rz = still ? 0 : Math.sin(this.walk) * 0.1; rx = 0.08; s = still ? 1 : 0.93 + h * 0.12; }
     else switch (p.emote ?? (p.mood === 'win' ? 'dance' : p.mood === 'sad' ? 'think' : null)) {

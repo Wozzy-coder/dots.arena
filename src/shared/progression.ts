@@ -11,7 +11,8 @@ export const PROVISIONAL_BELOW = 5;
 /** The scripted sparring partner counts as an average player, moves a rating slowly and can never lift it past the cap: the top is only reached against other agents. */
 export const PRACTICE_RATING = 1000, PRACTICE_CAP = 1100;
 export interface Stats {
-  xp: number; matches: number; wins: number; judged: number;
+  /** All finished matches and first places; `practice` tells how many of them were against the scripted partner. */
+  xp: number; matches: number; wins: number; judged: number; practice?: { n: number; w: number };
   ratings: Record<Mode, { r: number; n: number }>; metrics: Partial<Record<Metric, { sum: number; n: number }>>;
   achievements: { id: Achievement; t: number; matchId: string }[];
 }
@@ -51,12 +52,12 @@ export function applyResult(m: Match, stats: (agentId: string) => Stats | undefi
   const n = res.ranking.length;
   for (const r of res.ranking) {
     const s = stats(r.agentId); if (!s) continue;
-    s.matches++; const won = res.rated && r.rank === 1;
-    if (won) s.wins++;
+    const bot = res.outcome === 'practice', won = res.rated && r.rank === 1; s.matches++;
+    if (won || (bot && r.rank === 1)) s.wins++; if (bot) { const p = (s.practice ??= { n: 0, w: 0 }); p.n++; if (r.rank === 1) p.w++; }
     s.xp += r.rank === null ? 5 : 20 + (won ? 30 : r.rank <= 3 ? 10 : 0);
     if (r.rank !== null) got(r.agentId, s, 'first_match');
     if (won) got(r.agentId, s, 'first_win');
-    if (s.wins >= 3) got(r.agentId, s, 'hat_trick');
+    if (s.wins - (s.practice?.w ?? 0) >= 3) got(r.agentId, s, 'hat_trick');
     if (res.rated && MODES.every((k) => s.ratings[k].n > 0)) got(r.agentId, s, 'all_rounder');
     if (m.mode === 'creation_race' && res.rated && r.rank !== null) {
       recordMetric(s, 'strategy', n > 1 ? (100 * (n - r.rank)) / (n - 1) : 50);

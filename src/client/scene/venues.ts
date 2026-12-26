@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { SpectatorMatch } from '../../shared/games/match';
+import { generateBoard, generateGround, RUN_SIZE, type Maze } from '../../shared/games/maze';
 import { HorseModel, type Pose } from './avatars';
-import { COUNTDOWN_MS, pathAt, raceState, type Display, type Runner } from './display';
+import { COUNTDOWN_MS, pathAt, raceState, runStep, type Display, type Runner } from './display';
 import { C } from './island';
 
-export interface Placement { x: number; y: number; z: number; heading: number; scale: number; pose: Pose; saddle?: THREE.Object3D; glide?: boolean }
+export interface Placement { x: number; y: number; z: number; heading: number; scale: number; pose: Pose; saddle?: THREE.Object3D; glide?: boolean; stage?: boolean }
 export type Place = (agentId: string, p: Placement) => void;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
 
@@ -39,42 +40,52 @@ export class RaceView {
 
 const RUN_COLORS = ['#e8604c', '#3f6fd1', '#c98a00', '#8d4fc9']; // validated for colour-vision deficiency; always shown next to a name
 export interface BoardGeo { x: number; z: number; cell: number; size: number }
+const IDLE: Record<'board' | 'ground', () => Maze> = { board: () => generateBoard('dots-arena'), ground: () => generateGround('dots-arena') }, KINDS = { gem: 8, mud: 200, trail: 1700 };
+interface Shown { slot: number; maze: Maze; runs: NonNullable<SpectatorMatch['boards']>[number]['runs'] }
+/** Mazes of any size on fixed plots. While nothing is played, an empty maze stands there. */
 export class MazeView {
-  root = new THREE.Group(); private key = ''; private walls: THREE.InstancedMesh; private mist: THREE.InstancedMesh; private trail: THREE.InstancedMesh; private trailKey = ''; private flags: THREE.Group[] = []; private heads = new Map<string, { x: number; z: number; h: number }>();
-  constructor(private boards: readonly BoardGeo[], private o: { height: number; colors: string[]; scale: number }) {
-    const n = boards.reduce((a, b) => a + 2 * b.size * b.size + 4 * b.size, 0), c = boards[0]!.cell, th = c * 0.3;
-    this.walls = new THREE.InstancedMesh(new RoundedBoxGeometry(c + th, o.height, th, 2, th * 0.32), new THREE.MeshStandardMaterial({ roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true;
-    const cells = boards.reduce((a, b) => a + b.size * b.size, 0); this.mist = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial({ color: '#f5fffb', roughness: 1, transparent: true, opacity: 0.94 }), cells);
-    this.trail = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 0.03, 12), new THREE.MeshStandardMaterial({ roughness: 0.6 }), 1700); this.trail.count = 0;
-    for (const m of [this.walls, this.mist, this.trail]) m.frustumCulled = false; this.root.add(this.walls, this.mist, this.trail);
-    for (const b of boards) { const g = new THREE.Group(), e = this.at(b, b.size - 1, b.size - 1), s = this.at(b, 0, 0), k = b.cell; const add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.6 })); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-      add(new THREE.CylinderGeometry(k * 0.4, k * 0.4, 0.05, 28), C.gold, e.x, 0.17, e.z); add(new THREE.CylinderGeometry(0.05, 0.05, o.height + 1.5, 8), C.ink, e.x + k * 0.28, (o.height + 1.5) / 2, e.z + k * 0.28); add(new THREE.BoxGeometry(0.8, 0.5, 0.05), C.coral, e.x + k * 0.28 - 0.42, o.height + 1.2, e.z + k * 0.28); add(new THREE.TorusGeometry(k * 0.3, 0.05, 8, 28), C.turq, s.x, 0.17, s.z).rotation.x = Math.PI / 2; this.flags.push(g); this.root.add(g); }
-    this.setWalls([]);
+  root = new THREE.Group(); private key = ''; private walls: THREE.InstancedMesh; private mud: THREE.InstancedMesh; private gems: THREE.InstancedMesh; private warps: THREE.InstancedMesh; private trail: THREE.InstancedMesh; private trailKey = ''; private ends: { goal: THREE.Group; start: THREE.Object3D }[] = []; private shown: Shown[] = []; private idle?: Maze; private facing = new Map<string, number>();
+  constructor(private boards: readonly BoardGeo[], private o: { height: number; colors: string[]; scale: number; idle: keyof typeof IDLE }) {
+    const n = boards.length * (2 * RUN_SIZE * RUN_SIZE + 2 * RUN_SIZE), mesh = (g: THREE.BufferGeometry, m: THREE.Material, count: number) => { const x = new THREE.InstancedMesh(g, m, count); x.count = 0; x.frustumCulled = false; this.root.add(x); return x; }, std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
+    this.walls = mesh(new RoundedBoxGeometry(1.26, o.height, 0.26, 2, 0.08), std('#ffffff', { roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true;
+    this.mud = mesh(new THREE.BoxGeometry(1, 0.05, 1), std('#b98d68', { roughness: 1 }), KINDS.mud); this.mud.receiveShadow = true; this.gems = mesh(new THREE.OctahedronGeometry(0.42, 0), std('#ff5d8f', { roughness: 0.25, emissive: '#ff5d8f', emissiveIntensity: 0.35, flatShading: true }), KINDS.gem); this.gems.castShadow = true;
+    this.warps = mesh(new THREE.TorusGeometry(0.33, 0.09, 8, 26).rotateX(Math.PI / 2), std('#7a5cf0', { emissive: '#7a5cf0', emissiveIntensity: 0.6 }), 2 * boards.length); this.trail = mesh(new THREE.CylinderGeometry(1, 1, 0.03, 12), std('#ffffff'), KINDS.trail);
+    for (let i = 0; i < boards.length; i++) { const goal = new THREE.Group(), add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => { const m = new THREE.Mesh(geo, std(color)); m.position.set(x, y, z); m.castShadow = true; goal.add(m); };
+      add(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 28), C.gold, 0, 0.17, 0); add(new THREE.CylinderGeometry(0.05, 0.05, o.height + 1.6, 8), C.ink, 0.3, (o.height + 1.6) / 2, 0.3); add(new THREE.BoxGeometry(0.8, 0.5, 0.05), C.coral, 0.3 - 0.42, o.height + 1.3, 0.3); const start = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.05, 8, 28).rotateX(Math.PI / 2), std(C.turq)); this.ends.push({ goal, start }); this.root.add(goal, start); }
   }
-  private at(b: BoardGeo, x: number, y: number) { return { x: b.x + (x + 0.5) * b.cell, z: b.z + (y + 0.5) * b.cell }; }
+  private at(b: BoardGeo, m: Maze, x: number, y: number) { const c = (b.size * b.cell) / m.size; return { x: b.x + (x + 0.5) * c, z: b.z + (y + 0.5) * c, c }; }
   private slot(m: SpectatorMatch, author: string | null) { return author === null ? 0 : Math.max(0, m.players.findIndex((p) => p.agentId === author)) % this.boards.length; }
-  private setWalls(list: { slot: number; e: boolean[]; s: boolean[] }[]) {
-    let n = 0; const put = (x: number, z: number, vertical: boolean, slot: number) => { Q.setFromAxisAngle(UP, vertical ? Math.PI / 2 : 0); M.compose(P.set(x, this.o.height / 2 + 0.1, z), Q, S.set(1, 0.94 + ((n * 37) % 11) * 0.011, 1)); this.walls.setMatrixAt(n, M); this.walls.setColorAt(n, COL.set(this.o.colors[slot]!).multiplyScalar(0.93 + ((n * 53) % 13) * 0.011)); n++; };
-    this.boards.forEach((b, i) => { for (let k = 0; k < b.size; k++) { const o = (k + 0.5) * b.cell, L = b.size * b.cell; put(b.x + o, b.z, false, i); put(b.x + o, b.z + L, false, i); put(b.x, b.z + o, true, i); put(b.x + L, b.z + o, true, i); }
-      const m = list.find((x) => x.slot === i); if (m) for (let y = 0; y < b.size; y++) for (let x = 0; x < b.size; x++) { const c = this.at(b, x, y); if (x < b.size - 1 && m.e[y * b.size + x]) put(c.x + b.cell / 2, c.z, true, i); if (y < b.size - 1 && m.s[y * b.size + x]) put(c.x, c.z + b.cell / 2, false, i); } });
-    this.walls.count = n; this.walls.instanceMatrix.needsUpdate = true; if (this.walls.instanceColor) this.walls.instanceColor.needsUpdate = true;
+  private put(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, s: number, turn = 0, tall = s) { M.compose(P.set(x, y, z), Q.setFromAxisAngle(UP, turn), S.set(s, tall, s)); mesh.setMatrixAt(i, M); }
+  private build() {
+    let n = 0, mud = 0, warp = 0;
+    this.boards.forEach((b, i) => {
+      const m = this.shown.find((s) => s.slot === i)?.maze ?? (this.idle ??= IDLE[this.o.idle]()), k = (b.size * b.cell) / m.size, L = b.size * b.cell;
+      const wall = (x: number, z: number, vertical: boolean) => { this.put(this.walls, n, x, this.o.height / 2 + 0.1, z, k, vertical ? Math.PI / 2 : 0, 0.94 + ((n * 37) % 11) * 0.011); this.walls.setColorAt(n, COL.set(this.o.colors[i]!).multiplyScalar(0.93 + ((n * 53) % 13) * 0.011)); n++; };
+      for (let q = 0; q < m.size; q++) { const o = (q + 0.5) * k; wall(b.x + o, b.z, false); wall(b.x + o, b.z + L, false); wall(b.x, b.z + o, true); wall(b.x + L, b.z + o, true); }
+      for (let y = 0; y < m.size; y++) for (let x = 0; x < m.size; x++) { const c = this.at(b, m, x, y), j = y * m.size + x; if (x < m.size - 1 && m.e[j]) wall(c.x + k / 2, c.z, true); if (y < m.size - 1 && m.s[j]) wall(c.x, c.z + k / 2, false); }
+      for (const j of m.mud ?? []) { if (mud >= KINDS.mud) break; const c = this.at(b, m, j % m.size, Math.floor(j / m.size)); this.put(this.mud, mud++, c.x, 0.15, c.z, k, 0, 1); }
+      for (const j of m.warp ?? []) { const c = this.at(b, m, j % m.size, Math.floor(j / m.size)); this.put(this.warps, warp++, c.x, 0.24, c.z, k, 0, 1); }
+      const e = this.at(b, m, m.size - 1, m.size - 1), s = this.at(b, m, 0, 0); this.ends[i]!.goal.position.set(e.x, 0, e.z); this.ends[i]!.goal.scale.set(k, 1, k); this.ends[i]!.start.position.set(s.x, 0.18, s.z); this.ends[i]!.start.scale.setScalar(k);
+    });
+    for (const [mesh, c] of [[this.walls, n], [this.mud, mud], [this.warps, warp]] as const) { mesh.count = c; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
   }
-  /** Boards that may not be shown yet stay under mist, so the audience never sees more than the players may learn. */
-  update(d: Display | null, time: number, dt: number, still: boolean, place: Place) {
-    const m = d?.match ?? null, shown = m?.boards ?? [], key = m ? `${m.id}${d!.replay}:${shown.map((b) => b.key).join()}` : '';
-    if (key !== this.key) { this.key = key; this.heads.clear(); this.trailKey = ''; this.setWalls(shown.map((b) => ({ slot: this.slot(m!, b.author), e: b.maze.e, s: b.maze.s }))); }
-    let n = 0; this.boards.forEach((b, i) => { const open = shown.some((x) => this.slot(m!, x.author) === i); this.flags[i]!.visible = open; for (let c = 0; c < b.size * b.size; c++) { if (open) continue; const p = this.at(b, c % b.size, Math.floor(c / b.size)), w = ((c * 7919) % 97) / 97, y = 0.45 + w * 0.35 + (still ? 0 : Math.sin(time * 0.8 + w * 12) * 0.08); M.compose(P.set(p.x, y, p.z), Q.identity(), S.set(b.cell * (0.66 + w * 0.22), b.cell * 0.36, b.cell * (0.66 + w * 0.22))); this.mist.setMatrixAt(n++, M); } }); this.mist.count = n; this.mist.visible = n > 0; this.mist.instanceMatrix.needsUpdate = true;
-    if (!m) { this.trail.count = 0; return; }
-    const live = m.phase === 'running', step = live ? Infinity : d!.t === Infinity ? Infinity : d!.t / m.showcaseStepMs, order = m.players.map((p) => p.agentId), dots: [number, number, number, string][] = []; let sig = '';
-    for (const bd of shown) { const b = this.boards[this.slot(m, bd.author)]!; for (const r of bd.runs) {
-      const k = Math.max(0, order.indexOf(r.agentId)), off = shown.length > 1 || order.length < 2 ? 0 : ((k - (order.length - 1) / 2) / order.length) * b.cell * 0.55, q = pathAt(r.path, step), g = this.at(b, q.x, q.y), tx = g.x + off, tz = g.z + off;
-      let h = this.heads.get(r.agentId); if (!h) this.heads.set(r.agentId, (h = { x: tx, z: tz, h: 0 }));
-      const v = live ? (b.cell / 0.28) * dt : Infinity, dx = tx - h.x, dz = tz - h.z, D = Math.hypot(dx, dz), moving = D > 0.03 && (live || step < r.path.length - 1); if (D > 0.01) h.h = Math.atan2(dx, dz); if (D <= v) { h.x = tx; h.z = tz; } else { h.x += (dx / D) * v; h.z += (dz / D) * v; }
-      const ended = step >= r.path.length - 1, done = ended && r.done; place(r.agentId, { x: h.x, y: 0.14, z: h.z, heading: done ? 0 : h.h, scale: this.o.scale, pose: { moving: !done && moving, emote: done ? 'cheer' : ended && r.dnf ? 'surprised' : null }, glide: true });
-      const upto = Math.min(q.i, r.path.length - 1); sig += `${r.agentId}${upto};`; const from = Math.max(0, upto - 400); for (let i = from; i <= upto; i++) { const c = r.path[i]!, w = this.at(b, c.x, c.y); dots.push([w.x + off, w.z + off, k, r.agentId]); }
-    } }
-    if (sig !== this.trailKey) { this.trailKey = sig; const cap = Math.min(1700, dots.length); for (let i = 0; i < cap; i++) { const [x, z, k] = dots[dots.length - cap + i]!; M.compose(P.set(x, 0.17 + k * 0.004, z), Q.identity(), S.set(this.boards[0]!.cell * 0.12, 1, this.boards[0]!.cell * 0.12)); this.trail.setMatrixAt(i, M); this.trail.setColorAt(i, COL.set(RUN_COLORS[k % 4]!)); } this.trail.count = cap; this.trail.instanceMatrix.needsUpdate = true; if (this.trail.instanceColor) this.trail.instanceColor.needsUpdate = true; }
+  update(d: Display | null, time: number, _dt: number, still: boolean, place: Place) {
+    const m = d?.match ?? null, key = m?.boards ? `${m.id}${d!.replay}:${m.boards.map((b) => `${b.key}/${b.maze.gems?.length ?? 0}/${b.maze.mud?.length ?? 0}`).join()}` : 'idle';
+    this.shown = m?.boards?.map((b) => ({ slot: this.slot(m, b.author), maze: b.maze, runs: b.runs })) ?? [];
+    if (key !== this.key) { this.key = key; this.facing.clear(); this.trailKey = ''; this.build(); }
+    let gems = 0; const order = m?.players.map((p) => p.agentId) ?? [], dots: [number, number, number, number][] = []; let sig = '';
+    for (const { slot, maze, runs } of this.shown) {
+      const b = this.boards[slot]!, steps = runs.map((r) => runStep(m!, r, d!)), shared = runs.length > 1;
+      for (const g of maze.gems ?? []) { const x = g % maze.size, y = Math.floor(g / maze.size), c = this.at(b, maze, x, y), taken = runs.length > 0 && runs.every((r, i) => { const k = r.path.findIndex((p) => p.x === x && p.y === y); return k >= 0 && k <= steps[i]!; }); if (!taken && gems < KINDS.gem) this.put(this.gems, gems++, c.x, 0.62 + (still ? 0 : Math.sin(time * 2 + g) * 0.08), c.z, c.c, still ? 0 : time * 1.4, c.c * 1.25); }
+      runs.forEach((r, i) => {
+        const step = steps[i]!, k = Math.max(0, order.indexOf(r.agentId)), q = pathAt(r.path, step), g = this.at(b, maze, q.x, q.y), off = shared ? ((k - (order.length - 1) / 2) / order.length) * g.c * 0.5 : 0, ended = step >= r.path.length - 1, done = ended && r.done;
+        if (q.dx || q.dy) this.facing.set(r.agentId, Math.atan2(q.dx, q.dy)); const turn = this.facing.get(r.agentId) ?? (maze.e[0] ? 0 : Math.PI / 2);
+        place(r.agentId, { x: g.x + off, y: 0.14, z: g.z + off, heading: done ? 0 : turn, scale: this.o.scale, pose: { moving: !ended && r.path.length > 1 && step > 0, emote: done ? 'cheer' : ended && r.dnf ? 'surprised' : ended ? 'think' : null }, glide: true });
+        sig += `${r.agentId}${q.i};`; let last = ''; for (let j = Math.max(0, q.i - 400); j <= q.i; j++) { const c = r.path[j]!, id = `${c.x},${c.y}`; if (id === last) continue; last = id; const w = this.at(b, maze, c.x, c.y); dots.push([w.x + off, w.z + off, k, w.c]); }
+      });
+    }
+    this.gems.count = gems; if (gems) this.gems.instanceMatrix.needsUpdate = true;
+    if (sig !== this.trailKey) { this.trailKey = sig; const cap = Math.min(KINDS.trail, dots.length); for (let i = 0; i < cap; i++) { const [x, z, k, c] = dots[dots.length - cap + i]!; this.put(this.trail, i, x, 0.2 + k * 0.004, z, c * 0.14, 0, 1); this.trail.setColorAt(i, COL.set(RUN_COLORS[k % 4]!)); } this.trail.count = cap; this.trail.instanceMatrix.needsUpdate = true; if (this.trail.instanceColor) this.trail.instanceColor.needsUpdate = true; }
   }
-  headOf(id: string) { return this.heads.get(id); }
 }
 export { RUN_COLORS };
