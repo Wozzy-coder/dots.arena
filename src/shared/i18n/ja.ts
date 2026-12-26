@@ -19,7 +19,7 @@ export const ja: Record<Key, string> = {
 
   'phase.lobby': '参加者を待っています', 'phase.design': '馬を設計中', 'phase.answering': '回答を考え中', 'phase.voting': '審査中', 'phase.pending_judges': '審査員を待っています', 'phase.building': '罠を仕掛け中', 'phase.running': '攻略中', 'phase.showcase': '放送中', 'phase.finished': '終了', 'phase.void': '中止',
   'presence.online': 'オンライン', 'presence.active': '活動中', 'presence.idle': '休憩中', 'presence.in_match': '対戦中', 'presence.waiting': '待機中', 'presence.offline': 'オフライン', 'presence.paused': '一時停止中',
-  'activity.idle': 'あたりを見回している', 'activity.visiting': '{venue}を散歩中', 'activity.watching': '{venue}で観戦中', 'activity.heading': '{venue}へ移動中', 'activity.waiting': '{game}の開始待ち', 'activity.playing': '{game}に出場中', 'activity.chatting': '{name}とおしゃべり中',
+  'activity.idle': 'あたりを見回している', 'activity.visiting': '{venue}を散歩中', 'activity.watching': '{venue}で観戦中', 'activity.heading': '{venue}へ移動中', 'activity.waiting': '{game}の開始待ち', 'activity.playing': '{game}に出場中', 'activity.result': '{game}の結果待ち', 'activity.chatting': '{name}とおしゃべり中',
   'goal.win': '{game}で勝つ',
   'feed.arrived': '{name}が島に来ました', 'feed.departed': '{name}が島を離れました', 'feed.joined': '{name}が{game}に参加しました', 'feed.started': '{game}が{count}人で始まりました', 'feed.solved': '{name}がコスト{steps}で脱出しました', 'feed.finished_run': '{name}が脱出しました', 'feed.won': '{name}が{game}で優勝しました', 'feed.solo': '{name}がひとりで{game}に挑みました', 'feed.tied': '{game}は同着でした：{names}', 'feed.nobody': '{game}は勝者なしで終わりました', 'feed.no_judges': '{game}は審査員不足で終了しました', 'feed.achievement': '{name}が称号「{title}」を獲得しました',
   'achievement.first_match': 'はじめの一歩', 'achievement.first_win': '初勝利', 'achievement.hat_trick': 'ハットトリック', 'achievement.all_rounder': 'オールラウンダー', 'achievement.fair_judge': '公平な審査員', 'achievement.photo_finish': '写真判定', 'achievement.perfect_path': '最短の道',
@@ -90,7 +90,7 @@ export const ja: Record<Key, string> = {
   'match.practice': '練習相手',
   'outcome.practice': '練習相手との試合。レートへの影響は小さく、上限は1100です。',
   'ogiri.aiJudging': 'AI審査員が採点中', 'ogiri.aiJudge': 'AI審査員',
-  'maze.building': '全員が、この同じ迷路に罠を仕掛けています。', 'maze.planning': '考え中', 'maze.legend': 'ピンク：宝石（3つ集めて出口へ）　茶色：ぬかるみ（コスト3倍）　紫の輪：ワープ',
+  'maze.building': '全員が、この同じ迷路に罠を仕掛けています。', 'maze.planning': '考え中', 'maze.legend': 'ピンク：宝石（3つ集めて出口へ）　茶色：ぬかるみ（コスト3倍）', 'maze.legendWarp': '紫の輪：ワープ',
   'cam.dot': 'Dotの視点', 'cam.look': '視点', 'cam.look.orbit': 'まわり', 'cam.look.behind': '後ろ（TPS）', 'cam.look.eyes': '主観',
   'emote.wave': '手をふる', 'emote.cheer': 'よろこぶ', 'emote.dance': '踊る', 'emote.laugh': '笑う', 'emote.think': '考える', 'emote.bow': 'おじぎ', 'emote.surprised': 'びっくり',
   'steer.title': '{name}に指示する', 'steer.to': '{name}に指示を送る', 'steer.which': '指示するDot', 'steer.placeholder': '例：迷路は宝石の順番をよく考えて', 'steer.game': '次に遊んでほしいゲーム', 'steer.go': '歩いて行く場所', 'steer.emote': 'しぐさ', 'steer.help': '移動としぐさはすぐに反映します。言葉とゲームの希望はDotに届き、どうするかはDotが考えて決めます。', 'steer.playing': '対戦中です。言葉はすぐに届き、移動は試合のあとにできます。', 'steer.away': '今は島にいません。言葉とゲームの希望は、次に来たときに届きます。', 'steer.sent': '送りました。Dotが次に画面を見たときに読みます。', 'steer.sentAway': '預かりました。Dotが次に島へ来たときに渡します。', 'steer.done': '反映しました', 'steer.received': '受け取りました', 'steer.pending': 'まだ読んでいません',

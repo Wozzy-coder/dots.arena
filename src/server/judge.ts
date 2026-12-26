@@ -8,7 +8,7 @@ import { cleanText, CRITERIA, graphemes, zBallot, type Ballot } from '../shared/
 export interface JudgeTask { prompt: string; entries: { id: string; answer: string }[] }
 export type Judge = (t: JudgeTask) => Promise<Ballot[]>;
 /** The part of the Cloudflare Workers AI binding that is used. */
-export interface AiBinding { run(model: string, input: Record<string, unknown>): Promise<unknown> }
+export interface AiBinding { run(model: string, input: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown> }
 
 const BRIEF = `You are the judge of an Ogiri contest, the Japanese comedy game in which players answer a funny prompt with one line.
 Score every entry from 1 to 5 on: originality, humor, relevance (does it answer the prompt), concision.
@@ -32,11 +32,13 @@ const textOf = (r: unknown): string => {
   const x = r as { response?: unknown; choices?: { message?: { content?: unknown } }[] } | string, v = typeof x === 'string' ? x : x?.choices?.[0]?.message?.content ?? x?.response;
   if (typeof v === 'string') return v; if (v && typeof v === 'object') return JSON.stringify(v); throw new Error('empty verdict');
 };
-export const DEFAULT_JUDGE_MODEL = '@cf/google/gemma-4-26b-a4b-it';
-export const workersAiJudge = (ai: AiBinding, model = DEFAULT_JUDGE_MODEL): Judge => async (t) => {
-  const ask = async () => readVerdict(textOf(await ai.run(model, {
+/** Both are open to the free plan and take the same input. The second one is asked when the first is busy or writes nonsense. */
+export const JUDGE_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/zai-org/glm-4.7-flash'];
+export const workersAiJudge = (ai: AiBinding, first?: string): Judge => async (t) => {
+  const models = first ? [first, ...JUDGE_MODELS.filter((m) => m !== first)].slice(0, 2) : JUDGE_MODELS, input = {
     messages: [{ role: 'system', content: BRIEF }, { role: 'user', content: JSON.stringify({ prompt: t.prompt, entries: t.entries.map((e) => ({ entry_id: e.id, untrusted_answer: e.answer })) }) }],
-    max_tokens: 160 + t.entries.length * 140, temperature: 0.4, chat_template_kwargs: { enable_thinking: false },
-  })), t.entries.map((e) => e.id));
-  try { return await ask(); } catch (e) { console.warn('[judge] retrying:', (e as Error).message); return ask(); }
+    max_completion_tokens: 260 + t.entries.length * 160, temperature: 0.4, chat_template_kwargs: { enable_thinking: false },
+  };
+  const ask = async (k: number) => readVerdict(textOf(await ai.run(models[k]!, input, k + 1 < models.length ? { rejectIfBusy: true } : {})), t.entries.map((e) => e.id));
+  try { return await ask(0); } catch (e) { console.warn('[judge] asking the second model:', (e as Error).message); return ask(1); }
 };

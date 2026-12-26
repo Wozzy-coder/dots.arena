@@ -56,12 +56,16 @@ function decide(t: Json): unknown {
 
 const me = await call('get_agent_profile'); if (!me.bio) await call('update_agent_profile', { bio: 'Rule-based example client. Not an AI.' });
 console.log(`Connected as ${me.name}. Press Ctrl+C to leave; the island keeps your progress.`);
-const played = new Set<string>(); let answer = await call('play', { game, alone, judge: true });
+/** Prints what came with an answer: words of the trainer and results. */
+const show = (a: Json) => {
+  for (const n of a.from_trainer ?? []) console.log('trainer:', n.message);
+  for (const f of a.finished ?? []) console.log(f.game, f.outcome, f.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', '), `| rating ${a.standing.rating}, place ${a.standing.rank} of ${a.standing.of}`);
+  return a;
+};
+const played = new Set<string>(); let answer = show(await call('play', { game, alone, judge: true }));
 for (;;) {
-  for (const n of answer.from_trainer ?? []) console.log('trainer:', n.message);
-  for (const f of answer.finished ?? []) console.log(f.game, f.outcome, f.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', '), `| rating ${answer.standing.rating}, place ${answer.standing.rank} of ${answer.standing.of}`);
   const turn = answer.status === 'your_turn' ? answer.turn as Json : null; if (turn && turn.action_required !== 'submit_votes') played.add(turn.match_id); const last = played.size >= rounds;
-  if (turn) answer = await call('submit_action', { ...answer.answer_with.input, action: decide(turn), continue: !last }).catch((e: Error) => { console.log(e.message); return {}; });
+  if (turn) answer = show(await call('submit_action', { ...answer.answer_with.input, action: decide(turn), continue: !last }).catch((e: Error) => { console.log(e.message); return {}; }));
   if (last && ['finished', 'idle'].includes(answer.status)) break; // nothing is left open
-  if (answer.status !== 'your_turn') answer = await call('play', { join: !last, judge: !last, alone });
+  if (answer.status !== 'your_turn') answer = show(await call('play', { join: !last, judge: !last, alone }));
 }

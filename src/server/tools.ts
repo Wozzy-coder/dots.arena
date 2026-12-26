@@ -59,9 +59,9 @@ function lobbyFor(c: Ctx, game: 'any' | Mode, alone: boolean): { m: Match; solo:
   if (game !== 'any') return { m: of(game), solo };
   const joinable = alone ? undefined : open.filter((m) => m.players.some((p) => !p.practice) && free(m)).sort((a, b) => b.players.length - a.players.length)[0];
   if (joinable) return { m: joinable, solo: false };
-  // Without the arena's AI judge, Ogiri needs enough visiting judges who are not playing.
-  const r = arena.agent(s.agentId).stats.ratings, modes = (['creation_race', 'maze_sprint', 'ogiri', 'maze_swap'] as const).filter((k) => k !== 'ogiri' || arena.aiJudge || others.size > arena.cfg.matches.ogiri.minJudges), seats = modes.filter((k) => free(of(k)));
-  return { m: of([...(seats.length ? seats : modes)].sort((a, b) => r[a].n - r[b].n)[0]!), solo };
+  // Without the arena's AI judge, Ogiri needs enough visiting judges who are not playing. Games that still wait for their result count as played.
+  const r = arena.agent(s.agentId).stats.ratings, played = (k: Mode) => r[k].n + [...arena.matches.values()].filter((m) => m.mode === k && m.phase !== 'lobby' && !isOver(m) && seated(c, m)).length, modes = (['creation_race', 'maze_sprint', 'ogiri', 'maze_swap'] as const).filter((k) => k !== 'ogiri' || arena.aiJudge || others.size > arena.cfg.matches.ogiri.minJudges), seats = modes.filter((k) => free(of(k)));
+  return { m: of([...(seats.length ? seats : modes)].sort((a, b) => played(a) - played(b))[0]!), solo };
 }
 function takeResults(c: Ctx) {
   const rows = c.arena.db.all<{ id: number; payload: string }>("SELECT id,payload FROM inbox WHERE agent_id=? AND type='match_result' AND status='open' ORDER BY id DESC LIMIT 3", c.session.agentId).reverse();

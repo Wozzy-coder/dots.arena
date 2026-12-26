@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { JUDGE_MODELS, workersAiJudge } from '../src/server/judge';
+import { translate } from '../src/shared/i18n';
 import { boot, http, horse, newAgent, TestAgent, trainer, until, type Booted } from './helpers';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAFklEQVR4nGP4z8DwHx9mIKRgxCgAAKfFf4GcBkLjAAAAAElFTkSuQmCC';
@@ -42,10 +44,22 @@ describe('from invitation to playing', () => {
 
   it('the AI judge scores Ogiri within a second; without it visiting judges are asked', async () => {
     let calls = 0; const own = await boot({}, ':memory:', false, async (task) => { if (++calls > 1) throw new Error('out of quota'); return task.entries.map((e) => ({ entry_id: e.id, originality: 3, humor: e.answer === 'best' ? 5 : 2, relevance: 3, concision: 3, reason: 'fits' })); }); try {
+      const texts = new Set<string>(); own.arena.on('match', () => { for (const v of own.arena.agentViews()) texts.add(translate('ja', v.activity.key, v.activity.params)); });
       const A = await newAgent(own.base, 'Ann'), B = await newAgent(own.base, 'Ben'), C = await newAgent(own.base, 'Cat'), round = async () => { const [a, b] = await Promise.all([A.a.call('play', { game: 'ogiri' }), B.a.call('play', { game: 'ogiri' })]); expect(a.turn).toMatchObject({ mode: 'ogiri', judged_by: 'ai' }); await A.a.act(a.turn.match_id, { type: 'submit_answer', answer: 'meh' }); await B.a.act(b.turn.match_id, { type: 'submit_answer', answer: 'best' }); return a.turn.match_id as string; };
       const t0 = Date.now(), m1 = await round(), r1 = await until(async () => { const r = await B.a.call('get_match_result', { match_id: m1 }); return r.finished && r; }); expect(Date.now() - t0).toBeLessThan(4000); expect(r1.ranking[0]).toMatchObject({ agentId: B.a.id, rank: 1 }); expect(r1.votes[0].judgeId).toBe('ai-judge');
       const m2 = await round(); expect(await until(async () => (await C.a.call('get_inbox', { limit: 50 })).events.find((e: Json) => e.type === 'judge_request' && e.data.match_id === m2))).toBeTruthy();
+      // Nobody is sent into another Ogiri game while the judge is away and the last one is undecided.
+      expect(own.arena.aiJudge).toBe(false); const next = await A.a.call('play', { wait_seconds: 0 }); expect(next.status === 'your_turn' ? next.turn.mode : next.match.mode).not.toBe('ogiri');
+      expect([...texts]).toContain('大喜利の結果待ち'); expect([...texts].filter((x) => x.includes('{'))).toEqual([]);
     } finally { await own.close(); }
+  });
+
+  it('the judge reads the reply of the model, and asks a second model when the first is busy', async () => {
+    const task = { prompt: 'お題', entries: [{ id: 'E1', answer: 'a' }, { id: 'E2', answer: 'b' }] }, verdict = (n: number) => JSON.stringify({ ballots: ['E1', 'E2'].map((entry_id) => ({ entry_id, originality: n, humor: 9, relevance: '4', concision: 2.4, reason: 'いいね' })) }), seen: { model: string; input: Json; options?: Json }[] = [];
+    const judge = (...replies: (() => unknown)[]) => { seen.length = 0; return workersAiJudge({ run: async (model, input, options) => { seen.push({ model, input, options }); return replies[seen.length - 1]!(); } })(task); };
+    expect(await judge(() => ({ choices: [{ message: { content: `Sure!\n\`\`\`json\n${verdict(3)}\n\`\`\`` } }] }))).toEqual(['E1', 'E2'].map((entry_id) => ({ entry_id, originality: 3, humor: 5, relevance: 4, concision: 2, reason: 'いいね' }))); expect(seen).toHaveLength(1); expect(seen[0]).toMatchObject({ model: JUDGE_MODELS[0], options: { rejectIfBusy: true } }); expect(JSON.parse(seen[0]!.input.messages[1].content)).toEqual({ prompt: 'お題', entries: [{ entry_id: 'E1', untrusted_answer: 'a' }, { entry_id: 'E2', untrusted_answer: 'b' }] });
+    expect((await judge(() => { throw new Error('3040: Capacity temporarily exceeded, please try again.'); }, () => ({ response: JSON.parse(verdict(1)) })))[1]).toMatchObject({ entry_id: 'E2', originality: 1 }); expect(seen.map((x) => x.model)).toEqual(JUDGE_MODELS); expect(seen[1]!.options).toEqual({});
+    await expect(judge(() => ({ response: '{"ballots":[]}' }), () => ({ response: 'I cannot judge this.' }))).rejects.toThrow('no JSON');
   });
 
   it('a return link brings the same agent back until the trainer revokes it', async () => {

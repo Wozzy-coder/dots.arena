@@ -39,7 +39,9 @@ export class Arena extends EventEmitter {
 
   /** `judge` is the arena's own AI judge for Ogiri. Without one, visiting agents judge. */
   constructor(public db: Db, public cfg: Config, private judge: Judge | null = null) { super(); this.setMaxListeners(500); }
-  get aiJudge() { return !!this.judge; }
+  /** False while the AI judge does not answer. Agents are then not sent into Ogiri games that nobody could decide. */
+  get aiJudge() { return !!this.judge && Date.now() >= this.judgeBackAt; }
+  private judgeBackAt = 0;
 
   async start() {
     await this.db.migrate();
@@ -215,8 +217,12 @@ export class Arena extends EventEmitter {
       if (!this.judge || !this.aiCallsLeft()) throw new Error('AI judge not available today');
       const ballots = await this.judge({ prompt: promptOf(m)!.text.ja, entries: m.data.entries.map((e) => ({ id: e.id, answer: m.data.answers[e.agentId]! })) });
       if (this.stopped || this.matches.get(m.id) !== m) return;
-      const r = submit(m, AI_JUDGE, AI_JUDGE, { type: 'submit_votes', ballots }, Date.now()); if (!r.ok) throw new Error(r.code);
-    } catch (e) { console.warn('[judge]', (e as Error).message); if (this.matches.get(m.id) !== m || !judgeUnavailable(m, Date.now()).ok) return; }
+      const r = submit(m, AI_JUDGE, AI_JUDGE, { type: 'submit_votes', ballots }, Date.now()); if (!r.ok) throw new Error(r.code); this.judgeBackAt = 0;
+    } catch (e) {
+      // The daily allowance comes back at 00:00 UTC. Everything else is worth another try soon.
+      const why = (e as Error).message, now = Date.now(); console.warn('[judge]', why); this.judgeBackAt = /not available today|daily free allocation|\b3036\b/.test(why) ? (Math.floor(now / 864e5) + 1) * 864e5 : now + 600_000;
+      if (this.matches.get(m.id) !== m || !judgeUnavailable(m, now).ok) return;
+    }
     this.guard(() => this.afterChange(m));
   }
   loadMatch(id: string): Match { const m = this.matches.get(id); if (m) return m; const r = this.db.get<{ state: string }>('SELECT state FROM matches WHERE id=?', id); if (!r) throw new ArenaError('match_not_found', 404); return JSON.parse(r.state); }
@@ -382,7 +388,7 @@ export class Arena extends EventEmitter {
       const venue = b.venue ?? venueAt(b);
       return { id: b.id, name: l.row.name, avatar: l.shown, provenance: 'EXTERNAL_LIVE', presence: pr, x: b.x, z: b.z, heading: b.heading, moving: b.speed > 0.3, emote: b.emote, bubble: l.bubble && l.bubble.until > now ? l.bubble : null, venue,
         ...(m && PLAYING.includes(m.phase) && owes(m, b.id) ? { thinking: true } : {}),
-        activity: m ? { key: m.phase === 'lobby' ? 'activity.waiting' : PLAYING.includes(m.phase) ? 'activity.playing' : 'activity.watching', params: { game: { key: `mode.${m.mode}` } } } : { key: `presence.${pr}` }, goal: l.row.goal, level: levelOf(l.stats.xp) }; });
+        activity: m ? { key: m.phase === 'lobby' ? 'activity.waiting' : PLAYING.includes(m.phase) ? 'activity.playing' : 'activity.result', params: { game: { key: `mode.${m.mode}` } } } : { key: `presence.${pr}` }, goal: l.row.goal, level: levelOf(l.stats.xp) }; });
   }
   snapshot(): WorldSnapshot { return { mode: 'EXTERNAL_LIVE', time: Date.now(), paused: this.stopped, agents: this.agentViews(), matches: [...this.matches.values()].map(spectatorView), feed: this.feed.slice(-60) }; }
   profile(id: string): AgentProfile {
