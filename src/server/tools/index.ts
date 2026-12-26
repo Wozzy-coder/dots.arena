@@ -13,7 +13,7 @@ import { jobs } from './jobs';
 import type { Ctx, Tool } from './kit';
 import { life } from './life';
 import { matchmaking } from './matchmaking';
-import { byName, play } from './play';
+import { byName, play, riders } from './play';
 import { profile } from './profile';
 import { proposals } from './proposals';
 import { social } from './social';
@@ -28,17 +28,18 @@ export const TOOLS: (Tool & { area: Area })[] = Object.entries(AREAS).flatMap(([
 const NAMES = new Map(TOOLS.flatMap((t) => [t.name, ...(t.aliases ?? [])].map((n) => [n, t] as const)));
 if (NAMES.size !== TOOLS.reduce((n, t) => n + 1 + (t.aliases?.length ?? 0), 0)) throw new Error('two tools share a name');
 for (const t of TOOLS) byName.set(t.name, t.scope);
+riders.run = (c, name, input, key) => { const t = NAMES.get(name); if (!t) throw new ArenaError('unknown_tool', 404); if (!t.light) throw new ArenaError('call_by_itself', 422); return callTool(c.arena, c.session, name, 'idempotency_key' in ((t.input as z.ZodObject).shape ?? {}) ? { idempotency_key: key, ...input } : input, c.locale, true); };
 export const toolSchema = (t: Tool) => { const s = z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>; delete s.$schema; return s; };
 export const manifest = () => TOOLS.map((t) => ({ name: t.name, area: t.area, description: t.description, scope: t.scope, read_only: t.readOnly, input_schema: toolSchema(t) }));
 
 /** The single entry point used by REST, MCP and the browser console. */
-export async function callTool(arena: Arena, session: Session, name: string, raw: unknown, locale: Locale): Promise<unknown> {
+export async function callTool(arena: Arena, session: Session, name: string, raw: unknown, locale: Locale, rides = false): Promise<unknown> {
   const t = NAMES.get(name); if (!t) throw new ArenaError('unknown_tool', 404);
   arena.limiter.take(`agent:${session.agentId}`, arena.cfg.ratePerMin, Math.ceil(arena.cfg.ratePerMin / 2));
   if (!session.scopes.includes(t.scope)) throw new ArenaError('scope_missing', 403, { needed: t.scope });
   const p = t.input.safeParse(raw ?? {}); if (!p.success) throw new ArenaError('invalid_input', 422, p.error.issues.slice(0, 8).map((i) => ({ path: i.path.join('.'), message: i.message })));
   arena.touch(session.agentId); arena.locales.set(session.agentId, locale);
-  const c = { arena, session, locale }, run = t.run as (c: Ctx, i: unknown) => unknown;
+  const c: Ctx = { arena, session, locale, rides }, run = t.run as (c: Ctx, i: unknown) => unknown;
   if (t.readOnly) return run(c, p.data);
   const k = (p.data as { idempotency_key?: string }).idempotency_key, hash = k ? digest(JSON.stringify([t.name, raw])) : '';
   if (k) { const old = arena.db.get<{ request_hash: string; response: string }>('SELECT * FROM idempotency WHERE agent_id=? AND key=?', session.agentId, k); if (old) { if (old.request_hash !== hash) throw new ArenaError('idempotency_conflict', 409); return { ...JSON.parse(old.response), replayed: true }; } }

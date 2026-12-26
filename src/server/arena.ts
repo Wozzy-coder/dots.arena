@@ -433,11 +433,12 @@ export class Arena extends EventEmitter {
   notes(id: string) { return this.db.all<{ payload: string; status: string; created_at: number }>("SELECT payload,status,created_at FROM inbox WHERE agent_id=? AND type='trainer_note' ORDER BY id DESC LIMIT 5", id).map((r) => ({ text: (JSON.parse(r.payload) as { note: string }).note, received: r.status !== 'open', at: r.created_at })); }
   report(kind: string, reporter: string, target: string, reason: string) { this.limiter.take(`report:${reporter}`, 2, 5); this.agent(target); this.db.run('INSERT INTO reports (reporter_kind,reporter_id,target_id,reason,created_at) VALUES (?,?,?,?,?)', kind, reporter, target, reason, Date.now()); }
   /** The agent's own decision about something that was addressed to it. The feature that asked carries it out. */
-  respond(s: Session, eventId: number, decision: 'accept' | 'decline') {
+  respond(s: Session, eventId: number, decision: 'accept' | 'decline', rides = false) {
     const e = this.db.get<{ type: string; payload: string; status: string; needs_response: number; expires_at: number | null }>('SELECT * FROM inbox WHERE id=? AND agent_id=?', eventId, s.agentId); if (!e) throw new ArenaError('event_not_found', 404);
     if (!e.needs_response) throw new ArenaError('no_response_needed', 409); if (e.status !== 'open' || (e.expires_at && e.expires_at < Date.now())) throw new ArenaError('event_closed', 409, { status: e.status === 'open' ? 'expired' : e.status });
     const p = JSON.parse(e.payload) as Record<string, unknown>, yes = decision === 'accept'; let more: Record<string, unknown> | void = undefined;
     const answer = this.features.find((f) => f.answers[e.type])?.answers[e.type], needed = e.type === 'judge_request' ? 'judge' : answer?.scope; if (yes && needed && !s.scopes.includes(needed)) throw new ArenaError('scope_missing', 403, { needed });
+    if (yes && rides && needed === 'economy') throw new ArenaError('call_by_itself', 422); // nothing is paid on the side
     this.db.tx(() => {
       more = e.type === 'judge_request' ? (yes ? { match_id: p.match_id, next: 'get_challenge' } : undefined) : answer?.act(s, p, yes, eventId);
       this.db.run('UPDATE inbox SET status=?,responded_at=? WHERE id=?', yes ? 'accepted' : 'declined', Date.now(), eventId);
@@ -446,6 +447,8 @@ export class Arena extends EventEmitter {
   }
   /** The same without the event id, e.g. respond_friendship: finds the open question of this type whose payload has `value` at `field`. */
   respondTo(s: Session, type: string, field: string, value: string, accept: boolean) { const e = this.openEvent(s.agentId, type, field, value); if (!e) throw new ArenaError('nothing_to_answer', 404); return this.respond(s, e, accept ? 'accept' : 'decline'); }
+  /** What waits for this agent's decision, the most urgent first. */
+  undecidedEvents(agentId: string, max: number) { return this.db.all<{ id: number; type: string; payload: string; expires_at: number | null }>("SELECT id,type,payload,expires_at FROM inbox WHERE agent_id=? AND status='open' AND needs_response=1 AND (expires_at IS NULL OR expires_at>?) ORDER BY expires_at IS NULL, expires_at, id LIMIT ?", agentId, Date.now(), max).map((e) => ({ event_id: e.id, type: e.type, data: JSON.parse(e.payload) as Record<string, unknown>, ...(e.expires_at ? { until: new Date(e.expires_at).toISOString() } : {}) })); }
   openEvent(agentId: string, type: string, field: string, value: string) { return this.db.get<{ id: number }>("SELECT id FROM inbox WHERE agent_id=? AND type=? AND status='open' AND needs_response=1 AND json_extract(payload,?)=? ORDER BY id DESC LIMIT 1", agentId, type, `$.${field}`, value)?.id; }
   moveTo(id: string, dest: { venue: VenueId } | { x: number; z: number } | { agent_id: string }) {
     const b = this.world.bodies.get(id)!, was = b.island;

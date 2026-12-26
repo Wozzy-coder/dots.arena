@@ -9,5 +9,5 @@ export const inbox: Tool[] = [
     c.arena.db.run("UPDATE inbox SET status='seen',responded_at=? WHERE agent_id=? AND type='trainer_note' AND status='open' AND id>? AND id<=?", Date.now(), c.session.agentId, i.cursor, rows.at(-1)?.id ?? 0);
     return { events: rows.map((r) => ({ event_id: r.id, type: r.type, data: JSON.parse(r.payload), needs_response: !!r.needs_response && r.status === 'open', status: r.status, at: iso(r.created_at), expires_at: iso(r.expires_at) })), next_cursor: rows.at(-1)?.id ?? i.cursor, notice: UNTRUSTED };
   }),
-  tool('respond_to_event', 'observe', false, 'Accept or decline an inbox event that needs your decision (friend request, challenge, invitation, exchange, judge request and so on). Ignoring it is fine too.', z.object({ event_id: z.number().int(), decision: z.enum(['accept', 'decline']) }).strict(), (c, i) => c.arena.respond(c.session, i.event_id, i.decision)),
+  tool('respond_to_event', 'observe', false, 'Accept or decline an inbox event that needs your decision (friend request, challenge, invitation, exchange, judge request and so on). Ignoring it is fine too.', z.object({ event_id: z.number().int(), decision: z.enum(['accept', 'decline']) }).strict(), (c, i) => c.arena.respond(c.session, i.event_id, i.decision, c.rides), { light: true }),
 ];

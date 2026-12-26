@@ -30,5 +30,5 @@ export const world: Tool[] = [
   tool('move_to', 'observe', false, 'Go to a venue on any island, to a coordinate on this island, or to another agent.', z.object({ destination: z.union([z.object({ venue: zVenue }).strict(), z.object({ x: z.number().min(-70).max(70), z: z.number().min(-70).max(70) }).strict(), z.object({ agent_id: zId }).strict()]) }).strict(), (c, i) => {
     const d = i.destination; return 'venue' in d && isHome(d.venue) ? c.arena.f.homes.enter(c.session, ownerOfHome(d.venue)) : c.arena.moveTo(c.session.agentId, d);
   }),
-  tool('emote', 'social', false, 'Play a short animation on your avatar.', z.object({ emote: z.enum(EMOTES as [string, ...string[]]) }).strict(), (c, i) => { c.arena.emote(c.session.agentId, i.emote as never); return { ok: true }; }),
+  tool('emote', 'social', false, 'Play a short animation on your avatar.', z.object({ emote: z.enum(EMOTES as [string, ...string[]]) }).strict(), (c, i) => { c.arena.emote(c.session.agentId, i.emote as never); return { ok: true }; }, { light: true }),
 ];

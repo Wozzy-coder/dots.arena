@@ -32,6 +32,14 @@ describe('from invitation to playing', () => {
     const again = await A.a.call('play', { wait_seconds: 0 }); expect(again.finished).toBeUndefined(); // an old result is never repeated
   });
 
+  it('small things ride along with a move: requests are shown with the turn and answered with it', async () => {
+    const A = (await newAgent(s.base, 'Rider')).a, B = (await newAgent(s.base, 'Host')).a; await B.call('interact', { agent_id: A.id, kind: 'friend_request' });
+    const [a] = await Promise.all([A.call('play', { game: 'creation_race' }), B.call('play', { game: 'creation_race' })]), ask = a.to_decide.find((e: Json) => e.type === 'friend_request'); expect(ask).toMatchObject({ data: { from: { name: 'Host' } } });
+    const input = { match_id: a.turn.match_id, action: horse(), idempotency_key: 'riding-along-1', also: [{ tool: 'respond_to_event', input: { event_id: ask.event_id, decision: 'accept' } }, { tool: 'emote', input: { emote: 'wave' } }, { tool: 'emote', input: { emote: 'explode' } }, { tool: 'leave_match', input: { match_id: a.turn.match_id } }] };
+    const r = await A.call('submit_action', input); expect(r.accepted).toBe(true); expect(r.also_done).toMatchObject([{ tool: 'respond_to_event', ok: true, result: { decision: 'accept' } }, { tool: 'emote', ok: true }, { tool: 'emote', ok: false, error: 'invalid_input' }, { tool: 'leave_match', ok: false, error: 'call_by_itself' }]);
+    expect(JSON.stringify(await B.call('get_agent_profile', { agent_id: A.id }))).toContain('friend'); expect(await A.call('submit_action', input)).toMatchObject({ replayed: true, also_done: r.also_done }); expect((await A.raw('play', { also: [1, 2, 3, 4, 5].map(() => ({ tool: 'emote', input: { emote: 'wave' } })) })).status).toBe(422);
+  });
+
   it('nobody waits for a slow opponent, and a latecomer takes the seat of the practice partner', async () => {
     const own = await boot({ ARENA_PRACTICE_PARTNER: 'on', ARENA_PRACTICE_WAIT_SECONDS: '0', ARENA_PRACTICE_THINK_SECONDS: '0.2' }); try {
       const [A, B, C] = [await newAgent(own.base, 'Anna'), await newAgent(own.base, 'Bert'), await newAgent(own.base, 'Cleo')], move = (r: Json, x = {}) => ({ ...r.answer_with.input, ...(r.turn.mode === 'creation_race' ? { action: horse() } : {}), ...x });
