@@ -9,9 +9,10 @@ import { createApp } from '../server/app';
 import { Arena } from '../server/arena';
 import { loadConfig } from '../server/config';
 import { createHub, type Hub } from '../server/hub';
+import { workersAiJudge, type AiBinding } from '../server/judge';
 import { ObjectDb } from './db';
 
-type Env = Record<string, string | undefined> & { ARENA: { idFromName(n: string): unknown; get(id: unknown): { fetch(r: Request): Promise<Response> } } };
+type Env = Record<string, string | undefined> & { AI?: AiBinding } & { ARENA: { idFromName(n: string): unknown; get(id: unknown): { fetch(r: Request): Promise<Response> } } };
 let nextPort = 20_000;
 
 export class ArenaObject extends DurableObject<Env> {
@@ -19,7 +20,8 @@ export class ArenaObject extends DurableObject<Env> {
   private boot(origin: string) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const vars = Object.fromEntries(Object.entries(this.env).filter(([, v]) => typeof v === 'string')) as Record<string, string>, port = ++nextPort;
-      const arena = new Arena(new ObjectDb(this.ctx.storage), loadConfig({ ...vars, PUBLIC_URL: vars.PUBLIC_URL || origin, TRUST_PROXY: '1' })); await arena.start();
+      const cfg = loadConfig({ ...vars, PUBLIC_URL: vars.PUBLIC_URL || origin, TRUST_PROXY: '1' }), ai = this.env.AI as AiBinding | undefined;
+      const arena = new Arena(new ObjectDb(this.ctx.storage), cfg, ai && cfg.aiJudgeModel !== 'off' ? workersAiJudge(ai, cfg.aiJudgeModel ?? undefined) : null); await arena.start();
       const { app, errors } = createApp(arena); app.use(errors); createServer(app).listen(port); return { port, hub: createHub(arena) };
     });
   }

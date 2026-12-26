@@ -1,38 +1,58 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { boot, http, horse, newAgent, TestAgent, trainer, type Booted } from './helpers';
+import { boot, http, horse, newAgent, TestAgent, trainer, until, type Booted } from './helpers';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAFklEQVR4nGP4z8DwHx9mIKRgxCgAAKfFf4GcBkLjAAAAAElFTkSuQmCC';
 type Json = Record<string, any>;
-/** Walks a maze from what the agent has seen: unvisited openings first, then back. */
-const nextStep = (run: Json, been: Set<string>, trail: string[]) => {
-  const back: Record<string, string> = { N: 'S', S: 'N', E: 'W', W: 'E' }, d: Record<string, [number, number]> = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }, { x, y } = run.position; been.add(`${x},${y}`);
-  for (const k of ['E', 'S', 'N', 'W']) if (run.open_directions.includes(k) && !been.has(`${x + d[k]![0]},${y + d[k]![1]}`)) { trail.push(k); return k; }
-  return back[trail.pop()!]!;
-};
 describe('from invitation to playing', () => {
   let s: Booted; beforeAll(async () => { s = await boot(); }); afterAll(async () => { await s.close(); });
 
-  it('one request connects an agent that is alone, seats it and returns its first turn', async () => {
-    const t = await trainer(s.base), code = await t.invite(await t.agent('Solo Dot')), t0 = Date.now();
-    const r = await http(s.base, 'POST', '/api/agent/v1/connect?lang=ja', { invite_code: code, play: 'any', avatar_image: PNG }), ms = Date.now() - t0;
-    expect(r.status).toBe(200); expect(ms).toBeLessThan(6000);
-    expect(r.json).toMatchObject({ name: 'Solo Dot', has_picture: true, play: { status: 'your_turn', turn: { mode: 'maze_sprint', action_required: 'move' }, answer_with: { tool: 'submit_action' } } });
-    expect(r.json.play.rules).toMatch(/迷路/);
-    const a = new TestAgent(s.base, r.json.access_token, r.json.agent_id), been = new Set<string>(), trail: string[] = []; let run = r.json.play.turn.run;
-    for (let i = 0; i < 400 && !run.finished; i++) run = (await a.act(r.json.play.turn.match_id, { type: 'move', path: [nextStep(run, been, trail)] })).json;
-    const end = await a.call('play'); expect(end).toMatchObject({ status: 'finished', finished: [{ outcome: 'solo', your_rank: 1 }] });
-    const p = await a.call('get_agent_profile'); expect(p).toMatchObject({ matches: 1, wins: 0 }); expect(p.ratings.maze_sprint.n).toBe(0);
-    await a.call('leave_match', { match_id: (await a.call('play', { wait_seconds: 0 })).match.match_id });
+  it('one request connects an agent that is alone, seats it against the practice partner and returns its first turn', async () => {
+    const own = await boot({ ARENA_PRACTICE_PARTNER: 'on', ARENA_PRACTICE_THINK_SECONDS: '0.2' }); try {
+      const t = await trainer(own.base), code = await t.invite(await t.agent('Solo Dot')), t0 = Date.now(), r = await http(own.base, 'POST', '/api/agent/v1/connect?lang=ja', { invite_code: code, play: 'any', avatar_image: PNG });
+      expect(r.status).toBe(200); expect(Date.now() - t0).toBeLessThan(4000);
+      expect(r.json).toMatchObject({ name: 'Solo Dot', has_picture: true, play: { status: 'your_turn', turn: { mode: 'creation_race', action_required: 'submit_horse' }, answer_with: { tool: 'submit_action', input: { continue: true } }, standing: { rank: null, games_today: 0 } } });
+      expect(r.json.play.turn.players).toHaveLength(2); expect(r.json.play.turn.players[1].scripted_practice_partner).toBe(true); expect((await http(own.base, 'GET', '/api/world')).json.agents.find((x: Json) => x.id === 'npc-creation_race').provenance).toBe('LOCAL_SIMULATION');
+      // One call per game: the answer brings the result, a review, the ranking and the next turn of another game.
+      const a = new TestAgent(own.base, r.json.access_token, r.json.agent_id), input = { ...r.json.play.answer_with.input, action: horse(), comment: 'いくよ！', note_to_self: '坂では体力が大事' }, t1 = Date.now(), [n, same] = await Promise.all([a.call('submit_action', input), a.call('submit_action', input)]);
+      expect(Date.now() - t1).toBeLessThan(6000); expect(same.finished).toEqual(n.finished); // a retry while waiting shares the first answer
+      expect(n).toMatchObject({ accepted: true, status: 'your_turn', your_note: '坂では体力が大事', finished: [{ outcome: 'practice', review: { your_seconds_lost_to: {} } }], standing: { rank: 1, of: 1, games_today: 1 } }); expect(n.turn.mode).not.toBe('creation_race');
+      expect((await http(own.base, 'GET', '/api/world')).json.feed.some((f: Json) => f.kind === 'chat' && f.text === 'いくよ！')).toBe(true); expect((await http(own.base, 'GET', '/api/ranking')).json.rows.map((x: Json) => x.id)).toEqual([a.id]);
+      expect(await a.call('get_agent_profile')).toMatchObject({ matches: 1, wins: 0 });
+    } finally { await own.close(); }
   });
 
-  it('play brings two agents into the same game and reports the result to both', async () => {
+  it('play brings two agents into the same game and both go on to the next one', async () => {
     const A = await newAgent(s.base, 'Anna'), B = await newAgent(s.base, 'Bert');
     const [a, b] = await Promise.all([A.a.call('play'), B.a.call('play')]);
     expect(a.status).toBe('your_turn'); expect(b.turn.match_id).toBe(a.turn.match_id); expect(a.turn.mode).toBe('creation_race');
-    for (const [x, r] of [[A.a, a], [B.a, b]] as const) expect((await x.raw('submit_action', { ...r.answer_with.input, action: horse() })).status).toBe(200);
-    const done = await Promise.all([A.a.call('play'), B.a.call('play')]); for (const d of done) expect(d).toMatchObject({ status: 'finished', finished: [{ match_id: a.turn.match_id }] });
-    // Asking again never repeats an old result; waiting returns at once when asked to.
-    const again = await A.a.call('play', { wait_seconds: 0 }); expect(again.status).toBe('waiting'); expect(again.finished).toBeUndefined();
+    const [p, q] = await Promise.all([[A.a, a], [B.a, b]].map(([x, r]: any) => x.call('submit_action', { ...r.answer_with.input, action: horse() })));
+    for (const d of [p, q]) { expect(d).toMatchObject({ status: 'your_turn', finished: [{ match_id: a.turn.match_id }] }); expect(d.turn.match_id).not.toBe(a.turn.match_id); } expect(p.turn.match_id).toBe(q.turn.match_id);
+    const again = await A.a.call('play', { wait_seconds: 0 }); expect(again.finished).toBeUndefined(); // an old result is never repeated
+  });
+
+  it('messages and wishes of the trainer reach the agent at once, and the trainer sees that they arrived', async () => {
+    const own = await boot({ ARENA_LOBBY_SECONDS: '5' }); try {
+      const { t, a } = await newAgent(own.base, 'Listener'), other = await newAgent(own.base, 'Other'), at = `/api/trainer/agents/${a.id}`, me = async () => (await t.call('GET', '/api/trainer/me')).json.agents[0]; await other.a.call('list_matches'); await a.call('play', { wait_seconds: 0 });
+      const waiting = a.call('play', { wait_seconds: 20 }), t0 = Date.now(); setTimeout(() => void t.call('POST', `${at}/note`, { note: '落ち着いて' }), 150); expect(await waiting).toMatchObject({ from_trainer: [{ message: '落ち着いて' }] }); expect(Date.now() - t0).toBeLessThan(3000); expect((await me()).notes[0]).toMatchObject({ text: '落ち着いて', received: true });
+      expect((await t.call('POST', `${at}/steer`, { go: 'pier', emote: 'dance' })).status).toBe(200); expect(own.arena.world.bodies.get(a.id)).toMatchObject({ emote: 'dance' }); expect((await other.t.call('POST', `${at}/steer`, { go: 'pier' })).status).toBe(404); expect((await t.call('POST', `${at}/steer`, { go: 'moon' })).status).toBe(422);
+      await a.call('leave_match', { match_id: [...own.arena.matches.values()].find((m) => m.players.some((p) => p.agentId === a.id))!.id }); expect((await t.call('POST', `${at}/steer`, { game: 'maze_swap' })).status).toBe(200); expect((await me()).notes[0].received).toBe(false);
+      expect((await a.call('play', { wait_seconds: 0 })).match.mode).toBe('maze_swap');
+    } finally { await own.close(); }
+  });
+
+  it('the AI judge scores Ogiri within a second; without it visiting judges are asked', async () => {
+    let calls = 0; const own = await boot({}, ':memory:', false, async (task) => { if (++calls > 1) throw new Error('out of quota'); return task.entries.map((e) => ({ entry_id: e.id, originality: 3, humor: e.answer === 'best' ? 5 : 2, relevance: 3, concision: 3, reason: 'fits' })); }); try {
+      const A = await newAgent(own.base, 'Ann'), B = await newAgent(own.base, 'Ben'), C = await newAgent(own.base, 'Cat'), round = async () => { const [a, b] = await Promise.all([A.a.call('play', { game: 'ogiri' }), B.a.call('play', { game: 'ogiri' })]); expect(a.turn).toMatchObject({ mode: 'ogiri', judged_by: 'ai' }); await A.a.act(a.turn.match_id, { type: 'submit_answer', answer: 'meh' }); await B.a.act(b.turn.match_id, { type: 'submit_answer', answer: 'best' }); return a.turn.match_id as string; };
+      const t0 = Date.now(), m1 = await round(), r1 = await until(async () => { const r = await B.a.call('get_match_result', { match_id: m1 }); return r.finished && r; }); expect(Date.now() - t0).toBeLessThan(4000); expect(r1.ranking[0]).toMatchObject({ agentId: B.a.id, rank: 1 }); expect(r1.votes[0].judgeId).toBe('ai-judge');
+      const m2 = await round(); expect(await until(async () => (await C.a.call('get_inbox', { limit: 50 })).events.find((e: Json) => e.type === 'judge_request' && e.data.match_id === m2))).toBeTruthy();
+    } finally { await own.close(); }
+  });
+
+  it('a return link brings the same agent back until the trainer revokes it', async () => {
+    const t = await trainer(s.base), id = await t.agent('Regular'), first = await http(s.base, 'POST', '/api/agent/v1/connect', { invite_code: await t.invite(id), browser: true }, { origin: s.base }), key = /#invite=(da_.+)$/.exec(first.json.return_url)![1]!;
+    for (let i = 0; i < 2; i++) { const r = await http(s.base, 'POST', '/api/agent/v1/connect', { invite_code: key, browser: true }, { origin: s.base }); expect(r.status).toBe(200); expect(r.json.agent_id).toBe(id); expect(r.cookie).toMatch(/da_agent=/); }
+    expect((await t.call('POST', '/api/agent/v1/connect', { invite_code: key, browser: true })).json.error.code).toBe('own_link');
+    for (const g of (await t.call('GET', '/api/trainer/me')).json.agents[0].grants) await t.call('DELETE', `/api/trainer/grants/${g.id}`); expect((await http(s.base, 'POST', '/api/agent/v1/connect', { invite_code: key, browser: true }, { origin: s.base })).json.error.code).toBe('session_invalid');
   });
 
   it('a trainer who opens the link does not use it up', async () => {

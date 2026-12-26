@@ -9,12 +9,12 @@ import { LocalController, SIM_JUDGES, simulatedBallots, zIntent, type Controller
 import { RESIDENTS, TRAIT_KEYS, type Persona } from './residents';
 
 export const TICK_MS = 100;
-const base: Omit<MatchConfig, 'minPlayers' | 'maxPlayers'> = { lobbyMs: 5000, submitMs: 14_000, voteMs: 16_000, pendingMs: 30_000, runMs: 170_000, minJudges: 3, maxJudges: 3, judgeGraceMs: 0, liveBoard: true, showcaseStepMs: 300, showcaseMaxMs: 180_000 };
+const base: Omit<MatchConfig, 'minPlayers' | 'maxPlayers'> = { lobbyMs: 5000, submitMs: 14_000, voteMs: 16_000, pendingMs: 30_000, runMs: 60_000, minJudges: 3, maxJudges: 3, judgeGraceMs: 0, liveBoard: true, showcaseStepMs: 170, showcaseMaxMs: 180_000 };
 export const LOCAL_CONFIG: Record<Mode, MatchConfig> = {
   creation_race: { ...base, minPlayers: 2, maxPlayers: 4 }, ogiri: { ...base, minPlayers: 2, maxPlayers: 3 },
   maze_sprint: { ...base, minPlayers: 2, maxPlayers: 3 }, maze_swap: { ...base, minPlayers: 2, maxPlayers: 2 },
 };
-const RESULT_HOLD_MS = 11_000, SOLVE_STEP_MS = 300;
+const RESULT_HOLD_MS = 9000;
 
 type Activity = { kind: 'idle' | 'visiting' | 'watching' | 'heading' | 'waiting' | 'playing' | 'chatting'; mode?: Mode; venue?: VenueId; with?: string; since: number };
 interface SimAgent {
@@ -154,7 +154,7 @@ export class LocalSimulation {
       const a = this.agents.get(p.agentId); if (!a || !owes(m, p.agentId) || this.wait(`${m.id}/${p.agentId}`, () => 2500 + a.rng.int(6500))) continue;
       const act = m.phase === 'design' ? a.controller.act({ type: 'race', courseId: m.data.courseId! }, a.rng)
         : m.phase === 'answering' ? a.controller.act({ type: 'ogiri', promptId: m.data.promptId!, used: a.used, taken: Object.values(m.data.answers), locale: this.locale }, a.rng)
-        : a.controller.act({ type: 'build', seed: `${m.seed}/${p.agentId}` }, a.rng);
+        : a.controller.act({ type: 'build', ground: m.data.ground!, seed: `${m.seed}/${p.agentId}` }, a.rng);
       submit(m, p.agentId, p.agentId, act, this.time); this.world.emote(p.agentId, 'cheer', 1200);
       if (act.type === 'submit_answer') a.used = [...a.used.slice(-60), act.answer];
     }
@@ -163,9 +163,9 @@ export class LocalSimulation {
       const entries = m.data.entries.map((e) => ({ id: e.id, answer: m.data.answers[e.agentId]! }));
       submit(m, j.id, j.id, { type: 'submit_votes', ballots: simulatedBallots(j, m.data.promptId!, entries, createRng(`${m.seed}/${j.id}`), (k) => this.translate(this.locale, k)) }, this.time);
     }
-    if (m.phase === 'running' && this.time >= m.phaseStartedAt + 2500 && !this.wait(`${m.id}/step`, () => SOLVE_STEP_MS)) for (const p of active(m)) {
-      if (m.phase !== 'running' || !owes(m, p.agentId)) continue;
-      const a = this.agents.get(p.agentId); if (a) submit(m, p.agentId, p.agentId, a.controller.act({ type: 'solve', run: m.data.runs[p.agentId]!, sprint: m.mode === 'maze_sprint' }, a.rng), this.time);
+    if (m.phase === 'running') for (const p of active(m)) {
+      const a = this.agents.get(p.agentId); if (!a || m.phase !== 'running' || !owes(m, p.agentId) || this.wait(`${m.id}/run/${p.agentId}`, () => 3000 + a.rng.int(4500))) continue;
+      submit(m, p.agentId, p.agentId, a.controller.act({ type: 'solve', maze: m.data.mazes[m.data.boardOf[p.agentId]!]! }, a.rng), this.time);
     }
   }
   private name(id: string) { return this.agents.get(id)?.persona.name ?? id; }

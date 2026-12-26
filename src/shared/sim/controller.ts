@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { createRng, type Rng } from '../rng';
-import { designMaze, dfsStep, frontierStep, SPRINT_SIZE, SWAP_SIZE, type Run } from '../games/maze';
+import type { Rng } from '../rng';
+import { planRoute, planTraps, type Maze } from '../games/maze';
 import { COURSES } from '../games/race';
 import { PROMPTS, type OgiriPrompt, type Style } from '../games/ogiri-content';
-import { HORSE_GEAR, HORSE_PATTERNS, zAction, zMode, type Dir, type GameAction, type Horse, type Locale, type Mode } from '../types';
+import { HORSE_GEAR, HORSE_PATTERNS, zAction, zMode, type GameAction, type Horse, type Locale, type Mode } from '../types';
 import type { Persona } from './residents';
 
 export const zIntent = z.discriminatedUnion('kind', [
@@ -25,7 +25,7 @@ export interface WorldObservation {
 }
 export type GameObservation =
   | { type: 'race'; courseId: string } | { type: 'ogiri'; promptId: string; used: string[]; taken: string[]; locale: Locale }
-  | { type: 'build'; seed: string } | { type: 'solve'; run: Run; sprint: boolean };
+  | { type: 'build'; ground: Maze; seed: string } | { type: 'solve'; maze: Maze };
 
 /** Boundary every decision source must satisfy. Remote controllers are asynchronous and never silently replaced by this one. */
 export interface Controller { decide(o: WorldObservation, rng: Rng): Intent; act(o: GameObservation, rng: Rng): GameAction }
@@ -54,9 +54,8 @@ export class LocalController implements Controller {
   private raw(o: GameObservation, rng: Rng): unknown {
     if (o.type === 'race') return { type: 'submit_horse', horse: this.horse(o.courseId, rng) };
     if (o.type === 'ogiri') return { type: 'submit_answer', answer: this.joke(PROMPTS.find((p) => p.id === o.promptId)!, o, rng).text[o.locale] };
-    if (o.type === 'build') return { type: 'submit_maze', walls: designMaze(o.seed, 140 + Math.floor(rng.next() * 160)) };
-    const order = createRng(this.p.id).shuffle<Dir>(['E', 'S', 'N', 'W']).sort((a, b) => Number(b === 'E' || b === 'S') - Number(a === 'E' || a === 'S'));
-    return { type: 'move', path: [this.p.maze === 'dfs' ? dfsStep(o.run, order) : frontierStep(o.run, o.sprint ? SPRINT_SIZE : SWAP_SIZE)] };
+    if (o.type === 'build') return { type: 'design_maze', ...planTraps(o.ground, o.seed, 6 + rng.int(14)) };
+    return { type: 'run_route', route: planRoute(o.maze, this.p.maze, rng.next()) };
   }
   private horse(courseId: string, rng: Rng): Horse {
     const c = COURSES.find((x) => x.id === courseId)!, rough = c.segments.filter((s) => s.terrain === 'mud' || s.terrain === 'bridge' || s.terrain === 'hill').reduce((a, s) => a + s.to - s.from, 0) / c.length;

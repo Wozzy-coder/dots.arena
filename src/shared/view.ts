@@ -11,6 +11,8 @@ export interface Bubble { msg?: Msg; text?: string; until: number }
 export interface AgentView {
   id: string; name: string; avatar: Avatar; provenance: Provenance; presence: Presence; x: number; z: number; heading: number; moving: boolean;
   emote: Emote | null; bubble: Bubble | null; venue: VenueId | null; activity: Msg; goal: Msg | string | null; level: number; mine?: boolean;
+  /** A move is expected from this agent and has not arrived yet. */
+  thinking?: boolean;
 }
 export interface FeedItem { id: number; t: number; kind: 'world' | 'match' | 'social' | 'chat' | 'system'; msg?: Msg; text?: string; actor?: string; agentIds: string[]; matchId?: string }
 export interface WorldSnapshot { mode: Provenance; time: number; paused: boolean; agents: AgentView[]; matches: SpectatorMatch[]; feed: FeedItem[] }

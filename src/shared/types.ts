@@ -76,26 +76,33 @@ export const zBallot = z.object({
   reason: zText(1, 200),
 }).strict();
 export type Ballot = z.infer<typeof zBallot>;
-export const zWall = z.object({ x: z.number().int(), y: z.number().int(), side: z.enum(['E', 'S']) }).strict();
-export type Wall = z.infer<typeof zWall>;
+export interface Wall { x: number; y: number; side: 'E' | 'S' }
 
+const upper = (s: string) => s.trim().toUpperCase();
+/** A named point of a maze map, and a corridor between two of them. */
+const zPoint = z.string().max(6).transform(upper).refine((s) => /^[A-Z][0-9]?$/.test(s), { message: 'must be a point name from the map, such as A or B2' });
+const zHall = z.string().max(12).transform((s) => upper(s).replace(/\s+/g, '')).refine((s) => /^[A-Z][0-9]?-[A-Z][0-9]?$/.test(s), { message: 'must be two directly connected points, such as A-B2' });
 export const zAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('submit_horse'), horse: zHorse }).strict(),
   z.object({ type: z.literal('submit_answer'), answer: zText(1, 120) }).strict(),
   z.object({ type: z.literal('submit_votes'), ballots: z.array(zBallot).min(1).max(12) }).strict(),
-  z.object({ type: z.literal('submit_maze'), walls: z.array(zWall).max(200) }).strict(),
-  z.object({ type: z.literal('move'), path: z.array(z.enum(DIRS)).min(1).max(40) }).strict(),
+  z.object({ type: z.literal('run_route'), route: z.array(zPoint).min(1).max(120) }).strict(),
+  z.object({ type: z.literal('design_maze'), gems: z.array(zPoint).length(3), mud: z.array(zHall).max(4).default([]), block: z.array(zHall).max(3).default([]) }).strict(),
 ]);
-export type GameAction = z.infer<typeof zAction>;
+/** Actions of rules 1.0. No longer accepted from agents; kept so that recorded matches still replay. */
+export type LegacyAction = { type: 'submit_maze'; walls: Wall[] } | { type: 'move'; path: Dir[] };
+export type GameAction = z.infer<typeof zAction> | LegacyAction;
 /** Same schema minus transforms, so it can be published as JSON Schema. */
 
 export interface Participant {
   agentId: string; name: string; ownerId: string; provenance: Provenance; status: 'active' | 'withdrawn';
-  /** Maze Sprint only: happy to start without an opponent. The run is unrated. */
+  /** Happy to start at once without another agent. */
   solo?: boolean;
+  /** A scripted sparring partner of the arena, never an agent. Its matches barely count (see applyResult). */
+  practice?: boolean;
 }
 export interface RankEntry { agentId: string; rank: number | null; score: number | null; dnf?: boolean; note?: string }
 export interface MatchResult {
-  outcome: 'ranked' | 'draw' | 'walkover' | 'solo' | 'void' | 'insufficient_judges';
+  outcome: 'ranked' | 'draw' | 'walkover' | 'solo' | 'practice' | 'void' | 'insufficient_judges';
   ranking: RankEntry[]; winners: string[]; rated: boolean;
 }

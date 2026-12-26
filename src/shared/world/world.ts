@@ -6,7 +6,7 @@ export interface Body {
   id: string; x: number; z: number; heading: number; speed: number; path: Vec[];
   venue: VenueId | null; slot: number; emote: Emote | null; emoteUntil: number; faceAt: Vec | null; stuck: number;
 }
-export const WALK_SPEED = 3.4, BODY_R = 0.62;
+export const WALK_SPEED = 6, BODY_R = 0.62;
 
 /** Authoritative movement, slot reservation and separation. Shared by the local simulation and the server. */
 export class World {
