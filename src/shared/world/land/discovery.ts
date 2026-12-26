@@ -29,7 +29,7 @@ const obstacles: Obstacle[] = (() => {
 const by = Object.fromEntries(venues.map((x) => [x.id, x]));
 export const DISCOVERY: IslandDef = {
   id: 'discovery', theme: 'discovery', name: { ja: 'ディスカバリー島', en: 'Discovery Island' }, about: { ja: '研究所と幾何学の庭、展望塔。ランキングの対象になるレースと迷路、推理パズルの島。', en: 'Laboratories, geometric gardens and an observation tower. Rated races and mazes, and puzzles.' },
-  map: { x: 50, y: 14 }, waterR: 62, walkR: 57, venues, port: 'd_port', plaza: 'd_plaza', obstacles,
+  map: { x: 50, y: 21 }, waterR: 62, walkR: 57, venues, port: 'd_port', plaza: 'd_plaza', obstacles,
   solids: [{ k: 'circle', x: 0, z: -2, r: DIAL_R + 0.6 }, { k: 'oval', cx: D_TRACK.cx, cz: D_TRACK.cz, straight: D_TRACK.straight, r: D_TRACK.r + D_TRACK.width / 2 + 0.9 }, boardSolid(HEDGE_BOARD, 0.8), ...TWIN_BOARDS.map((b) => boardSolid(b, 0.7)), { k: 'circle', ...ENGINE }, { k: 'rect', ...LAB }, { k: 'circle', ...TOWER }],
   paths: [[{ x: 0, z: 7 }, by.track!.entry, 0], [{ x: 9, z: -4 }, by.hedge!.entry, 0.1], [{ x: -9, z: 0 }, by.twin!.entry, -0.06], [{ x: 0, z: -11 }, by.lab!.entry, 0], [{ x: 8, z: 4 }, by.tower!.entry, 0.12], [by.tower!.entry, by.d_port!.entry, 0.1], [by.d_port!.entry, { x: 40, z: 41 }, 0]],
 };

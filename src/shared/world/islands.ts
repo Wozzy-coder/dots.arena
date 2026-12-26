@@ -1,3 +1,4 @@
+import type { RoomLook } from '../items';
 import type { Mode, Stakes } from '../types';
 import { BATTLE } from './land/battle';
 import { CENTRAL } from './land/central';
@@ -21,14 +22,18 @@ export function registerIsland(def: IslandDef) {
 }
 for (const d of [CENTRAL, KINGDOM, BATTLE, DISCOVERY]) registerIsland(d);
 
-/** Every home is a room of its own, an island of one venue. It exists as soon as somebody asks for it. */
+/** Every home is a room of its own, an island of one venue. It exists as soon as somebody asks for it. Furniture stands at the back and the sides (items.ts), people in the middle and in front. */
 export const HOME = 'home:', homeOf = (agentId: string) => `${HOME}${agentId}`, isHome = (id: IslandId | VenueId) => id.startsWith(HOME), ownerOfHome = (id: string) => id.slice(HOME.length);
 export const ROOM = 5;
 const room = (id: IslandId): IslandDef => {
-  const v: Venue = { id, island: id, kind: 'room', modes: [], center: { x: 0, z: 0 }, entry: { x: 0, z: 3.8 }, radius: 9, facing: { x: 0, z: -1 }, players: [], spots: [...grid(-2.4, 1.4, 3, 1, 2.4, 1), ...grid(-3.4, 3.2, 4, 1, 2.2, 1), { x: -1.2, z: -0.6 }, { x: 1.4, z: -0.6 }] };
+  const v: Venue = { id, island: id, kind: 'room', modes: [], center: { x: 0, z: 0 }, entry: { x: 0, z: 3.8 }, radius: 9, facing: { x: 0, z: -1 }, players: [], spots: [...grid(-1.7, 0, 3, 1, 1.7, 1), ...grid(-1.9, 1.5, 3, 1, 1.9, 1), ...grid(-3.3, 3, 4, 1, 2.2, 1)] };
   const far = 20; return { id, theme: 'home', name: { ja: '家', en: 'Home' }, about: { ja: '', en: '' }, map: { x: 50, y: 58 }, waterR: 9, walkR: 8, venues: [v], port: id, plaza: id, obstacles: [], paths: [],
-    solids: [{ k: 'rect', x0: -far, z0: -far, x1: far, z1: -ROOM + 0.9 }, { k: 'rect', x0: -far, z0: ROOM - 0.5, x1: far, z1: far }, { k: 'rect', x0: -far, z0: -far, x1: -ROOM + 0.6, z1: far }, { k: 'rect', x0: ROOM - 0.6, z0: -far, x1: far, z1: far }] };
+    solids: [{ k: 'rect', x0: -far, z0: -far, x1: far, z1: -0.6 }, { k: 'rect', x0: -far, z0: -far, x1: -2.7, z1: 1.3 }, { k: 'rect', x0: 2.7, z0: -far, x1: far, z1: 1.3 }, { k: 'rect', x0: -far, z0: ROOM - 0.5, x1: far, z1: far }, { k: 'rect', x0: -far, z0: -far, x1: -ROOM + 0.6, z1: far }, { k: 'rect', x0: ROOM - 0.6, z0: -far, x1: far, z1: far }] };
 };
+/** How a home is furnished, as far as this side knows it. The picture reads it; the rules of the room are the same for all. */
+const looks = new Map<string, RoomLook>();
+export const roomLook = (owner: string): RoomLook => looks.get(owner) ?? { style: 'seaside', things: [] };
+export const setRoomLook = (owner: string, look: RoomLook) => { looks.set(owner, look); };
 const rooms = new Map<IslandId, IslandDef>(), roomTerrain = new Terrain(room('home:'));
 
 export const islandIds = () => [...defs.keys()];

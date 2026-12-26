@@ -1,30 +1,65 @@
 import * as THREE from 'three';
 import type { Avatar } from '../../shared/types';
-import { SPRINT_BOARD, STAGE, SWAP_BOARDS, VENUES, venueAt, type VenueId } from '../../shared/world/map';
+import { islandDef, terrainOf } from '../../shared/world/islands';
+import type { IslandDef, IslandId, Venue, VenueId } from '../../shared/world/terrain';
 import { AvatarModel, type Pose } from './avatars';
-import { COUNTDOWN_MS, courseOf, displaysOf, engagedIn, type Display } from './display';
+import { displaysOf, engagedIn, type Display } from './display';
 import type { EngineEvents, EngineOptions, EngineText, FrameInput, Insets, Quality, ViewEngine } from './engine';
-import { makeIsland, makeSky, makeWater } from './island';
-import { Rig, type CamMode, type Look, type Shot } from './rig';
-import { clear } from './solid';
-import { MazeView, Particles, RaceView, type Placement } from './venues';
+import { viewFor } from './games';
+import { loadIsland } from './islands';
+import { sea, skyDome } from './kit';
+import { Particles } from './particles';
+import { defaultShots, Rig, type CamMode, type Look, type Shot } from './rig';
+import { Solids } from './solid';
+import type { IslandScene, Placement, VenueView, ViewFrame } from './view';
 
-interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; seen: number; moved: number; stage: boolean }
+interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; seen: number; moved: number; /** the game it is drawn in, and what it says there */ view: VenueView | null; venue: VenueId | null; says?: string }
+interface Sign { venue: Venue; at: { x: number; y: number; z: number }; root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string; half: number }
+/** Everything that belongs to the island on the screen and goes away with it. */
+interface Stage { def: IslandDef; land: IslandScene; root: THREE.Group; water: ReturnType<typeof sea> | null; views: { venue: Venue; mode: Venue['modes'][number]; view: VenueView }[]; signs: Map<VenueId, Sign>; since: number }
 const FALLBACK: Avatar = { shape: 'round', color: '#c9c3d8', accent: '#fff1d6', eyes: 'dot', accessory: 'none', image: null };
 const V = new THREE.Vector3(), el = (cls: string, parent: HTMLElement, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.append(e); return e; };
+/** Frees what a part of the scene holds on the graphics card. Shapes and materials that characters share stay. */
+export function free(root: THREE.Object3D) {
+  root.traverse((o) => { const m = o as THREE.Mesh; if (!m.geometry) return; if (!m.geometry.userData.shared) m.geometry.dispose(); for (const x of [m.material].flat()) { if (!x || x.userData.shared) continue; for (const v of Object.values(x)) if (v instanceof THREE.Texture) v.dispose(); x.dispose(); } if (o instanceof THREE.InstancedMesh) o.dispose(); }); root.removeFromParent();
+}
 export function webglAvailable() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2')); } catch { return false; } }
 
 export class Scene3D implements ViewEngine {
-  readonly kind = '3d'; private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private rig = new Rig(); private sun = new THREE.DirectionalLight('#fff3dc', 2.5); private island = makeIsland(); private water = makeWater(); private fx = new Particles(); private race = new RaceView(this.fx);
-  private maze = new MazeView([SPRINT_BOARD], { height: 0.8, colors: ['#5fc79c'], scale: 0.6, idle: 'board' }); private garden = new MazeView(SWAP_BOARDS, { height: 0.55, colors: ['#ff9c88', '#58cdc8'], scale: 0.42, idle: 'ground' });
-  private actors = new Map<string, Actor>(); private labels: HTMLElement; private signs = new Map<VenueId, { root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string; half: number }>(); private board: HTMLElement; private boardH = 0; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private opt: EngineOptions = { quality: 'auto', still: false, labels: true }; private q: Quality = 'medium'; private scale = 1; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' };
+  readonly kind = '3d'; private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private rig = new Rig(); private hemi = new THREE.HemisphereLight('#e6f7ff', '#ffe2b8', 1.75); private sun = new THREE.DirectionalLight('#fff3dc', 2.5); private sunFrom: [number, number, number] = [42, 78, 40]; private fx = new Particles();
+  private at: Stage | null = null; private want: IslandId | null = null; private retryAt = 0; private gone = false; private veil: HTMLElement;
+  private actors = new Map<string, Actor>(); private labels: HTMLElement; private board: HTMLElement; private boardH = 0; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private opt: EngineOptions = { quality: 'auto', still: false, labels: true }; private q: Quality = 'medium'; private scale = 1; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' };
   private time = 0; private n = 0; private fps = 60; private slow = 0; private frames = 0; private celebrated = new Set<string>(); private replaying = false; private ptr = new Map<number, { x: number; y: number }>(); private drag = 0; private pinch = 0; private ro: ResizeObserver; private off: (() => void)[] = []; private occupied: { x: number; y: number; w: number; h: number }[] = [];
 
   constructor(private host: HTMLElement, private ev: EngineEvents) {
-    this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); this.r.shadowMap.type = THREE.PCFShadowMap; this.r.domElement.className = 'scene-canvas'; this.r.domElement.tabIndex = 0; host.append(this.r.domElement); this.labels = el('labels', host); this.board = el('stage-board', this.labels); this.board.hidden = true;
-    this.scene.fog = new THREE.Fog('#d9f0ea', 170, 420); const hemi = new THREE.HemisphereLight('#e6f7ff', '#ffe2b8', 1.75); this.sun.castShadow = true; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 4; this.scene.add(makeSky(), this.water.mesh, this.island.root, hemi, this.sun, this.sun.target, this.race.root, this.maze.root, this.garden.root, this.fx.mesh);
-    for (const v of Object.values(VENUES)) { const root = el('sign', this.labels, 'button') as HTMLButtonElement; root.type = 'button'; root.dataset.venue = v.id; root.onclick = () => ev.onVenue(v.id); this.signs.set(v.id, { root, title: el('sign-title', root, 'span'), sub: el('sign-sub', root, 'span'), key: '', half: 80 }); }
+    this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); this.r.shadowMap.type = THREE.PCFShadowMap; this.r.domElement.className = 'scene-canvas'; this.r.domElement.tabIndex = 0; host.append(this.r.domElement); this.labels = el('labels', host); this.board = el('stage-board', this.labels); this.board.hidden = true; this.veil = el('veil', host);
+    this.scene.fog = new THREE.Fog('#d9f0ea', 170, 420); this.sun.castShadow = true; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 4; this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.mesh);
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.bind(); this.applyQuality('medium'); this.resize();
+  }
+
+  // ---------- islands ----------
+  /** Only the island somebody looks at is loaded. The old one stays on the screen until the new one is ready, and is then freed. */
+  private async goTo(id: IslandId) {
+    const def = islandDef(id); if (!def || this.want === id || performance.now() < this.retryAt) return; this.want = id; const veil = !!this.at && !this.opt.still; if (veil) this.veil.dataset.on = 'true';
+    try {
+      const [land] = await Promise.all([loadIsland(def), veil && new Promise((r) => setTimeout(r, 200))]);
+      if (this.gone || this.want !== id) return free(land.root); this.leave(); this.enter(def, land); this.ev.onReady?.(id);
+    } catch (e) { console.error(e); if (this.want === id) { this.want = null; this.retryAt = performance.now() + 4000; } } finally { if (this.want === id || !this.want) this.veil.dataset.on = 'false'; }
+  }
+  private leave() {
+    const { at } = this; for (const a of this.actors.values()) { a.model.dispose(); a.label.remove(); } this.actors.clear(); this.fx.clear(); if (!at) return;
+    for (const v of at.views) v.view.dispose?.(); for (const s of at.signs.values()) s.root.remove(); free(at.root); this.at = null;
+  }
+  private enter(def: IslandDef, land: IslandScene) {
+    const { air } = land, solids = new Solids(def, land.shapes), water = air.sea ? sea(air.sea, land.coast) : null, root = new THREE.Group(), signs = new Map<VenueId, Sign>();
+    const views = def.venues.flatMap((venue) => venue.modes.map((mode) => ({ venue, mode, view: viewFor(mode, { venue, tint: land.tint, fx: this.fx, solids }) })));
+    root.add(skyDome(air.sky), land.root, ...(water ? [water.mesh] : []), ...views.map((v) => v.view.root)); this.scene.add(root);
+    (this.scene.fog as THREE.Fog).color.set(air.fog); this.hemi.color.set(air.hemi.up); this.hemi.groundColor.set(air.hemi.down); this.hemi.intensity = air.hemi.power; this.sun.color.set(air.sun.color); this.sun.intensity = air.sun.power; this.sunFrom = air.sun.from;
+    for (const v of def.venues) {
+      if (v.kind === 'room') continue; const e = el('sign', this.labels, 'button') as HTMLButtonElement, o = land.signs?.[v.id]; e.type = 'button'; e.dataset.venue = v.id; e.onclick = () => this.ev.onVenue(v.id);
+      signs.set(v.id, { venue: v, at: { x: o?.x ?? v.center.x, y: o?.y ?? 3.2, z: o?.z ?? v.center.z }, root: e, title: el('sign-title', e, 'span'), sub: el('sign-sub', e, 'span'), key: '', half: 80 });
+    }
+    this.rig.solids = solids; this.rig.shots = { ...defaultShots(def), ...land.shots } as Record<string, Shot>; if (this.frames) this.rig.arrive(); this.at = { def, land, root, water, views, signs, since: this.time }; land.quality?.(this.q);
   }
   get mode() { return this.rig.mode; }
   private bind() {
@@ -37,16 +72,16 @@ export class Scene3D implements ViewEngine {
   }
   private pick(x: number, y: number) {
     let best = '', bd = 44; for (const [k, a] of this.actors) { if (k.startsWith('r:')) continue; this.world(a, 0.9); const p = this.project(V); if (!p) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = k; } } if (best) return this.ev.onAgent(best);
-    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.rig.camera); const o = ray.ray; if (o.direction.y >= 0) return; const t = -o.origin.y / o.direction.y, v = venueAt({ x: o.origin.x + o.direction.x * t, z: o.origin.z + o.direction.z * t }); if (v) this.ev.onVenue(v);
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.rig.camera); const o = ray.ray; if (o.direction.y >= 0) return; const t = -o.origin.y / o.direction.y, v = this.at && terrainOf(this.at.def.id).venueAt({ x: o.origin.x + o.direction.x * t, z: o.origin.z + o.direction.z * t }); if (v) this.ev.onVenue(v);
   }
   private world(a: Actor, up: number) { if (a.saddle) { a.saddle.getWorldPosition(V); V.y += up; } else V.set(a.x, a.y + up * a.s, a.z); return V; }
   private project(v: THREE.Vector3) { v.project(this.rig.camera); return v.z > 1 || v.z < -1 ? null : { x: (v.x * 0.5 + 0.5) * this.w, y: (0.5 - v.y * 0.5) * this.h }; }
 
-  setMode(m: CamMode) { this.rig.set(m); } setOverhead(on: boolean) { this.rig.overhead = on; } setLook(l: Look) { this.rig.look = l; } setText(t: EngineText) { this.tx = t; this.signs.forEach((s) => (s.key = '')); this.r.domElement.setAttribute('aria-label', t.t('a11y.scene')); this.r.domElement.setAttribute('role', 'img'); }
+  aim(x: Partial<Shot>) { this.rig.fixed = x; } setMode(m: CamMode) { this.rig.set(m); } setOverhead(on: boolean) { this.rig.overhead = on; } setLook(l: Look) { this.rig.look = l; } setText(t: EngineText) { this.tx = t; this.at?.signs.forEach((s) => (s.key = '')); this.r.domElement.setAttribute('aria-label', t.t('a11y.scene')); this.r.domElement.setAttribute('role', 'img'); }
   setInsets(i: Insets) { this.inset = i; this.resize(); }
   setOptions(o: EngineOptions) { const q = this.opt.quality !== o.quality; this.opt = o; this.rig.still = o.still; if (q || !this.frames) this.applyQuality(o.quality === 'auto' ? 'medium' : o.quality); }
   private applyQuality(q: Quality) {
-    this.q = q; this.scale = 1; this.r.shadowMap.enabled = q !== 'low'; const s = q === 'high' ? 2048 : 1024; if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.mapSize.set(s, s); } this.sun.castShadow = q !== 'low'; this.island.clouds.forEach((c) => (c.visible = q !== 'low'));
+    this.q = q; this.scale = 1; this.r.shadowMap.enabled = q !== 'low'; const s = q === 'high' ? 2048 : 1024; if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.mapSize.set(s, s); } this.sun.castShadow = q !== 'low'; this.at?.land.quality?.(q);
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); this.resize();
   }
   resize() {
@@ -59,86 +94,96 @@ export class Scene3D implements ViewEngine {
   private actor(key: string, avatar: Avatar, at: { x: number; y: number; z: number }) {
     let a = this.actors.get(key); const k = JSON.stringify(avatar);
     if (a && a.model.key !== k) { a.model.dispose(); a.model = new AvatarModel(avatar); this.scene.add(a.model.root); a.saddle = null; }
-    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', seen: 0, moved: -9, stage: false }; this.scene.add(a.model.root); this.actors.set(key, a); }
+    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', seen: 0, moved: -9, view: null, venue: null }; this.scene.add(a.model.root); this.actors.set(key, a); this.puff(key, at); }
     return a;
   }
+  /** Somebody comes to or leaves this island. Nothing is shown while the island itself has just been opened. */
+  private puff(key: string, p: { x: number; y: number; z: number }) { if (this.at && this.time - this.at.since > 1.5 && !key.startsWith('r:') && !this.opt.still) this.fx.puff(p.x, p.y, p.z); }
   cheer(id: string) { const a = this.actors.get(id); if (a) { const p = this.world(a, 1.9); this.fx.hearts(p.x, p.y, p.z); } }
 
   private cpu = 0;
   frame(f: FrameInput) { const t = performance.now(); this.draw(f); this.cpu += (performance.now() - t - this.cpu) * 0.05; }
   private draw(f: FrameInput) {
-    const dt = Math.min(f.dt, 0.1), still = this.opt.still, { snap } = f; this.time += dt; this.n++; this.adapt(f.dt);
-    const D = displaysOf(snap.matches, f.clock, f.replay, f.focus, f.star), place = new Map<string, Placement>(), views = new Map(snap.agents.map((a) => [a.id, a])), busy = engagedIn(snap.matches); this.replaying = !!f.replay;
-    // A match holds nobody back who has done their part: whoever already plays elsewhere is only a likeness here.
-    const by = (d: Display | null) => (id: string, p: Placement) => { if (!d) return; const { match: m, replay } = d; if (!replay && m.phase === 'finished' && f.clock - (m.finishedAt ?? 0) > (m.mode === 'ogiri' ? 12_000 : 4000)) return; const like = replay || (busy.get(id) ?? m.id) !== m.id; if (replay || views.has(id)) place.set((like ? 'r:' : '') + id, p); };
-    this.race.update(D.creation_race, dt, still, by(D.creation_race)); this.maze.update(D.maze_sprint, this.time, dt, still, by(D.maze_sprint)); this.garden.update(D.maze_swap, this.time, dt, still, by(D.maze_swap));
-    const og = D.ogiri, m = og?.match; if (m && m.phase !== 'lobby' && m.phase !== 'void') m.players.forEach((p, i) => { const s = VENUES.stage.players[i % 5]!, over = m.phase === 'finished', won = over && m.result?.winners.includes(p.agentId); by(og)(p.agentId, { x: s.x, y: 0.96, z: s.z, heading: Math.PI / 2, scale: 1.12, stage: true, pose: { moving: false, emote: won ? 'dance' : m.phase === 'answering' ? (p.submitted ? 'cheer' : 'think') : over ? 'laugh' : null } }); });
+    if (this.want !== f.island) void this.goTo(f.island); const { at } = this;
+    const dt = Math.min(f.dt, 0.1), still = this.opt.still, { snap } = f; this.time += dt; this.n++; this.adapt(f.dt); if (!at) { this.r.render(this.scene, this.rig.camera); return; }
+    const D = displaysOf(at.def.venues.map((v) => v.id), snap.matches, f.clock, f.replay, f.focus, f.star), place = new Map<string, Placement & { view: VenueView; venue: VenueId }>(), views = new Map(snap.agents.filter((a) => a.island === at.def.id).map((a) => [a.id, a])), all = new Map(snap.agents.map((a) => [a.id, a])), busy = engagedIn(snap.matches); this.replaying = !!f.replay;
+    const names = new Map([...(f.replay?.match.players ?? []), ...[...D.values()].flatMap((d) => d.match.players)].map((p) => [p.agentId, p.name]));
+    for (const { venue, mode, view } of at.views) {
+      const d = D.get(venue.id), mine = d?.match.mode === mode ? d : null, frame: ViewFrame = { time: this.time, dt, still, tx: this.tx, name: (id) => all.get(id)?.name ?? names.get(id) ?? '', place: (id, p) => {
+        // A match holds nobody back who has done their part: whoever already plays elsewhere, or is on another island, is only a likeness here.
+        if (!mine) return; const { match: m, replay } = mine; if (!replay && m.phase === 'finished' && f.clock - (m.finishedAt ?? 0) > (m.mode === 'ogiri' ? 12_000 : 4000)) return;
+        const like = replay || (busy.get(id) ?? m.id) !== m.id || !views.has(id); if (replay || all.has(id) || p.stage) place.set((like ? 'r:' : '') + id, { ...p, view, venue: venue.id });
+      } };
+      view.update(mine, frame);
+    }
     // From far away everyone is drawn larger, like pieces on a board; purely visual.
     const big = 1 + Math.max(0, Math.min(1, (this.rig.cur.r - 55) / 70)) * 0.9;
     // everyone present, plus replay actors
     const keys = new Set<string>([...views.keys(), ...place.keys()]);
     const seen = this.followed();
     for (const key of keys) {
-      const v = views.get(key.replace(/^r:/, '')), ghost = key.startsWith('r:'), p = place.get(key), a = this.actor(key, v?.avatar ?? f.replay?.looks?.[key.replace(/^r:/, '')] ?? FALLBACK, p ?? { x: v!.x, y: 0, z: v!.z });
-      const tx = p?.x ?? v!.x, ty = p?.y ?? 0, tz = p?.z ?? v!.z, th = p?.heading ?? v!.heading, d = Math.hypot(tx - a.x, tz - a.z), k = p?.glide && d < 3 ? 1 : 1 - Math.exp(-dt * (d > 4 && !still ? 5 : 11)); a.seen = this.n; a.stage = !!p?.stage;
+      const v = views.get(key.replace(/^r:/, '')), ghost = key.startsWith('r:'), p = place.get(key), id = key.replace(/^r:/, ''), a = this.actor(key, (v ?? all.get(id))?.avatar ?? f.replay?.looks?.[id] ?? FALLBACK, p ?? { x: v!.x, y: 0, z: v!.z });
+      const tx = p?.x ?? v!.x, ty = p?.y ?? 0, tz = p?.z ?? v!.z, th = p?.heading ?? v!.heading, d = Math.hypot(tx - a.x, tz - a.z), k = p?.glide && d < 3 ? 1 : 1 - Math.exp(-dt * (d > 4 && !still ? 5 : 11)); a.seen = this.n; a.view = p?.view ?? null; a.venue = p?.venue ?? null; a.says = p?.says;
       if (d > 45 || (still && d > 3)) { a.x = tx; a.z = tz; a.y = ty; } else { a.x += (tx - a.x) * k; a.z += (tz - a.z) * k; const hop = p && d > 1.2 ? Math.min(2.4, d * 0.4) : 0; a.y += (ty + hop - a.y) * k; } a.h += Math.atan2(Math.sin(th - a.h), Math.cos(th - a.h)) * Math.min(1, dt * 10); a.s += ((p?.scale ?? 1) * (p ? 1 + (big - 1) * 0.45 : big) - a.s) * Math.min(1, dt * 8);
       a.pose = p?.pose ?? { moving: v!.moving, emote: v!.emote }; if (a.pose.moving) a.moved = this.time; if (p && !ghost && v!.emote && !p.pose.emote && !p.pose.seated) a.pose = { ...p.pose, emote: v!.emote };
       const root = a.model.root, saddle = p?.saddle ?? null; if (saddle !== a.saddle) { a.saddle = saddle; (saddle ?? this.scene).add(root); }
       a.model.update(dt, this.time, a.pose, still); if (saddle) { root.position.set(0, 0, 0); root.rotation.y = 0; root.scale.setScalar(1); } else { root.position.set(a.x, a.y + root.position.y, a.z); root.scale.setScalar(a.s); }
       root.rotation.set(0, saddle ? 0 : a.h, 0, 'YXZ'); if (a.model.figure && !(key === seen && this.rig.look === 'behind')) this.present(a, saddle ? this.headingOf(key) : null); root.visible = !(key === seen && this.rig.look === 'eyes');
     }
-    for (const [k, a] of this.actors) if (a.seen !== this.n) { a.model.dispose(); a.label.remove(); this.actors.delete(k); }
-    for (const d of Object.values(D)) if (d?.match.result?.winners.length && d.match.phase === 'finished' && !d.replay && !this.celebrated.has(d.match.id)) { this.celebrated.add(d.match.id); if (f.clock - (d.match.finishedAt ?? 0) < 4000 && !still) for (const w of d.match.result.winners) { const a = this.actors.get(w); if (a) { const p = this.world(a, 2); this.fx.burst(p.x, p.y, p.z); } } }
-    this.fx.update(dt); this.island.update(this.time, dt, still); if (!still) this.water.update(this.time);
+    for (const [k, a] of this.actors) if (a.seen !== this.n) { this.puff(k, a); a.model.dispose(); a.label.remove(); this.actors.delete(k); }
+    for (const d of D.values()) if (d.match.result?.winners.length && d.match.phase === 'finished' && !d.replay && !this.celebrated.has(d.match.id)) { this.celebrated.add(d.match.id); if (f.clock - (d.match.finishedAt ?? 0) < 4000 && !still) for (const w of d.match.result.winners) { const a = this.actors.get(w); if (a) { const p = this.world(a, 2); this.fx.burst(p.x, p.y, p.z); } } }
+    this.fx.update(dt); at.land.update?.(this.time, dt, still, f); if (!still) at.water?.update(this.time);
     const who = seen ? this.actors.get(seen) : undefined, look = who ? this.rig.look : 'orbit', fov = look === 'eyes' ? 62 : look === 'behind' ? 46 : 34, near = look === 'eyes' ? 0.08 : 0.5; if (fov !== this.rig.fov || near !== this.rig.camera.near) { this.rig.fov = fov; this.rig.camera.near = near; this.resize(); }
-    if (who && look === 'eyes') { const h = this.headingOf(seen!, true), p = this.world(who, who.saddle ? 1.3 : who.s < 0.9 ? 0.95 : 1.25); this.rig.through(dt, { x: p.x + Math.sin(h) * 0.35 * who.s, y: p.y, z: p.z + Math.cos(h) * 0.35 * who.s, h }); } else this.rig.update(dt, this.shot(D)); this.light(); this.r.render(this.scene, this.rig.camera); this.drawLabels(f, D, views);
+    if (who && look === 'eyes') { const h = this.headingOf(seen!, true), p = this.world(who, who.saddle ? 1.3 : who.s < 0.9 ? 0.95 : 1.25); this.rig.through(dt, { x: p.x + Math.sin(h) * 0.35 * who.s, y: p.y, z: p.z + Math.cos(h) * 0.35 * who.s, h }); } else this.rig.update(dt, this.shot(D)); this.light(); this.r.render(this.scene, this.rig.camera); this.drawLabels(f, at, D, views);
   }
   /** The actor the camera follows. During a replay that is the player of the replay; while somebody who already thinks about the next game is still seen riding or walking through a maze, it is that likeness. */
   private followed() { const m = this.rig.mode; if (!m.startsWith('agent:')) return null; const id = m.slice(6), like = `r:${id}`, g = this.actors.get(like); return g && (this.replaying || g.saddle || this.time - g.moved < 1.5) ? like : this.actors.has(id) ? id : g ? like : null; }
   /** Direction of the body, or where a rider looks: a little further along the bend. */
-  private headingOf(key: string, look = false) { const a = this.actors.get(key), r = a?.saddle && this.race.runners.find((x) => x.agentId === key.replace(/^r:/, '')); return r ? (look ? r.ahead : r.heading) : a?.h ?? 0; }
+  private headingOf(key: string, look = false) { const a = this.actors.get(key), r = a?.view?.facing?.(key.replace(/^r:/, '')); return r ? (look ? r.ahead : r.body) : a?.h ?? 0; }
   /** A picture is flat by nature: it turns its face to the audience and leans back when it is watched from above, so it can always be recognised. */
   private present(a: Actor, horse: number | null) {
     const cam = this.rig.camera.position, near = this.rig.mode.startsWith('agent:') && this.rig.look !== 'orbit', c = near ? Math.atan2(cam.x - a.x, cam.z - a.z) : this.rig.cur.theta, lean = near ? 0 : Math.max(0, Math.min(1, (1.15 - this.rig.cur.phi) / 1.15)) * 0.95, h = horse ?? a.h, yaw = c + Math.sin(h - c) * (horse === null ? 0.75 : 0.5) * (1 - lean);
     a.model.root.rotation.set(horse === null ? -lean : 0, yaw - (horse ?? 0), 0, 'YXZ');
   }
-  private outward(id: string) { const h = this.race.runners.find((r) => r.agentId === id)?.heading ?? Math.PI / 2; return Math.atan2(-Math.cos(h), Math.sin(h)); }
-  private shot(D: ReturnType<typeof displaysOf>): Partial<Shot> | null {
-    const mode = this.rig.mode;
-    if (mode.startsWith('agent:')) { const key = this.followed(), a = key && this.actors.get(key); if (!a) return null; if (this.rig.look === 'behind') { const p = this.world(a, a.saddle ? 1.5 : 1.35); return { x: p.x, y: p.y, z: p.z, r: a.saddle ? 9.5 : 3 + 4.6 * a.s, phi: a.s < 0.9 ? 0.72 : 1.3, theta: this.headingOf(key, true) + Math.PI }; } const p = this.world(a, 1.0); return { x: p.x, y: p.y, z: p.z, r: a.s < 0.9 ? 9 : a.saddle ? 14 : 12.5, phi: a.s < 0.9 ? 0.55 : 1.16, ...(a.saddle ? { theta: this.outward(key.replace(/^r:/, '')) + 0.5 } : {}) }; }
-    if (mode === 'racecourse' && D.creation_race && this.race.racing && !this.opt.still) {
-      const rs = [...this.race.runners].sort((a, b) => a.rank - b.rank), t = this.race.t - COUNTDOWN_MS, c = courseOf(D.creation_race.match.race!.run.courseId), head = rs.slice(0, 3), x = head.reduce((s, r) => s + r.x, 0) / head.length, z = head.reduce((s, r) => s + r.z, 0) / head.length, lead = rs[0]!, spread = Math.max(...head.map((r) => Math.hypot(r.x - x, r.z - z)));
-      const o = Math.atan2(-Math.cos(lead.heading), Math.sin(lead.heading)); const near = Math.max(16, 13 + spread * 2.2); if (t < 0) return { x, y: 1.6, z, theta: o + ([0.75, 0.45, 1.05, 0.2, -0.3, -0.6].find((k) => clear({ x, y: 1.6, z }, o + k, 1.24, 15)) ?? 0.75), phi: 1.24, r: 15 }; const left = c.length - lead.dist; if (left < 45 || D.creation_race.t === Infinity) return { x: -17 + 2, y: 1.8, z: z * 0.2 + (-38 + 8.2) * 0.8, theta: o + 0.55, phi: 1.2, r: 19 }; return { x, y: 1.4, z, theta: o + Math.sin(t / 5200) * 0.45, phi: 1.13, r: near };
-    }
-    if (mode === 'stage' && D.ogiri && D.ogiri.match.phase === 'finished') { const i = D.ogiri.match.players.findIndex((p) => D.ogiri!.match.result?.winners.includes(p.agentId)); if (i >= 0) return { z: STAGE.z + (VENUES.stage.players[i % 5]!.z - STAGE.z) * 0.45, r: 14.5 }; }
-    return null;
+  private outward(key: string) { const h = this.headingOf(key); return Math.atan2(-Math.cos(h), Math.sin(h)); }
+  private shot(D: Map<VenueId, Display>): Partial<Shot> | null {
+    const { mode } = this.rig, { at } = this;
+    if (mode.startsWith('agent:')) { const key = this.followed(), a = key && this.actors.get(key); if (!a) return null; if (this.rig.look === 'behind') { const p = this.world(a, a.saddle ? 1.5 : 1.35); return { x: p.x, y: p.y, z: p.z, r: a.saddle ? 9.5 : 3 + 4.6 * a.s, phi: a.s < 0.9 ? 0.72 : 1.3, theta: this.headingOf(key, true) + Math.PI }; } const p = this.world(a, 1.0); return { x: p.x, y: p.y, z: p.z, r: a.s < 0.9 ? 9 : a.saddle ? 14 : 12.5, phi: a.s < 0.9 ? 0.55 : 1.16, ...(a.saddle ? { theta: this.outward(key) + 0.5 } : {}) }; }
+    const d = D.get(mode); return (d && at?.views.find((v) => v.venue.id === mode && v.mode === d.match.mode)?.view.shot?.(d)) || null;
   }
-  private light() { const fog = this.scene.fog as THREE.Fog; fog.near = this.rig.cur.r + 60; fog.far = this.rig.cur.r + 320; const c = this.rig.cur, half = Math.min(72, Math.max(16, Math.ceil((c.r * 0.62) / 8) * 8)), s = this.sun.shadow.camera, step = (half * 2) / this.sun.shadow.mapSize.x, sx = Math.round(c.x / step) * step, sz = Math.round(c.z / step) * step; this.sun.target.position.set(sx, 0, sz); this.sun.position.set(sx + 42, 78, sz + 40); if (s.right !== half) { s.left = s.bottom = -half; s.right = s.top = half; s.near = 5; s.far = 190; s.updateProjectionMatrix(); } }
+  private light() { const fog = this.scene.fog as THREE.Fog; fog.near = this.rig.cur.r + 60; fog.far = this.rig.cur.r + 320; const c = this.rig.cur, half = Math.min(72, Math.max(16, Math.ceil((c.r * 0.62) / 8) * 8)), s = this.sun.shadow.camera, step = (half * 2) / this.sun.shadow.mapSize.x, sx = Math.round(c.x / step) * step, sz = Math.round(c.z / step) * step; this.sun.target.position.set(sx, 0, sz); const [ux, uy, uz] = this.sunFrom; this.sun.position.set(sx + ux, uy, sz + uz); if (s.right !== half) { s.left = s.bottom = -half; s.right = s.top = half; s.near = 5; s.far = 190; s.updateProjectionMatrix(); } }
 
   // ---------- HTML labels: always textContent, never markup ----------
   private put(e: HTMLElement, x: number, y: number, show: boolean, w = 0, h = 0, solid = true) {
     if (show && solid) { const b = { x: x - w / 2, y: y - h, w, h }; if (this.occupied.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y)) show = false; else this.occupied.push(b); }
     e.style.visibility = show ? 'visible' : 'hidden'; if (show) e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`; return show;
   }
-  private drawLabels(f: FrameInput, D: ReturnType<typeof displaysOf>, views: Map<string, FrameInput['snap']['agents'][number]>) {
+  private drawLabels(f: FrameInput, at: Stage, D: Map<VenueId, Display>, views: Map<string, FrameInput['snap']['agents'][number]>) {
     this.occupied = []; const { mode } = this.rig, follow = this.followed(), cam = this.rig.camera.position, r = this.rig.cur.r, far = r > 58 && !follow, small = this.w <= 700;
     const list = [...this.actors].map(([k, a]) => {
-      const ghost = k.startsWith('r:'), id = ghost ? k.slice(2) : k, v = views.get(id), line = ghost && far ? null : v?.bubble, og = D.ogiri; let text = line ? line.text ?? (line.msg ? this.tx.msg(line.msg) : '') : '', think = false;
-      if (a.stage && og?.match.phase === 'finished' && mode === 'stage') text = og.match.ogiri?.entries.find((x) => x.agentId === id)?.answer ?? text;
+      const ghost = k.startsWith('r:'), id = ghost ? k.slice(2) : k, v = views.get(id), line = ghost && far ? null : v?.bubble; let text = line ? line.text ?? (line.msg ? this.tx.msg(line.msg) : '') : '', think = false;
+      if (a.says && (mode === a.venue || k === follow)) text = a.says;
       if (!text && !ghost && v?.thinking && !far) { text = '…'; think = true; }
       return { k, a, v, ghost, id, text, think, d: this.world(a, 1.75).distanceTo(cam) };
     }).sort((a, b) => Number(b.k === follow) - Number(a.k === follow) || Number(!!b.text && !b.think) - Number(!!a.text && !a.think) || a.d - b.d);
     const tag = ({ k, a, d, v, ghost, id, text, think }: (typeof list)[number]) => {
-      const name = v?.name ?? f.replay?.match.players.find((p) => p.agentId === id)?.name ?? '', p = this.project(this.world(a, a.saddle ? 1.55 : 2.05)); if (a.name.textContent !== name) a.name.textContent = name; a.label.dataset.state = v && !ghost ? v.presence : 'replay'; a.label.dataset.mine = String(!!v?.mine);
+      const name = v?.name ?? (a.venue && D.get(a.venue)?.match.players.find((p) => p.agentId === id)?.name) ?? '', p = this.project(this.world(a, a.saddle ? 1.55 : 2.05)); if (a.name.textContent !== name) a.name.textContent = name; a.label.dataset.state = v && !ghost ? v.presence : 'replay'; a.label.dataset.mine = String(!!v?.mine);
       if (a.text !== text) { a.text = text; a.bubble.textContent = text; a.bubble.hidden = !text; a.bubble.dataset.think = String(think); }
       const w = Math.max(48, name.length * 9 + 20), hidden = k === follow && this.rig.look === 'eyes', shown = this.put(a.label, p?.x ?? 0, p?.y ?? 0, !!p && !hidden && (text ? this.opt.labels || !think : this.opt.labels && d < 190 && !(far && small)), text ? Math.min(230, w + text.length * 8) : w, text ? 62 : 22); a.name.hidden = !this.opt.labels; a.label.style.zIndex = shown ? String(text && !think ? 950 : Math.max(1, 900 - Math.round(d))) : '0';
     };
     // What somebody says goes first, then the signs, then everybody else's names.
     for (const x of list) if (x.text && !x.think) tag(x);
-    for (const [id, s] of this.signs) { const v = VENUES[id], d = v.mode ? D[v.mode] : null, near = mode === id || (!far && mode !== 'home'); V.set(id === 'stage' ? v.center.x - 3 : v.center.x, id === 'stage' ? 9.8 : id === 'plaza' ? 5.4 : id === 'racecourse' ? 3 : 3.2, v.center.z); const p = this.project(V), sub = d ? this.tx.t(`phase.${d.match.phase}`) : '', key = `${id}${sub}${d?.match.phase}`; if (key !== s.key) { s.key = key; s.title.textContent = this.tx.t(`venue.${id}`); s.sub.textContent = v.mode ? `${this.tx.t(`mode.${v.mode}`)}${this.w > 700 ? ` · ${sub}` : ''}` : ''; s.sub.hidden = !v.mode; s.root.dataset.live = String(!!d && !['lobby', 'void', 'finished'].includes(d.match.phase)); s.half = s.root.offsetWidth / 2 + 6; } this.put(s.root, p && p.x > -s.half && p.x < this.w + s.half ? Math.max(s.half, Math.min(this.w - s.half, p.x)) : p?.x ?? 0, p?.y ?? 0, !!p && !near, this.w > 700 ? 150 : 104, v.mode ? 44 : 28); }
-    const og = D.ogiri?.match, showBoard = mode === 'stage' && !!og?.ogiri && this.w > 900; if (this.board.hidden === showBoard) this.board.hidden = !showBoard; if (showBoard) { V.set(STAGE.x - 3, 6.7, STAGE.z); const p = this.project(V), t = this.tx.t('ogiri.prompt') + '\n' + this.tx.prompt(og!.ogiri!.promptId); if (this.board.textContent !== t) { this.board.textContent = t; this.boardH = this.board.offsetHeight; } /* stays below the header when the camera moves in */ this.put(this.board, p?.x ?? 0, Math.max(p?.y ?? 0, this.boardH + 104), !!p, 0, 0, false); }
+    for (const [id, s] of at.signs) {
+      const v = s.venue, d = D.get(id), near = mode === id || (!far && mode !== 'home'), game = d?.match.mode ?? v.modes[0]; V.set(s.at.x, s.at.y, s.at.z); const p = this.project(V), sub = d ? this.tx.t(`phase.${d.match.phase}`) : '', key = `${id}${sub}${game}`;
+      if (key !== s.key) { s.key = key; s.title.textContent = this.name(at.def, v); s.sub.textContent = game ? `${this.tx.t(`mode.${game}`)}${sub && this.w > 700 ? ` · ${sub}` : ''}` : ''; s.sub.hidden = !game; s.root.dataset.live = String(!!d && !['lobby', 'void', 'finished'].includes(d.match.phase)); s.half = s.root.offsetWidth / 2 + 6; }
+      this.put(s.root, p && p.x > -s.half && p.x < this.w + s.half ? Math.max(s.half, Math.min(this.w - s.half, p.x)) : p?.x ?? 0, p?.y ?? 0, !!p && !near, this.w > 700 ? 150 : 104, game ? 44 : 28);
+    }
+    const d = D.get(mode), card = d && this.w > 900 ? at.views.find((v) => v.venue.id === mode && v.mode === d.match.mode)?.view.card?.(d, this.tx) : null; if (this.board.hidden === !!card) this.board.hidden = !card;
+    if (card) { V.set(card.at.x, card.at.y, card.at.z); const p = this.project(V); if (this.board.textContent !== card.text) { this.board.textContent = card.text; this.boardH = this.board.offsetHeight; } /* stays below the header when the camera moves in */ this.put(this.board, p?.x ?? 0, Math.max(p?.y ?? 0, this.boardH + 104), !!p, 0, 0, false); }
     for (const x of list) if (!x.text || x.think) tag(x);
   }
-  stats() { const i = this.r.info.render; return { fps: Math.round(this.fps), cpuMs: +this.cpu.toFixed(2), calls: i.calls, triangles: i.triangles, quality: `${this.q}×${this.scale}` }; }
-  dispose() { this.ro.disconnect(); this.off.forEach((o) => o()); this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.r.dispose(); this.r.domElement.remove(); this.labels.remove(); }
+  /** Places of the built-in islands are translated; an island that agents added brings its own names. */
+  private name(def: IslandDef, v: Venue) { const k = `venue.${v.id}`, t = this.tx.t(k); return t !== k ? t : this.tx.t(`venue.kind.${v.kind}`); }
+  stats() { const { render: i, memory } = this.r.info; return { fps: Math.round(this.fps), cpuMs: +this.cpu.toFixed(2), calls: i.calls, triangles: i.triangles, quality: `${this.q}×${this.scale}`, island: this.at?.def.id ?? '', geometries: memory.geometries, textures: memory.textures }; }
+  dispose() { this.gone = true; this.ro.disconnect(); this.off.forEach((o) => o()); this.leave(); free(this.fx.mesh); this.r.dispose(); this.r.domElement.remove(); this.labels.remove(); this.veil.remove(); }
 }

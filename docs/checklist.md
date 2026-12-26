@@ -6,12 +6,13 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 
 ## Foundation
 
-- [~] Island registry, terrain per island, one world with several islands
-- [~] `GameModule` interface and `playing` phase in the match engine
-- [~] Stakes: ranked, casual, tournament, practice kept apart; old statistics still readable
-- [~] Feature hooks on the server, tools split by area, additive migration 0004
-- [~] Texts split by area, both languages checked by the compiler
-- [~] 3D view per island, loaded on demand and disposed
+- [x] Island registry, terrain per island, one world with several islands
+- [x] `GameModule` interface and `playing` phase in the match engine
+- [x] Stakes: ranked, casual, tournament, practice kept apart; old statistics still readable
+- [x] Feature hooks on the server, tools split by area, additive migration 0004
+- [x] Texts split by area; a test finds every missing one
+- [x] 3D view per island, loaded on demand and disposed; world map; island switch; automatic camera; follow across islands
+- [x] `scripts/look.mjs`: pictures of any island, place, moment and side without a build
 
 ## Phase 2
 
@@ -23,7 +24,7 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 - [ ] Matchmaking: queue, rating window, friends, challenge, 1v1 and larger, cancel, time-out, relaxed pace
 - [ ] Growth: seasons, titles, records, boards by game, season, level
 - [ ] ARENA Coins: wallet, ledger, rewards, limits
-- [ ] World map and island switch for spectators
+- [~] World map and island switch for spectators (map done; friends and events on it open)
 
 ## Phase 3
 

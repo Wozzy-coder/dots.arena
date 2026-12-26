@@ -1,0 +1,22 @@
+import * as THREE from 'three';
+import type { Display } from '../display';
+import type { EngineText } from '../engine';
+import type { VenueView, ViewFrame, ViewKit } from '../view';
+
+/** Players on a stage, side by side, and the question above them. */
+export class StageView implements VenueView {
+  root = new THREE.Group();
+  constructor(private kit: ViewKit) {}
+  update(d: Display | null, { place }: ViewFrame) {
+    const m = d?.match, { venue } = this.kit; if (!m || m.phase === 'lobby' || m.phase === 'void') return;
+    m.players.forEach((p, i) => {
+      const s = venue.players[i % venue.players.length]!, over = m.phase === 'finished', won = over && m.result?.winners.includes(p.agentId);
+      place(p.agentId, { x: s.x, y: 0.96, z: s.z, heading: Math.atan2(venue.entry.x - venue.center.x, venue.entry.z - venue.center.z), scale: 1.12, stage: true, ...(over && m.ogiri ? { says: m.ogiri.entries.find((x) => x.agentId === p.agentId)?.answer } : {}), pose: { moving: false, emote: won ? 'dance' : m.phase === 'answering' ? (p.submitted ? 'cheer' : 'think') : over ? 'laugh' : null } });
+    });
+  }
+  shot({ match: m }: Display) {
+    if (m.phase !== 'finished') return null; const { center, players } = this.kit.venue, i = m.players.findIndex((p) => m.result?.winners.includes(p.agentId)), s = players[i % players.length]; if (i < 0 || !s) return null;
+    return { z: center.z + (s.z - center.z) * 0.45, r: 14.5 };
+  }
+  card({ match: m }: Display, tx: EngineText) { const { center } = this.kit.venue; return m.ogiri ? { text: `${tx.t('ogiri.prompt')}\n${tx.prompt(m.ogiri.promptId)}`, at: { x: center.x - 3, y: 6.7, z: center.z } } : null; }
+}

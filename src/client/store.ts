@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { LOCALES, MODES, zAvatar, zText, type Locale } from '../shared/types';
 import { RULES_VERSION, type MatchRecord } from '../shared/games/match';
 import type { LocalSave } from '../shared/sim/simulation';
+import { fullStats, type Stats } from '../shared/progression';
 import { hasKey, LOCALE_LABEL, pickLocale, say, translate } from '../shared/i18n';
 import type { Msg } from '../shared/view';
 import type { Quality } from './scene/engine';
@@ -26,22 +27,28 @@ export function useT() { const l = useCell(localeCell); return { l, t: (k: strin
 export { hasKey, LOCALE_LABEL };
 
 // ---------- settings ----------
-const K_SETTINGS = 'dots-arena:settings', zSettings = z.object({ quality: z.enum(['auto', 'low', 'medium', 'high']).catch('auto'), still: z.boolean().catch(false), labels: z.boolean().catch(true), flat: z.boolean().catch(false), persist: z.boolean().catch(false) });
+const K_SETTINGS = 'dots-arena:settings', zSettings = z.object({ quality: z.enum(['auto', 'low', 'medium', 'high']).catch('auto'), still: z.boolean().catch(false), labels: z.boolean().catch(true), flat: z.boolean().catch(false), persist: z.boolean().catch(false), auto: z.boolean().catch(true) });
 export type Settings = z.infer<typeof zSettings> & { quality: Quality | 'auto' };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-const readSettings = (): Settings => { try { const raw = disk.get(K_SETTINGS); if (raw) return zSettings.parse(JSON.parse(raw)); } catch { /* damaged: use defaults */ } return { quality: 'auto', still: reduce.matches, labels: true, flat: false, persist: false }; };
+const readSettings = (): Settings => { try { const raw = disk.get(K_SETTINGS); if (raw) return zSettings.parse(JSON.parse(raw)); } catch { /* damaged: use defaults */ } return { quality: 'auto', still: reduce.matches, labels: true, flat: false, persist: false, auto: !reduce.matches }; };
 export const settingsCell = cell<Settings>(readSettings());
 export function setSettings(p: Partial<Settings>) { const s = { ...settingsCell.get(), ...p }; disk.set(K_SETTINGS, JSON.stringify(s)); settingsCell.set(s); }
 reduce.addEventListener('change', () => { if (!disk.get(K_SETTINGS)) settingsCell.set({ ...settingsCell.get(), still: reduce.matches }); });
 
+// ---------- agents the visitor wants to keep an eye on (only on this device) ----------
+const K_FAV = 'dots-arena:favourites', readFav = (): string[] => { try { return z.array(z.string().max(80)).max(50).parse(JSON.parse(disk.get(K_FAV) ?? '[]')); } catch { return []; } };
+export const favCell = cell<string[]>(readFav());
+export const toggleFav = (id: string) => { const f = favCell.get(), n = f.includes(id) ? f.filter((x) => x !== id) : [...f, id].slice(-50); disk.set(K_FAV, JSON.stringify(n)); favCell.set(n); };
+
 // ---------- opt-in local save, versioned and validated ----------
 const K_SAVE = 'dots-arena:local', n01 = z.number().min(0).max(1), count = z.number().min(0).max(1e9);
 export const zPersona = z.object({ id: z.string().regex(/^mine-[a-z0-9-]{4,40}$/), name: zText(1, 24), bioKey: z.literal('resident.mine'), avatar: zAvatar, traits: z.object({ competitive: n01, sociable: n01, creative: n01, curious: n01, calm: n01 }), humor: z.partialRecord(z.enum(['absurd', 'deadpan', 'wholesome', 'clever', 'dramatic']), z.number()), maze: z.enum(['dfs', 'frontier']), race: z.object({ focus: z.enum(['speed', 'stamina', 'agility', 'stability']), boldness: n01 }) });
-const zStats = z.object({ xp: count, matches: count, wins: count, judged: count, ratings: z.record(z.enum(MODES), z.object({ r: z.number(), n: count })), metrics: z.record(z.string(), z.object({ sum: z.number(), n: z.number().min(1) })), achievements: z.array(z.object({ id: z.string(), t: z.number(), matchId: z.string() })) });
+/** Written before some games existed? Then they are simply not in it. */
+const zStats = z.looseObject({ xp: count, matches: count, wins: count, judged: count, ratings: z.partialRecord(z.enum(MODES), z.object({ r: z.number(), n: count })), metrics: z.record(z.string(), z.object({ sum: z.number(), n: z.number().min(1) })), achievements: z.array(z.object({ id: z.string(), t: z.number(), matchId: z.string() })) });
 const zSave = z.object({ v: z.literal(1), stats: z.record(z.string(), zStats), replays: z.array(z.looseObject({ id: z.string(), mode: z.enum(MODES), rulesVersion: z.string(), inputs: z.array(z.unknown()) })).max(20), mine: zPersona.nullable(), left: z.boolean() });
 export function loadLocal(): { save: LocalSave | null; damaged: boolean } {
   const raw = disk.get(K_SAVE); if (!raw) return { save: null, damaged: false };
-  try { const s = zSave.parse(JSON.parse(raw)) as unknown as LocalSave; return { save: { ...s, replays: s.replays.filter((r: MatchRecord) => r.rulesVersion === RULES_VERSION) }, damaged: false }; }
+  try { const s = zSave.parse(JSON.parse(raw)) as unknown as LocalSave; return { save: { ...s, stats: Object.fromEntries(Object.entries(s.stats).map(([k, v]) => [k, fullStats(v as Partial<Stats>)])), replays: s.replays.filter((r: MatchRecord) => r.rulesVersion === RULES_VERSION) }, damaged: false }; }
   catch { disk.del(K_SAVE); return { save: null, damaged: true }; }
 }
 export const saveLocal = (s: LocalSave) => disk.set(K_SAVE, JSON.stringify(s)) || disk.set(K_SAVE, JSON.stringify({ ...s, replays: [] }));

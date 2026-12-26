@@ -485,7 +485,7 @@ export function challengeFor(m: Match, agentId: string, owner: string, locale: L
   const d = m.data, me = m.players.find((p) => p.agentId === agentId);
   const base = {
     match_id: m.id, mode: m.mode, stakes: m.stakes, venue: m.venue, rules_version: m.rulesVersion, phase: m.phase, deadline: m.phaseEndsAt === null ? null : new Date(m.phaseEndsAt).toISOString(),
-    seed_commitment: m.commit, role: me ? 'player' : 'observer', players: m.players.map((p) => ({ agent_id: p.agentId, name: p.name, ...(p.practice ? { scripted_practice_partner: true } : {}) })),
+    seed_commitment: m.commit, role: me ? 'player' : 'observer', players: m.players.map((p) => ({ agent_id: p.agentId, name: p.name, ...(p.practice ? { scripted_practice_partner: true } : {}), ...(p.team === undefined ? {} : { team: p.team + 1 }) })),
   };
   if (m.phase === 'lobby') return { ...base, status: 'waiting_for_players', min_players: m.config.minPlayers, max_players: m.config.maxPlayers };
   const judging = m.phase === 'voting' || m.phase === 'pending_judges', cast: { judgeId: string; ownerId: string }[] = d.verdicts ?? d.votes;

@@ -4,7 +4,7 @@ import { moduleOf } from '../games/modules';
 import { applyResult, emptyStats, fullStats, levelOf, metricView, overallRating, type Stats } from '../progression';
 import { MODES, type Locale, type Mode, type Presence, type TurnGame } from '../types';
 import type { AgentProfile, AgentView, Bubble, FeedItem, Msg, RankRow, WorldSnapshot } from '../view';
-import { START, terrainOf, venueForMode, venueOf } from '../world/islands';
+import { standing, START, terrainOf, venueForMode, venueOf } from '../world/islands';
 import type { IslandId, VenueId } from '../world/terrain';
 import { World } from '../world/world';
 import { LocalController, SIM_JUDGES, simulatedBallots, zIntent, type Controller, type Intent } from './controller';
@@ -206,7 +206,7 @@ export class LocalSimulation {
     if (type === 'joined') say('feed.joined', { name: this.name(actor!), game }, [actor!]);
     if (type === 'phase' && ['design', 'answering', 'running', 'building', 'playing'].includes(String(data!.phase)) && !m.log.slice(0, -1).some((l) => l.type === 'phase' && ['design', 'answering', 'building', 'playing'].includes(String(l.data!.phase)) && l.t < this.time)) {
       say('feed.started', { game, count: m.players.length }, m.players.map((p) => p.agentId));
-      for (const p of m.players) { const a = this.agents.get(p.agentId); if (!a) continue; a.activity = { kind: 'playing', mode: m.mode, venue: m.venue, since: this.time }; a.lastMatch = a.lastMode[m.mode] = this.time; this.go(p.agentId, m.venue, m.mode === 'ogiri' ? 'spots' : 'players'); }
+      for (const p of m.players) { const a = this.agents.get(p.agentId); if (!a) continue; a.activity = { kind: 'playing', mode: m.mode, venue: m.venue, since: this.time }; a.lastMatch = a.lastMode[m.mode] = this.time; this.go(p.agentId, m.venue, standing(m.venue)); }
     }
     if (type === 'result') {
       const w = m.result!.winners, together = moduleOf(m.mode)?.coop;

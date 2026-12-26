@@ -1,5 +1,5 @@
 interface ModelContext { registerTool(t: { name: string; description: string; inputSchema: unknown; annotations?: { readOnlyHint?: boolean; untrustedContentHint?: boolean }; execute: (input: unknown) => Promise<unknown> }, o?: { signal?: AbortSignal }): Promise<void> | void }
-export interface ToolInfo { name: string; description: string; read_only: boolean; input_schema: unknown }
+export interface ToolInfo { name: string; area: string; description: string; read_only: boolean; input_schema: unknown }
 /** WebMCP is experimental. Feature-detect it, and keep every control usable without it. */
 export async function registerWebMcp(tools: ToolInfo[], run: (name: string, input: unknown) => Promise<unknown>, signal: AbortSignal): Promise<number> {
   const mc = (document as unknown as { modelContext?: ModelContext }).modelContext ?? (navigator as unknown as { modelContext?: ModelContext }).modelContext; if (typeof mc?.registerTool !== 'function') return 0; let n = 0;

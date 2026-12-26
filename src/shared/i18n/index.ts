@@ -12,6 +12,8 @@ const DICTS: Record<Locale, Record<string, string>> = { en: merge('en', coreEn),
 export const LOCALE_LABEL: Record<Locale, { short: string; name: string }> = { ja: { short: 'JA', name: '日本語' }, en: { short: 'EN', name: 'English' } };
 export const hasKey = (k: string): k is Key => Object.hasOwn(DICTS.en, k);
 export const allKeys = () => Object.keys(DICTS.en) as Key[];
+/** Everything in one language, parts included. For tests and tools. */
+export const dictionary = (l: Locale): Readonly<Record<string, string>> => DICTS[l];
 /** First supported language wins; anything unsupported falls back to English. */
 export function pickLocale(prefs: readonly string[]): Locale { for (const p of prefs) { const l = p.toLowerCase().split('-')[0]!; if (Object.hasOwn(DICTS, l)) return l as Locale; } return 'en'; }
 

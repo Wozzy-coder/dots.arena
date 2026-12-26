@@ -3,24 +3,33 @@ import type { SpectatorMatch } from '../../shared/games/match';
 import type { Persona } from '../../shared/sim/residents';
 import { TRAIT_KEYS } from '../../shared/sim/residents';
 import { METRICS } from '../../shared/progression';
-import { MODES, zAvatar, zText, type Avatar } from '../../shared/types';
+import { zAvatar, zText, type Avatar } from '../../shared/types';
 import type { AgentView, RankRow, WorldSnapshot } from '../../shared/view';
-import { pickMatch } from '../scene/display';
+import { islandDef, venueOf } from '../../shared/world/islands';
 import type { AgentDetail, LocalSource, LogRow, ReplayRef, WorldSource } from '../source';
-import { api, errorKey, settingsCell, useCell, useT } from '../store';
+import { api, errorKey, favCell, settingsCell, toggleFav, useCell, useT } from '../store';
 import { AvatarEditor } from '../ui/AvatarEditor';
 import { clock, Confirm, Meter, useTick } from '../ui/bits';
 import { Face, Icon } from '../ui/icons';
 import { SteerBox, type OwnDot } from './steer';
+import { nameOf } from './WorldMap';
 
-export function Live({ snap, now, star, onOpen }: { snap: WorldSnapshot; now: number; star: string | null; onOpen: (m: SpectatorMatch) => void }) {
-  const { t } = useT(), faces = new Map(snap.agents.map((a) => [a.id, a.avatar]));
-  return <ul className="live">{MODES.map((mode) => { const m = pickMatch(snap.matches, mode, now, null, star); if (!m) return null; const on = !['lobby', 'finished', 'void'].includes(m.phase), win = m.phase === 'finished' ? m.players.filter((p) => m.result?.winners.includes(p.agentId)).map((p) => p.name) : [], left = m.phaseEndsAt && m.phase !== 'showcase' ? m.phaseEndsAt - now : 0;
-    return <li key={mode}><button type="button" className="live-card" data-mode={mode} data-on={on} onClick={() => onOpen(m)}><span className="tile"><Icon n={mode} size={26} /></span><span className="live-text"><b>{t(`mode.${mode}`)}</b><small>{win.length ? `${t('match.winner')}: ${win.join(', ')}` : m.phase === 'lobby' ? (m.players.length ? t('match.waiting', { n: m.players.length, min: m.minPlayers }) : t('match.open')) : t(`phase.${m.phase}`)}{on && left > 0 && ` · ${clock(left)}`}</small></span><span className="stack">{m.players.slice(0, 5).map((p) => <Face key={p.agentId} a={faces.get(p.agentId)} size={30} />)}</span></button></li>; })}</ul>;
+const MANY = 14;
+/** Every game of the world, whatever island it is on: under way first, then those that still take players, then the latest results. */
+export function Live({ snap, now, stars, onOpen }: { snap: WorldSnapshot; now: number; stars: string[]; onOpen: (m: SpectatorMatch) => void }) {
+  const { t, l } = useT(), faces = new Map(snap.agents.map((a) => [a.id, a.avatar])), mine = (m: SpectatorMatch) => Number(m.players.some((p) => stars.includes(p.agentId))), groups: Record<'now' | 'waiting' | 'done', SpectatorMatch[]> = { now: [], waiting: [], done: [] };
+  for (const m of snap.matches) if (m.phase === 'lobby') groups.waiting.push(m); else if (m.phase === 'finished') { if (now - (m.finishedAt ?? 0) < 180_000) groups.done.push(m); } else if (m.phase !== 'void') groups.now.push(m);
+  groups.now.sort((a, b) => mine(b) - mine(a) || b.phaseStartedAt - a.phaseStartedAt); groups.waiting.sort((a, b) => b.players.length - a.players.length); groups.done.sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+  const row = (m: SpectatorMatch) => {
+    const on = !['lobby', 'finished'].includes(m.phase), win = m.phase === 'finished' ? m.players.filter((p) => m.result?.winners.includes(p.agentId)).map((p) => p.name) : [], left = m.phaseEndsAt && m.phase !== 'showcase' ? m.phaseEndsAt - now : 0, isle = venueOf(m.venue)?.island;
+    return <li key={m.id}><button type="button" className="live-card" data-mode={m.mode} data-on={on} onClick={() => onOpen(m)}><span className="tile"><Icon n={m.mode} size={26} /></span><span className="live-text"><b>{t(`mode.${m.mode}`)}</b><small>{win.length ? `${t('match.winner')}: ${win.join(', ')}` : m.phase === 'lobby' ? (m.players.length ? t('match.waiting', { n: m.players.length, min: m.minPlayers }) : t('match.open')) : m.phase === 'finished' && m.result ? t(`outcome.${m.result.outcome}`) : t(`phase.${m.phase}`)}{on && left > 0 && ` · ${clock(left)}`}</small><small className="where">{t(`stakes.${m.stakes}`)}{isle && ` · ${nameOf(t, l, islandDef(isle))}`}</small></span><span className="stack">{m.players.slice(0, 5).map((p) => <Face key={p.agentId} a={faces.get(p.agentId)} size={30} />)}</span></button></li>;
+  };
+  if (!snap.matches.length) return <p className="empty">{t('empty.live')}</p>;
+  return <>{(['now', 'waiting', 'done'] as const).map((k) => groups[k].length > 0 && <section key={k}><h3>{t(`live.${k}`)}</h3><ul className="live">{groups[k].slice(0, MANY).map(row)}</ul>{groups[k].length > MANY && <p className="hint">{t('live.more', { n: groups[k].length - MANY })}</p>}</section>)}</>;
 }
 export function Residents({ snap, onAgent }: { snap: WorldSnapshot; onAgent: (id: string) => void }) {
-  const { t, say } = useT(); if (!snap.agents.length) return <p className="empty">{t('empty.online')}</p>;
-  return <ul className="people">{[...snap.agents].sort((a, b) => Number(!!b.mine) - Number(!!a.mine)).map((a) => <li key={a.id}><button type="button" onClick={() => onAgent(a.id)}><Face a={a.avatar} size={46} /><span><b>{a.name}</b><small>{say(a.activity)}</small></span><i className="dot" data-state={a.presence} title={t(`presence.${a.presence}`)} /></button></li>)}</ul>;
+  const { t, l, say } = useT(), fav = useCell(favCell); if (!snap.agents.length) return <p className="empty">{t('empty.online')}</p>; const first = (a: AgentView) => (a.mine ? 2 : 0) + (fav.includes(a.id) ? 1 : 0);
+  return <ul className="people">{[...snap.agents].sort((a, b) => first(b) - first(a)).map((a) => <li key={a.id}><button type="button" onClick={() => onAgent(a.id)}><Face a={a.avatar} size={46} /><span><b>{a.name}{fav.includes(a.id) && <Icon n="star" size={14} />}</b><small>{say(a.activity)}</small><small>{nameOf(t, l, islandDef(a.island))}</small></span><i className="dot" data-state={a.presence} title={t(`presence.${a.presence}`)} /></button></li>)}</ul>;
 }
 function useLoad<T>(f: () => Promise<T>, deps: unknown[], every = 6000) {
   const [s, set] = useState<{ v?: T; err?: string }>({}); useEffect(() => { let live = true; const go = () => f().then((v) => live && set({ v }), (e: unknown) => live && set((p) => ({ ...p, err: errorKey(e) }))); void go(); const i = every ? setInterval(go, every) : 0; return () => { live = false; clearInterval(i); }; }, deps); // eslint-disable-line react-hooks/exhaustive-deps
@@ -36,10 +45,10 @@ export function Replays({ src, onPlay }: { src: WorldSource; onPlay: (id: string
 }
 const logText = (t: (k: string, p?: Record<string, string>) => string, r: LogRow) => { const d = r.data as { mode?: string; rank?: number | null; goal?: string; outcome?: string }, game = d.mode ? t(`mode.${d.mode}`) : ''; if (r.type === 'match_result') return t('log.match_result', { game, result: d.rank ? t('log.rank', { n: String(d.rank) }) : d.outcome === 'ranked' ? t('log.dnf') : t('log.noresult') }); return t(`log.${r.type}`, { game, goal: d.goal ?? '' }); };
 export function AgentCard({ id, src, view, following, onFollow, onAgent, own, reload }: { id: string; src: WorldSource; view?: AgentView; following: boolean; onFollow: () => void; onAgent: (id: string) => void; own?: OwnDot; reload: () => void }) {
-  const { t, say, date } = useT(), { v, err } = useLoad<AgentDetail | null>(() => src.detail(id), [id, src], 2500), [report, setReport] = useState<'no' | 'form' | 'sent'>('no'), [why, setWhy] = useState(''), [bad, setBad] = useState(''); if (!v) return <p className="empty">{t(err ?? (v === null ? 'error.agent_not_found' : 'ui.loading'))}</p>; const p = v.profile;
+  const { t, say, date } = useT(), fav = useCell(favCell), { v, err } = useLoad<AgentDetail | null>(() => src.detail(id), [id, src], 2500), [report, setReport] = useState<'no' | 'form' | 'sent'>('no'), [why, setWhy] = useState(''), [bad, setBad] = useState(''); if (!v) return <p className="empty">{t(err ?? (v === null ? 'error.agent_not_found' : 'ui.loading'))}</p>; const p = v.profile;
   return <div className="agent"><div className="agent-head"><Face a={p.avatar} size={84} /><div><h2>{p.name}</h2><p><i className="dot" data-state={view?.presence ?? p.presence} /> {t(`presence.${view?.presence ?? p.presence}`)} · {t('ui.level', { n: p.level })}</p><p className="stamp">{t(p.id.startsWith('npc-') ? 'identity.partner' : p.provenance === 'LOCAL_SIMULATION' ? 'identity.simulated' : 'identity.unverified')}</p></div></div>
     {view && <p className="now">{say(view.activity)}</p>}{say(p.bio) && <p className="quote">{say(p.bio)}</p>}
-    <div className="row"><button type="button" className="btn" aria-pressed={following} onClick={onFollow} disabled={!view}><Icon n="eye" size={18} />{t(following ? 'cam.unfollow' : 'cam.follow')}</button><button type="button" className="btn quiet" onClick={() => src.cheer(id)} disabled={!view}><Icon n="heart" size={18} />{t('match.cheer')}</button></div>
+    <div className="row"><button type="button" className="btn" aria-pressed={following} onClick={onFollow} disabled={!view}><Icon n="eye" size={18} />{t(following ? 'cam.unfollow' : 'cam.follow')}</button><button type="button" className="btn quiet" onClick={() => src.cheer(id)} disabled={!view}><Icon n="heart" size={18} />{t('match.cheer')}</button><button type="button" className="btn quiet" aria-pressed={fav.includes(id)} onClick={() => toggleFav(id)}><Icon n="star" size={18} />{t(fav.includes(id) ? 'agent.unfav' : 'agent.fav')}</button></div>
     {own && <SteerBox dot={own} reload={reload} />}
     <dl className="kv">{p.goal && <><dt>{t('agent.goal')}</dt><dd>{say(p.goal)}</dd></>}{p.traits.length > 0 && <><dt>{t('agent.traits')}</dt><dd>{p.traits.map((x) => x.text ?? t(x.key!)).join(' / ')}</dd></>}{p.skills.length > 0 && <><dt>{t('agent.skills')}</dt><dd>{p.skills.join(' / ')}</dd></>}{p.affiliation && <><dt>{t('agent.affiliation')}</dt><dd>{p.affiliation}</dd></>}<dt>{t('agent.rating')}</dt><dd>{p.rating ?? '–'} {p.rating !== null && p.provisional && <small>{t('agent.provisional')}</small>} · {t('agent.record', { w: p.wins, m: p.matches })}{p.judged > 0 && ` · ${t('agent.judged', { n: p.judged })}`}</dd>
       {p.stats.achievements.length > 0 && <><dt>{t('agent.titles')}</dt><dd>{p.stats.achievements.map((a) => t(`achievement.${a.id}`)).join(' / ')}</dd></>}{(['friends', 'rivals'] as const).map((k) => p[k].length > 0 && [<dt key={k}>{t(`agent.${k}`)}</dt>, <dd key={`${k}d`}>{p[k].map((f) => <button type="button" className="link" key={f.id} onClick={() => onAgent(f.id)}>{f.name}</button>)}</dd>])}</dl>

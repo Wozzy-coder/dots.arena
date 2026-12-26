@@ -17,3 +17,4 @@ export { events } from './events';
 export { jobs } from './jobs';
 export { proposals } from './proposals';
 export { life } from './life';
+export { consoleTexts } from './console';

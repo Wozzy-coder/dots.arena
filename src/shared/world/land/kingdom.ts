@@ -28,7 +28,7 @@ const obstacles: Obstacle[] = (() => {
 const by = Object.fromEntries(venues.map((x) => [x.id, x]));
 export const KINGDOM: IslandDef = {
   id: 'kingdom', theme: 'kingdom', name: { ja: 'キングダム島', en: 'Kingdom Island' }, about: { ja: '城と村、酒場のたき火。人狼、ディベート、協力クエスト、ギルドと王国の島。', en: 'A castle, a village and a tavern fire. Hidden roles, debates, shared quests, guilds and kingdoms.' },
-  map: { x: 21, y: 30 }, waterR: 62, walkR: 57, venues, port: 'k_port', plaza: 'k_square', obstacles,
+  map: { x: 19, y: 44 }, waterR: 62, walkR: 57, venues, port: 'k_port', plaza: 'k_square', obstacles,
   solids: [{ k: 'circle', x: 0, z: 4, r: WELL_R + 0.5 }, { k: 'circle', ...FIRE, r: 1.9 }, { k: 'circle', x: MOOT.x, z: MOOT.z, r: MOOT.r + 0.7 }, { k: 'circle', ...CAMP, r: 1.6 }, { k: 'circle', ...MILL }, { k: 'rect', ...TAVERN }, { k: 'rect', ...CASTLE }, { k: 'rect', ...GUILDHALL }],
   paths: [[{ x: -9, z: 5 }, by.tavern!.entry, 0.08], [{ x: 9, z: 5 }, by.moot!.entry, -0.08], [{ x: 0, z: -5 }, { x: 0, z: -27 }, 0], [{ x: -5, z: -4 }, { x: -28, z: -22 }, 0.14], [{ x: 4, z: 12 }, by.k_port!.entry, 0.16], [by.k_port!.entry, { x: 23, z: 48 }, 0.08], [{ x: -4, z: 12 }, by.camp!.entry, -0.12], [by.camp!.entry, CAMP, 0.05], [{ x: 6, z: -4 }, { x: 31, z: -24 }, -0.14]],
 };

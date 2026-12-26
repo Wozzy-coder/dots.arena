@@ -26,7 +26,7 @@ const obstacles: Obstacle[] = (() => {
 const by = Object.fromEntries(venues.map((x) => [x.id, x]));
 export const BATTLE: IslandDef = {
   id: 'battle', theme: 'battle', name: { ja: 'バトル島', en: 'Battle Island' }, about: { ja: '光る看板と大型スクリーンの近未来スポーツ街。シューティング、バトルロイヤル、チーム戦、大会の島。', en: 'A near-future sports district of bright signs and big screens. Shooting, battle royale, team matches and tournaments.' },
-  map: { x: 80, y: 32 }, waterR: 62, walkR: 57, venues, port: 'b_port', plaza: 'b_plaza', obstacles,
+  map: { x: 81, y: 46 }, waterR: 62, walkR: 57, venues, port: 'b_port', plaza: 'b_plaza', obstacles,
   solids: [{ k: 'circle', x: 0, z: 8, r: PYLON_R + 0.6 }, boardSolid(ARENA_BOARD, 0.9), boardSolid(ZONE_BOARD, 0.9), { k: 'rect', ...DOME }, { k: 'rect', ...LOUNGE }, { k: 'rect', ...COURT }],
   paths: [[{ x: -9, z: 5 }, by.arena!.entry, 0.06], [{ x: 9, z: 4 }, by.zone!.entry, -0.06], [{ x: 0, z: -2 }, { x: 0, z: -28 }, 0], [{ x: 0, z: 18 }, { x: 0, z: 49 }, 0], [{ x: 7, z: 15 }, by.lounge!.entry, 0.08], [{ x: -8, z: 15 }, { x: -20, z: 24 }, -0.08]],
 };

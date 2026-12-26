@@ -37,7 +37,7 @@ const obstacles: Obstacle[] = (() => {
 const by = Object.fromEntries(venues.map((x) => [x.id, x]));
 export const CENTRAL: IslandDef = {
   id: 'central', theme: 'central', name: { ja: 'セントラル島', en: 'Central Island' }, about: { ja: '友達と過ごす広場、大喜利の舞台、気軽な競技、マーケットと家。ほかの島への船もここから。', en: 'A plaza to spend time with friends, the Ogiri stage, casual games, the market and homes. Boats to the other islands leave here.' },
-  map: { x: 50, y: 58 }, waterR: 62, walkR: 57, venues, port: 'pier', plaza: 'plaza', obstacles,
+  map: { x: 50, y: 72 }, waterR: 62, walkR: 57, venues, port: 'pier', plaza: 'plaza', obstacles,
   solids: [{ k: 'circle', x: 0, z: 0, r: FOUNTAIN_R + 0.6 }, { k: 'oval', cx: TRACK.cx, cz: TRACK.cz, straight: TRACK.straight, r: TRACK.r + TRACK.width / 2 + 0.9 }, { k: 'circle', x: STAGE.x, z: STAGE.z, r: STAGE.r + 0.8 }, boardSolid(SPRINT_BOARD, 0.8), ...SWAP_BOARDS.map((b) => boardSolid(b, 0.7))],
   paths: [[{ x: -11, z: 1 }, by.stage!.entry, 0.12], [{ x: 11, z: 1 }, by.maze!.entry, -0.14], [{ x: 5, z: 11 }, by.garden!.entry, 0.18], [{ x: 0, z: -11 }, by.racecourse!.entry, 0.12], [{ x: -6, z: 10 }, by.pier!.entry, -0.16], [by.pier!.entry, { x: -22, z: 45 }, 0.1], [by.stage!.entry, { x: -20, z: 24 }, -0.18], [{ x: -8, z: -8 }, { x: -25, z: -18 }, 0.1], [{ x: 9, z: -8 }, by.homes!.entry, 0.12]],
 };

@@ -4,12 +4,13 @@ import type { Emote } from '../../shared/world/world';
 import { takeBody } from './figure';
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
-const mat = (color: string, o: { rough?: number; flat?: boolean; glow?: number } = {}) => { const k = `${color}|${o.rough ?? 0.6}|${o.flat ?? 0}|${o.glow ?? 0}`; let m = mats.get(k); if (!m) mats.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.6, flatShading: !!o.flat, emissive: o.glow ? color : '#000', emissiveIntensity: o.glow ?? 0 }))); return m; };
+const mat = (color: string, o: { rough?: number; flat?: boolean; glow?: number } = {}) => { const k = `${color}|${o.rough ?? 0.6}|${o.flat ?? 0}|${o.glow ?? 0}`; let m = mats.get(k); if (!m) mats.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.6, flatShading: !!o.flat, emissive: o.glow ? color : '#000', emissiveIntensity: o.glow ?? 0 }))); m.userData.shared = true; return m; };
 const G = {
   ball: new THREE.SphereGeometry(1, 24, 18), small: new THREE.SphereGeometry(1, 12, 10), limb: new THREE.CapsuleGeometry(0.09, 0.26, 4, 10), bean: new THREE.CapsuleGeometry(0.47, 0.5, 8, 22), gem: new THREE.IcosahedronGeometry(1, 1),
   drop: new THREE.LatheGeometry([[0, -0.56], [0.3, -0.52], [0.5, -0.32], [0.56, -0.05], [0.47, 0.25], [0.27, 0.52], [0.1, 0.72], [0, 0.82]].map(([x, y]) => new THREE.Vector2(x, y)), 26),
   torus: new THREE.TorusGeometry(1, 0.18, 10, 28), arc: new THREE.TorusGeometry(1, 0.2, 6, 14, Math.PI), cone: new THREE.ConeGeometry(1, 1, 16), cyl: new THREE.CylinderGeometry(1, 1, 1, 20), disc: new THREE.CircleGeometry(1, 28), torso: new THREE.CapsuleGeometry(0.42, 0.95, 6, 18), leg: new THREE.CapsuleGeometry(0.12, 0.62, 4, 10), box: new THREE.BoxGeometry(1, 1, 1),
 };
+for (const g of Object.values(G)) g.userData.shared = true;
 type V3 = [number, number, number];
 const part = (g: THREE.BufferGeometry, m: THREE.Material, p: V3, s: number | V3 = 1, r: V3 = [0, 0, 0], shadow = true) => { const x = new THREE.Mesh(g, m); x.position.set(...p); if (typeof s === 'number') x.scale.setScalar(s); else x.scale.set(...s); x.rotation.set(...r); x.castShadow = shadow; return x; };
 

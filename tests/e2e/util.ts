@@ -1,8 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 import type { WorldSnapshot } from '../../src/shared/view';
-import { translate } from '../../src/shared/i18n';
-import { en } from '../../src/shared/i18n/en';
+import { dictionary, translate } from '../../src/shared/i18n';
 import type { Locale, Mode } from '../../src/shared/types';
 
 export const T = (l: Locale) => (k: string, p?: Record<string, string | number>) => translate(l, k, p);
@@ -15,8 +14,9 @@ export const ready = (page: Page) => expect.poll(async () => (await page.evaluat
 export function watch(page: Page) { const errors: string[] = [], outside: string[] = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !/401|GL Driver/.test(m.text())) errors.push(m.text()); }); page.on('request', (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.hostname !== '127.0.0.1') outside.push(r.url()); }); return { errors, outside }; }
 export const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 /** Untranslated keys look like `nav.live`, unfilled places like `{venue}`. Neither may reach the screen. */
+const en = dictionary('en'), spaces = [...new Set(Object.keys(en).map((k) => k.split('.')[0]!))].join('|');
 const holes = `\\{(?:${[...new Set(Object.values(en).flatMap((s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1])))].join('|')})\\}`;
-export const noRawKeys = async (page: Page) => expect((await page.locator('body').innerText()).match(new RegExp(`${holes}|${/\b(ui|nav|cam|mode|match|race|ogiri|maze|agent|mine|settings|join|trainer|scope|console|auth|error|prov|venue|avatar|trait|presence|online|phase|log|status|plan|goal|picture|friends|dot|console|steer|emote|why|event|activity|resident|outcome|rules|identity|review|horse|crit|feed|empty)\.[a-z][A-Za-z.]+\b/.source}`, 'g')) ?? []).toEqual([]);
+export const noRawKeys = async (page: Page) => expect((await page.locator('body').innerText()).match(new RegExp(`${holes}|\\b(?:${spaces})\\.[a-z][A-Za-z_.]+\\b`, 'g')) ?? []).toEqual([]);
 export const camera = (page: Page) => page.evaluate(() => (window as unknown as { __arena?: Hook }).__arena?.camera());
 /** Local demo: lets time pass quickly, or until a game reaches one of the phases. */
 export const skip = (page: Page, ms: number) => page.evaluate((n) => (window as unknown as { __arena: Hook }).__arena.skip(n), ms);

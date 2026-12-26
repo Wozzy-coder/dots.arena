@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { MODES, type Avatar, type Presence } from '../../shared/types';
-import { VENUE_IDS } from '../../shared/world/map';
+import { islandDef, islandIds, venueIds } from '../../shared/world/islands';
 import { EMOTES } from '../../shared/world/world';
 import { api, errorKey, useT } from '../store';
 import { Face, Icon } from '../ui/icons';
+import { nameOf } from './WorldMap';
 
 export interface Note { text: string; received: boolean; at: number }
 export interface OwnDot { id: string; name: string; avatar: Avatar; status: 'active' | 'paused' | 'stopped'; presence: Presence; notes: Note[] }
@@ -26,12 +27,12 @@ export function Receipts({ notes }: { notes: Note[] }) {
 }
 /** Everything a trainer can tell the Dot. Walking and gestures happen at once; words and game wishes are handed to the Dot, which decides. */
 export function SteerBox({ dot, reload }: { dot: Pick<OwnDot, 'id' | 'name' | 'presence' | 'notes'>; reload: () => void }) {
-  const { t } = useT(), { state, send } = useSteer(dot.id, reload), [text, setText] = useState(''), here = !['offline', 'paused'].includes(dot.presence), playing = dot.presence === 'in_match';
+  const { t, l } = useT(), { state, send } = useSteer(dot.id, reload), [text, setText] = useState(''), [isle, setIsle] = useState(islandIds()[0]!), here = !['offline', 'paused'].includes(dot.presence), playing = dot.presence === 'in_match';
   const chips = (label: string, list: readonly string[], prefix: string, make: (v: string) => Steer, off: boolean) => <fieldset className="opts"><legend>{t(label)}</legend><div className="chips">{list.map((v) => <button key={v} type="button" className="chip" disabled={off || state.busy} onClick={() => void send(make(v))}>{t(`${prefix}.${v}`)}</button>)}</div></fieldset>;
   return <section className="steer" aria-label={t('steer.title', { name: dot.name })}><h3>{t('steer.title', { name: dot.name })}</h3>
     <form className="say" onSubmit={(e: FormEvent) => { e.preventDefault(); if (text.trim()) void send({ note: text.trim() }).then((ok) => { if (ok) setText(''); }); }}><input name="note" value={text} maxLength={280} placeholder={t('steer.placeholder')} aria-label={t('steer.placeholder')} autoComplete="off" onChange={(e) => setText(e.target.value)} /><button className="btn small" disabled={!text.trim() || state.busy}>{t('trainer.send')}</button></form>
     <div aria-live="polite">{state.ok && <p className="good">{t(state.ok === 'now' ? 'steer.done' : here ? 'steer.sent' : 'steer.sentAway')}</p>}{state.err && <p className="bad">{t(state.err)}</p>}</div><Receipts notes={dot.notes} />
-    {chips('steer.game', MODES, 'mode', (v) => ({ game: v }), false)}{chips('steer.go', VENUE_IDS, 'venue', (v) => ({ go: v }), !here || playing)}{chips('steer.emote', EMOTES, 'emote', (v) => ({ emote: v }), !here)}
+    {chips('steer.game', MODES, 'mode', (v) => ({ game: v }), false)}<label className="field"><span>{t('steer.island')}</span><select value={isle} onChange={(e) => setIsle(e.target.value)}>{islandIds().map((id) => <option key={id} value={id}>{nameOf(t, l, islandDef(id))}</option>)}</select></label>{chips('steer.go', venueIds(isle), 'venue', (v) => ({ go: v }), !here || playing)}{chips('steer.emote', EMOTES, 'emote', (v) => ({ emote: v }), !here)}
     <p className="hint">{t(here ? (playing ? 'steer.playing' : 'steer.help') : 'steer.away')}</p></section>;
 }
 /** One line on the arena screen itself. */
