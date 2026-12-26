@@ -3,7 +3,7 @@ import type { Mode } from '../shared/types';
 
 export interface Config {
   port: number; publicUrl: string; dbPath: string; signup: boolean; adminToken: string | null; trustProxy: boolean;
-  sessionMs: number; oauthAccessMs: number; presenceOnlineMs: number; presenceIdleMs: number; ratePerMin: number; secureCookies: boolean;
+  sessionMs: number; oauthAccessMs: number; presenceOnlineMs: number; presenceIdleMs: number; ratePerMin: number; signupsPerMin: number; secureCookies: boolean;
   matches: Record<Mode, MatchConfig>;
 }
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -13,7 +13,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port, publicUrl, dbPath: env.ARENA_DB || 'data/arena.sqlite', signup: env.ARENA_SIGNUP !== 'closed', adminToken: env.ARENA_ADMIN_TOKEN || null, trustProxy: env.TRUST_PROXY === '1',
     sessionMs: num(env.ARENA_SESSION_HOURS, 168) * 3_600_000, oauthAccessMs: 3_600_000, presenceOnlineMs: num(env.ARENA_ONLINE_SECONDS, 60) * 1000, presenceIdleMs: num(env.ARENA_IDLE_SECONDS, 300) * 1000,
-    ratePerMin: num(env.ARENA_RATE_PER_MINUTE, 90), secureCookies: publicUrl.startsWith('https://'),
+    ratePerMin: num(env.ARENA_RATE_PER_MINUTE, 90), signupsPerMin: num(env.ARENA_SIGNUPS_PER_MINUTE, 5), secureCookies: publicUrl.startsWith('https://'),
     matches: Object.fromEntries(Object.entries(ONLINE_CONFIG).map(([k, v]) => [k, { ...v, ...o }])) as Record<Mode, MatchConfig>,
   };
 }

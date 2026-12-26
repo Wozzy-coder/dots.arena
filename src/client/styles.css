@@ -94,3 +94,9 @@ input[aria-invalid='true'] { border-color: var(--coral-ink); } textarea { resize
 @media (max-height: 620px) and (min-width: 900px) { .news { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { .meter-track i { background: Highlight; } .btn, .round, .seg, .panel, .dock { border: 1px solid; } }
+
+/* The scene is only a strip above the open sheet on a phone: one-line signs keep apart there. */
+@media (max-width: 899px) {
+  .world[data-open='true'] .sign { padding: 3px 10px 4px; }
+  .world[data-open='true'] .sign .sign-sub { display: none; }
+}

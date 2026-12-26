@@ -9,12 +9,15 @@ export interface Replay { match: SpectatorMatch; t: number; playing: boolean; ve
 export const COUNTDOWN_MS = 3000;
 
 const weight = (m: SpectatorMatch) => ({ showcase: 6, running: 5, voting: 5, pending_judges: 2, design: 4, answering: 4, building: 4, finished: 3, lobby: 1, void: 0 })[m.phase];
+export const RESULT_READ_MS = 30_000;
 export function pickMatch(matches: SpectatorMatch[], mode: Mode, clock: number, focus?: string | null): SpectatorMatch | null {
   const c = matches.filter((m) => m.mode === mode), f = c.find((m) => m.id === focus), over = (m: SpectatorMatch) => m.phase === 'finished' || m.phase === 'void';
-  // Stay on the chosen match, but move on once it is over and the next one is under way.
-  if (f && !(over(f) && c.some((m) => !over(m) && m.phase !== 'lobby'))) return f;
+  // Stay on the chosen match. Once it is over, leave time to read the result before following the next one.
+  if (f && !(over(f) && clock - (f.finishedAt ?? 0) > RESULT_READ_MS && c.some((m) => !over(m) && m.phase !== 'lobby'))) return f;
   return c.map((m) => ({ m, w: m.phase === 'finished' && clock - (m.finishedAt ?? 0) > 60_000 ? 0.5 : weight(m) })).sort((a, b) => b.w - a.w || b.m.createdAt - a.m.createdAt)[0]?.m ?? null;
 }
+/** Other matches of the same game that are under way or have just ended. */
+export const alsoOn = (matches: SpectatorMatch[], shown: SpectatorMatch, clock: number) => matches.filter((m) => m.mode === shown.mode && m.id !== shown.id && m.phase !== 'lobby' && m.phase !== 'void' && (m.phase !== 'finished' || clock - (m.finishedAt ?? 0) < 60_000)).slice(0, 4);
 export const liveTime = (m: SpectatorMatch, clock: number) => (m.phase === 'showcase' ? clock - m.phaseStartedAt : m.phase === 'finished' ? Infinity : 0);
 export const replayLength = (m: SpectatorMatch) => m.race ? m.race.run.durationMs + COUNTDOWN_MS + 3500 : m.boards ? Math.max(1, ...m.boards.flatMap((b) => b.runs.map((r) => r.path.length))) * m.showcaseStepMs + 1500 : 1;
 

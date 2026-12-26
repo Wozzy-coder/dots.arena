@@ -3,6 +3,8 @@ import { en } from '../src/shared/i18n/en';
 import { ja } from '../src/shared/i18n/ja';
 import { pickLocale, translate } from '../src/shared/i18n';
 import { createRng } from '../src/shared/rng';
+import { alsoOn, pickMatch, RESULT_READ_MS } from '../src/client/scene/display';
+import type { SpectatorMatch } from '../src/shared/games/match';
 import { LocalSimulation } from '../src/shared/sim/simulation';
 
 const run = (frame: () => number, until: number) => { const s = new LocalSimulation('fps', 'en', translate); while (s.time < until) s.advance(Math.min(frame(), until - s.time - s.alpha * 100 + 0.001)); return s; };
@@ -19,6 +21,13 @@ describe('local simulation', () => {
     const s = new LocalSimulation('busy', 'ja', translate); let together = 0; const played = new Set<string>();
     while (s.time < 360_000) { s.advance(100); if (s.time % 1000) continue; const live = s.snapshot().matches.filter((m) => m.phase !== 'finished' && m.phase !== 'void'), seats = live.flatMap((m) => m.players.map((p) => p.agentId)); expect(new Set(seats).size).toBe(seats.length); live.filter((m) => m.phase !== 'lobby').forEach((m) => m.players.forEach((p) => played.add(p.agentId))); together = Math.max(together, live.filter((m) => m.phase !== 'lobby').length); }
     expect(played.size).toBe(8); expect(together).toBeGreaterThanOrEqual(2); expect(s.snapshot().agents.every((a) => a.provenance === 'LOCAL_SIMULATION')).toBe(true);
+  });
+});
+describe('what a spectator is shown', () => {
+  const m = (id: string, phase: string, finishedAt?: number) => ({ id, mode: 'creation_race', phase, createdAt: 0, finishedAt, players: [] }) as unknown as SpectatorMatch;
+  it('keeps a finished result long enough to read, then follows the next match; others stay reachable', () => {
+    const list = [m('a', 'finished', 1000), m('b', 'design'), m('c', 'lobby')]; expect(pickMatch(list, 'creation_race', 2000, 'a')!.id).toBe('a'); expect(alsoOn(list, list[0]!, 2000).map((x) => x.id)).toEqual(['b']);
+    expect(pickMatch(list, 'creation_race', 1001 + RESULT_READ_MS, 'a')!.id).toBe('b'); expect(alsoOn(list, list[1]!, 20_000).map((x) => x.id)).toEqual(['a']); expect(pickMatch([list[0]!, list[2]!], 'creation_race', 50_000, 'a')!.id).toBe('a');
   });
 });
 describe('translations', () => {

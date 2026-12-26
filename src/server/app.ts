@@ -51,7 +51,7 @@ export function createApp(arena: Arena) {
   const cred = z.object({ handle: z.string().regex(/^[A-Za-z0-9_-]{3,32}$/), password: z.string().min(10).max(200) });
   const login = (res: Response, id: string) => { const t = token('dt'), ms = 30 * 86_400_000; db.run('INSERT INTO trainer_sessions VALUES (?,?,?,?)', digest(t), id, Date.now(), Date.now() + ms); setCookie(res, 'da_trainer', t, ms); };
   app.post('/api/trainer/signup', json, async (q, res) => {
-    sameOrigin(q); arena.limiter.take(`signup:${q.ip}`, 5, 10); if (!cfg.signup) throw new ArenaError('signup_closed', 403); const b = cred.parse(q.body), h = await hashPassword(b.password);
+    sameOrigin(q); arena.limiter.take(`signup:${q.ip}`, cfg.signupsPerMin, cfg.signupsPerMin * 2); if (!cfg.signup) throw new ArenaError('signup_closed', 403); const b = cred.parse(q.body), h = await hashPassword(b.password);
     if (db.get('SELECT 1 FROM trainers WHERE handle=?', b.handle)) throw new ArenaError('handle_taken', 409);
     const id = newId('trn'); db.run('INSERT INTO trainers VALUES (?,?,?,?)', id, b.handle, h, Date.now()); arena.audit(`trainer:${id}`, 'trainer.signup'); login(res, id); res.status(201).json({ handle: b.handle });
   });

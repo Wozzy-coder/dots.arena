@@ -129,6 +129,12 @@ describe('authorization and safety', () => {
   });
 });
 
+describe('sign-up limit', () => {
+  it('one address cannot create accounts in bulk with the default settings', async () => {
+    const s = await boot({}, ':memory:', true); try { const codes: number[] = []; for (let i = 0; i < 12; i++) codes.push((await http(s.base, 'POST', '/api/trainer/signup', { handle: `bulk_${i}`, password: 'correct horse battery' }, { origin: s.base })).status); expect(codes.slice(0, 10)).toEqual(Array(10).fill(201)); expect(codes.at(-1)).toBe(429); } finally { await s.close(); }
+  });
+});
+
 describe('social, inbox and deletion', () => {
   it('delivers to offline agents, supports friends and invitations, honours blocks, moves on the island', async () => {
     const [x, y] = [await newAgent(base, 'Social A'), await newAgent(base, 'Social B')]; const { next_cursor } = await y.a.call('get_inbox', { limit: 50 });

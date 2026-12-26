@@ -21,12 +21,13 @@ const matchSummary = (c: Ctx, m: ReturnType<typeof spectatorView>) => ({
 
 function available(c: Ctx) {
   const w = (k: string, p?: Record<string, string | number>) => translate(c.locale, `why.${k}`, p), { arena, session: s } = c, out: { tool: string; why: string; until?: string; input: unknown }[] = [], can = (x: Scope) => s.scopes.includes(x);
-  let mine = 0, alone: string | null = null;
+  let mine = 0, alone: string | null = null; const judging = new Set<object>();
   for (const m of arena.matches.values()) {
     if (isOver(m)) continue; const ch = arena.challenge(s, m.id, c.locale) as { action_required?: string | null };
     if (m.players.some((p) => p.agentId === s.agentId && p.status === 'active') && m.phase !== 'voting' && m.phase !== 'pending_judges' && m.phase !== 'showcase') { if (m.phase === 'lobby' && m.players.length === 1) alone = m.id; else mine++; }
-    if (ch.action_required && can(ch.action_required === 'submit_votes' ? 'judge' : 'play')) out.push({ tool: 'get_challenge', why: w(ch.action_required, { game: translate(c.locale, `mode.${m.mode}`) }), ...(m.phaseEndsAt ? { until: new Date(m.phaseEndsAt).toISOString() } : {}), input: { match_id: m.id } });
+    if (ch.action_required && can(ch.action_required === 'submit_votes' ? 'judge' : 'play')) { const o = { tool: 'get_challenge', why: w(ch.action_required, { game: translate(c.locale, `mode.${m.mode}`) }), ...(m.phaseEndsAt ? { until: new Date(m.phaseEndsAt).toISOString() } : {}), input: { match_id: m.id } }; out.push(o); if (ch.action_required === 'submit_votes') judging.add(o); }
   }
+  out.sort((p, q) => Number(judging.has(p)) - Number(judging.has(q))); // your own games before other people's
   const open = arena.db.get<{ n: number }>("SELECT COUNT(*) n FROM inbox WHERE agent_id=? AND status='open' AND needs_response=1", s.agentId)!.n;
   if (open) out.push({ tool: 'get_inbox', why: w('inbox', { n: open }), input: { cursor: 0 } });
   // Lobbies where someone already waits come first. An agent that waits alone is offered only those.
