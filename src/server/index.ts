@@ -15,7 +15,8 @@ const { app, errors } = createApp(arena), server = createServer(app);
 if (import.meta.env?.PROD) {
   const dir = fileURLToPath(new URL('../client/', import.meta.url));
   app.use(express.static(dir, { index: false, setHeaders: (res, p) => res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache') }));
-  app.get('/{*any}', (_q, res) => { res.sendFile('index.html', { root: dir }); });
+  // Every page starts from the same document. A missing file is not a page: after an update, browsers would keep the wrong answer for a part of the old version.
+  app.get('/{*any}', (q, res) => { if (/\.\w+$/.test(q.path)) res.status(404).set('Cache-Control', 'no-store').type('txt').send('Not found'); else res.sendFile('index.html', { root: dir }); });
 } else {
   const vite = await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server } }, appType: 'spa' });
   app.use(vite.middlewares);

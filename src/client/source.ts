@@ -5,6 +5,7 @@ import type { AgentProfile, AgentView, FeedItem, RankRow, WorldSnapshot } from '
 import type { Avatar, Mode } from '../shared/types';
 import { translate } from '../shared/i18n';
 import { api, clearLocal, loadLocal, localeCell, saveLocal, settingsCell } from './store';
+import { renew } from './fresh';
 
 export interface ReplayRef { id: string; mode: Mode; at: number; label?: string }
 export interface LogRow { id: number; type: string; data: Record<string, unknown>; at: string }
@@ -46,7 +47,7 @@ export class OnlineSource implements WorldSource {
   }
   private on(m: Wire) {
     const s = this.snap;
-    if (m.t === 'snapshot') { this.snap = { ...m.world, agents: this.mine(m.world.agents) }; this.offset = m.world.time - Date.now(); this.status = 'ready'; this.tries = 0; this.changed(); }
+    if (m.t === 'snapshot') { if (this.status === 'lost') void renew(); this.snap = { ...m.world, agents: this.mine(m.world.agents) }; this.offset = m.world.time - Date.now(); this.status = 'ready'; this.tries = 0; this.changed(); }
     else if (m.t === 'agents') this.snap = { ...s, agents: this.mine(m.agents) };
     else if (m.t === 'pos') { const p = new Map(m.a.map((x) => [x[0], x])); this.snap = { ...s, agents: s.agents.filter((a) => p.has(a.id)).map((a) => { const [, x, z, heading, mv, emote, presence] = p.get(a.id)!; return { ...a, x, z, heading, moving: !!mv, emote, presence }; }) }; }
     else if (m.t === 'match') { this.offset = m.time - Date.now(); this.snap = { ...s, matches: [...s.matches.filter((x) => x.id !== m.match.id && !(x.finishedAt && m.time - x.finishedAt > 300_000)), m.match] }; }

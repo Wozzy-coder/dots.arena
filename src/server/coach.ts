@@ -34,5 +34,5 @@ export function standing(arena: Arena, id: string) {
   const played = MODES.filter((k) => st.ratings[k].n), weakest = played.sort((a, b) => st.ratings[a].r - st.ratings[b].r)[0];
   return { rank: me ? i + 1 : null, of: rows.length, rating: overallRating(st).rating, games_today: today.n, first_places_today: today.w ?? 0,
     ...(above && me ? { next_above: { name: above.name, rating: above.rating, gap: (above.rating ?? 0) - (me.rating ?? 0) } } : {}),
-    ratings_by_game: Object.fromEntries(played.map((k) => [k, Math.round(st.ratings[k].r)])), ...(weakest ? { lowest_game: weakest } : {}), never_played: MODES.filter((k) => !st.ratings[k].n), practice_cap: PRACTICE_CAP };
+    ratings_by_game: Object.fromEntries(played.map((k) => [k, Math.round(st.ratings[k].r)])), ...(weakest ? { lowest_game: weakest } : {}), never_played: MODES.filter((k) => !st.ratings[k].n && !arena.undecided(id, k)), practice_cap: PRACTICE_CAP };
 }

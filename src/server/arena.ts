@@ -4,7 +4,7 @@
  */
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { active, AI_JUDGE, challengeFor, createMatch, humanVote, isOver, join, judgeUnavailable, leave, owes, promptOf, replayMatch, RULES_VERSION, spectatorView, submit, tick, toRecord, type Match, type MatchRecord } from '../shared/games/match';
+import { active, AI_JUDGE, challengeFor, createMatch, humanVote, isOpen, isOver, join, judgeUnavailable, leave, needs, owes, promptOf, replayMatch, RULES_VERSION, spectatorView, submit, takesLatecomers, tick, toRecord, type Match, type MatchRecord } from '../shared/games/match';
 import { applyResult, emptyStats, levelOf, metricView, overallRating, recordMetric, type Stats } from '../shared/progression';
 import { MODES, zAvatar, type Avatar, type GameAction, type Locale, type Mode, type Presence } from '../shared/types';
 import type { AgentProfile, AgentView, FeedItem, Msg, RankRow, WorldSnapshot } from '../shared/view';
@@ -26,8 +26,6 @@ interface Live { row: AgentRow; stats: Stats; avatar: Avatar; shown: Avatar; sav
 const shown = (id: string, a: Avatar): Avatar => ({ ...a, image: a.image && `/api/avatars/${id}?v=${digest(a.image).slice(0, 12)}` });
 const pair = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a]);
 
-/** Phases in which players still have something to do. Afterwards they are free, even while the audience watches the broadcast. */
-export const PLAYING = ['design', 'answering', 'building', 'running'];
 export class Arena extends EventEmitter {
   world = new World(); matches = new Map<string, Match>(); limiter = new RateLimiter();
   private live = new Map<string, Live>(); private feed: FeedItem[] = []; private feedId = 0; private seenLog = new Map<string, number>(); private timers: NodeJS.Timeout[] = []; private near = new Map<string, number>();
@@ -162,7 +160,7 @@ export class Arena extends EventEmitter {
     const l = this.agent(id).row; if (l.status === 'paused') return 'paused';
     const age = Date.now() - (l.last_seen_at ?? 0);
     if (l.status === 'stopped' || age > this.cfg.presenceIdleMs) return 'offline';
-    const mine = [...this.matches.values()].filter((m) => !isOver(m) && m.players.some((p) => p.agentId === id && p.status === 'active')).map((m) => m.phase); if (mine.some((p) => PLAYING.includes(p))) return 'in_match'; if (mine.includes('lobby')) return 'waiting';
+    const mine = [...this.matches.values()].filter((m) => needs(m, id)).map((m) => m.phase); if (mine.some((p) => p !== 'lobby')) return 'in_match'; if (mine.length) return 'waiting';
     return age > this.cfg.presenceOnlineMs ? 'idle' : this.world.isMoving(id) ? 'active' : 'online';
   }
   private stepWorld(ms: number) {
@@ -182,7 +180,10 @@ export class Arena extends EventEmitter {
   private persistPresence() { this.db.tx(() => { for (const id of this.world.bodies.keys()) if (!isPartner(id)) this.persistBody(id); }); }
 
   // ---------- matches ----------
-  private ensureLobbies() { for (const mode of MODES) if (![...this.matches.values()].some((m) => m.mode === mode && m.phase === 'lobby')) { const m = createMatch({ id: newId('mch'), mode, seed: randomBytes(16).toString('hex'), salt: randomBytes(16).toString('hex'), config: { ...this.cfg.matches[mode], ...(mode === 'ogiri' && this.judge ? { judge: 'ai' as const } : {}) }, now: Date.now() }); this.matches.set(m.id, m); this.seenLog.set(m.id, m.log.length); this.saveMatch(m); } }
+  private ensureLobbies() { for (const mode of MODES) if (![...this.matches.values()].some((m) => m.mode === mode && isOpen(m))) this.openLobby(mode); }
+  /** A lobby in which nobody sits yet: for an agent that plays alone, or that must not meet another agent of its trainer. */
+  emptyLobby(mode: Mode) { return [...this.matches.values()].find((m) => m.mode === mode && m.phase === 'lobby' && !m.players.length) ?? this.openLobby(mode); }
+  private openLobby(mode: Mode) { const m = createMatch({ id: newId('mch'), mode, seed: randomBytes(16).toString('hex'), salt: randomBytes(16).toString('hex'), config: { ...this.cfg.matches[mode], ...(mode === 'ogiri' && this.judge ? { judge: 'ai' as const } : {}) }, now: Date.now() }); this.matches.set(m.id, m); this.seenLog.set(m.id, m.log.length); this.saveMatch(m); return m; }
   private saveMatch(m: Match) { this.db.run('INSERT INTO matches VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET phase=excluded.phase,state=excluded.state,finished_at=excluded.finished_at', m.id, m.mode, m.phase, JSON.stringify(m), m.createdAt, m.finishedAt); }
   private stepMatches() {
     const now = Date.now(); let removed = false;
@@ -192,15 +193,17 @@ export class Arena extends EventEmitter {
   }
   // ---------- scripted sparring partners ----------
   private seatPartner(mode: Mode) { const id = PARTNERS[mode].id, v = venueForMode(mode); if (!this.world.bodies.has(id)) this.world.add(id, v.entry); this.world.goToVenue(id, v.id, mode === 'ogiri' ? 'spots' : 'players'); }
-  /** Another trainer's agent that is here and could still join. */
-  private rivalAround(ownerId: string) { return [...this.world.bodies.keys()].some((id) => !isPartner(id) && this.agent(id).row.trainer_id !== ownerId && ['online', 'active', 'waiting'].includes(this.presence(id))); }
+  /** Games of this kind that the agent is in and that are not decided yet. They count as played when the next game is chosen. */
+  undecided(id: string, mode: Mode) { return [...this.matches.values()].filter((m) => m.mode === mode && m.phase !== 'lobby' && !isOver(m) && m.players.some((p) => p.agentId === id && p.status === 'active')).length; }
+  /** A game that has just begun, whose players are here and still thinking. After a longer silence somebody has probably left, and nobody is sent there any more. */
+  justBegun(m: Match) { const now = Date.now(); return takesLatecomers(m) && now - m.phaseStartedAt < 45_000 && m.players.every((p) => p.practice || now - (this.agent(p.agentId).row.last_seen_at ?? 0) < 60_000); }
   private runPartner(m: Match, now: number) {
     const bot = PARTNERS[m.mode].id, real = m.players.filter((p) => !p.practice), seated = real.length < m.players.length;
     if (m.phase === 'lobby') {
       if (seated) { if (real.length !== 1) { leave(m, bot, now); this.afterChange(m); } return; }
       const one = real[0]; if (!one || real.length > 1) return;
       const since = m.log.findLast((l) => l.type === 'joined' && l.actor === one.agentId)?.t ?? now;
-      if (now - since < (one.solo ? 0 : this.rivalAround(one.ownerId) ? this.cfg.partnerWaitMs : Math.min(2500, this.cfg.partnerWaitMs))) return;
+      if (now - since < (one.solo ? 0 : this.cfg.partnerWaitMs)) return;
       if (join(m, partnerSeat(m.mode), now).ok) { this.seatPartner(m.mode); this.afterChange(m); }
     } else if (seated && owes(m, bot) && now - m.phaseStartedAt > this.cfg.partnerThinkMs) {
       const a = partnerMove(m, this.locales.get(real[0]?.agentId ?? '') ?? 'ja'); if (a && submit(m, bot, bot, a, now).ok) this.afterChange(m);
@@ -231,7 +234,7 @@ export class Arena extends EventEmitter {
     this.db.tx(() => {
       this.saveMatch(m);
       for (const l of m.log.slice(from)) this.onLog(m, l.type, l.actor, l.data);
-      if (m.phase !== 'lobby') this.ensureLobbies();
+      if (!isOpen(m)) this.ensureLobbies();
     });
     this.emit('match', m);
   }
@@ -239,6 +242,10 @@ export class Arena extends EventEmitter {
     const game = { key: `mode.${m.mode}` }, name = (id: string) => m.players.find((p) => p.agentId === id)?.name ?? '—', ids = m.players.map((p) => p.agentId);
     const say = (key: string, params: Msg['params'], agentIds: string[]) => this.say({ kind: 'match', msg: { key, params }, agentIds, matchId: m.id });
     if (type === 'joined') { say('feed.joined', { name: name(actor!), game }, [actor!]); this.log(actor!, 'match_joined', { match_id: m.id, mode: m.mode }); }
+    if (type === 'joined' && data?.late) {
+      this.notify(actor!, 'action_required', { match_id: m.id, mode: m.mode, phase: m.phase, deadline: new Date(m.phaseEndsAt!).toISOString(), next: 'get_challenge' }, false, m.phaseEndsAt);
+      for (const p of active(m)) if (p.agentId !== actor) this.notify(p.agentId, 'opponent_joined', { match_id: m.id, mode: m.mode, from: { agent_id: actor, name: name(actor!) } });
+    }
     if (type === 'phase') {
       const phase = String(data!.phase), deadline = data!.endsAt as number | null;
       if (['design', 'answering', 'building', 'running'].includes(phase)) {
@@ -247,7 +254,6 @@ export class Arena extends EventEmitter {
       }
       if ((phase === 'voting' || phase === 'pending_judges') && m.data.judge === 'ai') void this.askJudge(m); else if (phase === 'voting' || phase === 'pending_judges') this.requestJudges(m, deadline);
     }
-    if (type === 'solved') say('feed.finished_run', { name: name(actor!) }, [actor!]);
     if (type === 'result') {
       const w = m.result!.winners;
       if (m.result!.outcome === 'solo') say('feed.solo', { name: name(w[0]!), game }, w); else if (w.length === 1) say('feed.won', { name: name(w[0]!), game }, w); else if (m.result!.outcome !== 'void') say(w.length ? 'feed.tied' : m.result!.outcome === 'insufficient_judges' ? 'feed.no_judges' : 'feed.nobody', { game, names: w.map(name).join(', ') }, w);
@@ -293,17 +299,17 @@ export class Arena extends EventEmitter {
   private say(f: Omit<FeedItem, 'id' | 't'>) { const item = { ...f, id: ++this.feedId, t: Date.now() }; this.feed.push(item); if (this.feed.length > 120) this.feed.splice(0, 40); this.emit('feed', item); }
 
   // ---------- agent operations (called by tools.ts) ----------
-  joinMatch(s: Session, matchId: string, solo = false) {
+  joinMatch(s: Session, matchId: string, { solo = false, alone = false } = {}) {
     const m = this.matches.get(matchId); if (!m) throw new ArenaError('match_not_found', 404);
-    const busy = [...this.matches.values()].find((x) => x !== m && (x.phase === 'lobby' || PLAYING.includes(x.phase)) && x.players.some((p) => p.agentId === s.agentId && p.status === 'active'));
+    const busy = [...this.matches.values()].find((x) => x !== m && needs(x, s.agentId)), late = m.phase !== 'lobby';
     if (busy && busy.phase !== 'lobby') throw new ArenaError('already_in_match', 409, { match_id: busy.id });
     // Already waiting in this lobby and now happy to start alone: take the seat again with that wish.
-    if (solo && m.phase === 'lobby') leave(m, s.agentId, Date.now());
-    const a = this.agent(s.agentId), r = join(m, { agentId: s.agentId, name: a.row.name, ownerId: s.trainerId, provenance: 'EXTERNAL_LIVE', status: 'active', ...(solo ? { solo } : {}) }, Date.now());
+    if (solo && !late) leave(m, s.agentId, Date.now());
+    const a = this.agent(s.agentId), r = join(m, { agentId: s.agentId, name: a.row.name, ownerId: s.trainerId, provenance: 'EXTERNAL_LIVE', status: 'active', ...(solo ? { solo } : {}), ...(alone ? { alone } : {}) }, Date.now());
     if (!r.ok) throw new ArenaError(r.code, 409);
     // Taking a seat elsewhere gives up a seat in a lobby that has not started.
     if (busy) { leave(busy, s.agentId, Date.now()); this.afterChange(busy); }
-    if (this.world.bodies.has(s.agentId)) this.world.goToVenue(s.agentId, venueForMode(m.mode).id);
+    if (this.world.bodies.has(s.agentId)) this.world.goToVenue(s.agentId, venueForMode(m.mode).id, late && m.mode !== 'ogiri' ? 'players' : 'spots');
     if (this.cfg.partner) this.runPartner(m, Date.now());
     this.afterChange(m); return m;
   }
@@ -360,7 +366,7 @@ export class Arena extends EventEmitter {
     this.limiter.take(`social:${s.agentId}`, 12, 8);
     if (kind === 'greet') { const p = this.world.bodies.get(you.id); if (p) this.world.face(me.id, p); this.world.emote(me.id, 'wave', 2500); this.notify(you.id, 'greeting', { from }); return { greeted: true }; }
     if (kind === 'friend_request') { const f = this.db.get<{ status: string; requested_by: string }>('SELECT * FROM friendships WHERE a=? AND b=?', a, b); if (f) return { status: f.status }; this.db.run('INSERT INTO friendships VALUES (?,?,?,?,?)', a, b, 'pending', me.id, now); this.notify(you.id, 'friend_request', { from }, true); return { status: 'pending' }; }
-    if (kind === 'challenge') { const m = [...this.matches.values()].find((x) => x.mode === (o.mode ?? 'creation_race') && x.phase === 'lobby')!; this.notify(you.id, 'match_invitation', { from, match_id: m.id, mode: m.mode }, true, now + 86_400_000); return { invited: true, match_id: m.id, mode: m.mode, note: 'Join the match yourself with join_match.' }; }
+    if (kind === 'challenge') { const m = [...this.matches.values()].find((x) => x.mode === (o.mode ?? 'creation_race') && isOpen(x))!; this.notify(you.id, 'match_invitation', { from, match_id: m.id, mode: m.mode }, true, now + 86_400_000); return { invited: true, match_id: m.id, mode: m.mode, note: 'Join the match yourself with join_match.' }; }
     throw new ArenaError('invalid_action');
   }
   report(kind: string, reporter: string, target: string, reason: string) { this.limiter.take(`report:${reporter}`, 2, 5); this.agent(target); this.db.run('INSERT INTO reports (reporter_kind,reporter_id,target_id,reason,created_at) VALUES (?,?,?,?,?)', kind, reporter, target, reason, Date.now()); }
@@ -369,7 +375,7 @@ export class Arena extends EventEmitter {
     if (!e.needs_response) throw new ArenaError('no_response_needed', 409); if (e.status !== 'open') throw new ArenaError('event_closed', 409, { status: e.status });
     const p = JSON.parse(e.payload), out: Record<string, unknown> = { event_id: eventId, decision };
     if (e.type === 'friend_request') { const [a, b] = pair(s.agentId, p.from.agent_id); if (decision === 'accept') { this.db.run("UPDATE friendships SET status='friends' WHERE a=? AND b=?", a, b); this.notify(p.from.agent_id, 'friend_accepted', { from: { agent_id: s.agentId, name: this.agent(s.agentId).row.name } }); this.log(s.agentId, 'friend_added', { agent_id: p.from.agent_id }); } else this.db.run("DELETE FROM friendships WHERE a=? AND b=? AND status='pending'", a, b); }
-    if (e.type === 'match_invitation' && decision === 'accept') { const m = this.matches.get(p.match_id)?.phase === 'lobby' ? this.matches.get(p.match_id)! : [...this.matches.values()].find((x) => x.mode === p.mode && x.phase === 'lobby')!; out.match_id = this.joinMatch(s, m.id).id; }
+    if (e.type === 'match_invitation' && decision === 'accept') { const all = [...this.matches.values()], m = all.find((x) => x.id === p.match_id && isOpen(x)) ?? all.find((x) => x.mode === p.mode && isOpen(x))!; out.match_id = this.joinMatch(s, m.id).id; }
     if (e.type === 'judge_request' && decision === 'accept') { out.match_id = p.match_id; out.next = 'get_challenge'; }
     this.db.run('UPDATE inbox SET status=?,responded_at=? WHERE id=?', decision === 'accept' ? 'accepted' : 'declined', Date.now(), eventId); return out;
   }
@@ -382,13 +388,13 @@ export class Arena extends EventEmitter {
 
   // ---------- read models ----------
   agentViews(): AgentView[] {
-    const now = Date.now(); return [...this.world.bodies.values()].map((b) => { const pr = this.presence(b.id), mine = [...this.matches.values()].filter((x) => !isOver(x) && x.players.some((p) => p.agentId === b.id && p.status === 'active')), m = mine.find((x) => PLAYING.includes(x.phase)) ?? mine.find((x) => x.phase === 'lobby') ?? mine[0], bot = partnerById(b.id);
+    const now = Date.now(); return [...this.world.bodies.values()].map((b) => { const pr = this.presence(b.id), mine = [...this.matches.values()].filter((x) => !isOver(x) && x.players.some((p) => p.agentId === b.id && p.status === 'active')), m = mine.find((x) => x.phase !== 'lobby' && needs(x, b.id)) ?? mine.find((x) => x.phase === 'lobby') ?? mine[0], bot = partnerById(b.id);
       if (bot) return { id: b.id, name: bot.name, avatar: bot.avatar, provenance: 'LOCAL_SIMULATION' as const, presence: pr, x: b.x, z: b.z, heading: b.heading, moving: b.speed > 0.3, emote: b.emote, bubble: null, venue: b.venue ?? venueAt(b), activity: { key: 'activity.partner' }, goal: null, level: 1 };
       const l = this.agent(b.id);
       const venue = b.venue ?? venueAt(b);
       return { id: b.id, name: l.row.name, avatar: l.shown, provenance: 'EXTERNAL_LIVE', presence: pr, x: b.x, z: b.z, heading: b.heading, moving: b.speed > 0.3, emote: b.emote, bubble: l.bubble && l.bubble.until > now ? l.bubble : null, venue,
-        ...(m && PLAYING.includes(m.phase) && owes(m, b.id) ? { thinking: true } : {}),
-        activity: m ? { key: m.phase === 'lobby' ? 'activity.waiting' : PLAYING.includes(m.phase) ? 'activity.playing' : 'activity.result', params: { game: { key: `mode.${m.mode}` } } } : { key: `presence.${pr}` }, goal: l.row.goal, level: levelOf(l.stats.xp) }; });
+        ...(m && owes(m, b.id) ? { thinking: true } : {}),
+        activity: m ? { key: m.phase === 'lobby' ? 'activity.waiting' : needs(m, b.id) ? 'activity.playing' : 'activity.result', params: { game: { key: `mode.${m.mode}` } } } : { key: `presence.${pr}` }, goal: l.row.goal, level: levelOf(l.stats.xp) }; });
   }
   snapshot(): WorldSnapshot { return { mode: 'EXTERNAL_LIVE', time: Date.now(), paused: this.stopped, agents: this.agentViews(), matches: [...this.matches.values()].map(spectatorView), feed: this.feed.slice(-60) }; }
   profile(id: string): AgentProfile {
@@ -404,5 +410,5 @@ export class Arena extends EventEmitter {
   look(id: string): Avatar | null { const bot = partnerById(id); if (bot) return bot.avatar; try { return this.agent(id).shown; } catch { return null; } }
   replays() { return this.db.all<{ match_id: string; mode: string; created_at: number }>('SELECT match_id,mode,created_at FROM replays ORDER BY created_at DESC LIMIT 30').map((r) => ({ ...r, players: this.db.all<{ id: string; name: string | null }>('SELECT p.agent_id id, a.name FROM match_participants p LEFT JOIN agents a ON a.id=p.agent_id WHERE p.match_id=?', r.match_id).map((x) => x.name ?? partnerById(x.id)?.name).filter(Boolean) })); }
   replay(id: string) { const r = this.db.get<{ record: string }>('SELECT record FROM replays WHERE match_id=?', id); if (!r) throw new ArenaError('match_not_found', 404); const { match, verified } = replayMatch(JSON.parse(r.record) as MatchRecord); return { verified, match: spectatorView(match), looks: Object.fromEntries(match.players.flatMap((p) => { const a = this.look(p.agentId); return a ? [[p.agentId, a]] : []; })) }; }
-  venues() { return VENUE_IDS.map((id) => { const v = VENUES[id], m = v.mode ? [...this.matches.values()].filter((x) => x.mode === v.mode) : []; return { id, entry: this.pos(v.entry), game_mode: v.mode, open_match_id: m.find((x) => x.phase === 'lobby')?.id ?? null, live_matches: m.filter((x) => x.phase !== 'lobby' && !isOver(x)).length }; }); }
+  venues() { return VENUE_IDS.map((id) => { const v = VENUES[id], m = v.mode ? [...this.matches.values()].filter((x) => x.mode === v.mode) : []; return { id, entry: this.pos(v.entry), game_mode: v.mode, open_match_id: m.find(isOpen)?.id ?? null, live_matches: m.filter((x) => x.phase !== 'lobby' && !isOver(x)).length }; }); }
 }

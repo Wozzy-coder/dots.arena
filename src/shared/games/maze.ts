@@ -83,7 +83,7 @@ export function buildMaze(walls: Wall[], size = SWAP_SIZE): { ok: true; maze: Ma
 export interface Run {
   x: number; y: number; steps: number; budget: number; done: boolean; dnf: boolean; path: Cell[]; seen: Record<string, Dir[]>; lastBlocked: boolean;
   /** Mapped boards only: current point, points already collected, when each leg set off (index into path) and when the run ended. */
-  at?: string; got?: string[]; legs?: { t: number; i: number }[]; endedAt?: number;
+  at?: string; got?: string[]; legs?: { t: number; i: number }[];
 }
 export function newRun(m: Maze, budget: number): Run {
   return { x: 0, y: 0, steps: 0, budget, done: false, dnf: false, path: [{ x: 0, y: 0 }], seen: { '0,0': passages(m, 0, 0) }, lastBlocked: false };
@@ -291,7 +291,7 @@ export function runRoute(m: Maze, r: Run, route: string[], now: number, stepMs: 
     if (gems.includes(to) && !r.got!.includes(to)) r.got!.push(to);
     if (to === GOAL && r.got!.length === gems.length) r.done = true; else if (r.steps >= r.budget) r.dnf = true;
   }
-  r.lastBlocked = stopped !== null; if (r.steps > from) r.legs!.push(leg); if (r.done || r.dnf) r.endedAt = now;
+  r.lastBlocked = stopped !== null; if (r.steps > from) r.legs!.push(leg);
   return { used: r.steps - from, stopped };
 }
 /** Scripted planners for the residents: not always the best order, so that somebody can win. */

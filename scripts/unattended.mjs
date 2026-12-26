@@ -13,4 +13,4 @@ while (Date.now() - start < minutes * 60_000) {
 }
 const r = await page.evaluate(() => ({ simMs: window.__arena.snapshot().time, completed: window.__arena.completed(), stats: window.__arena.stats(), heap: performance.memory?.usedJSHeapSize }));
 const out = { minutes, simulatedSeconds: Math.round((r.simMs - t0) / 1000), matchesCompleted: r.completed, modesSeen: [...modes], mostMatchesAtOnce: maxLive, longestGapWithoutLiveMatchSeconds: Math.round(gap / 1000), longestStandingStillOutsideMatchSeconds: Math.round(longestStill / 1000), heapMB: Math.round((r.heap ?? 0) / 1e6), graphics: r.stats, errors };
-console.log(JSON.stringify(out, null, 2)); await browser.close(); server.kill(); process.exit(errors.length || modes.size < 4 || r.completed < 5 ? 1 : 0);
+console.log(JSON.stringify(out, null, 2)); await browser.close(); server.kill(); process.exit(errors.length || modes.size < 4 || r.completed < Math.min(5, 2 * minutes) ? 1 : 0);

@@ -13,9 +13,9 @@ import { clock, Confirm, Meter, useTick } from '../ui/bits';
 import { Face, Icon } from '../ui/icons';
 import { SteerBox, type OwnDot } from './steer';
 
-export function Live({ snap, now, onOpen }: { snap: WorldSnapshot; now: number; onOpen: (m: SpectatorMatch) => void }) {
+export function Live({ snap, now, star, onOpen }: { snap: WorldSnapshot; now: number; star: string | null; onOpen: (m: SpectatorMatch) => void }) {
   const { t } = useT(), faces = new Map(snap.agents.map((a) => [a.id, a.avatar]));
-  return <ul className="live">{MODES.map((mode) => { const m = pickMatch(snap.matches, mode, now); if (!m) return null; const on = !['lobby', 'finished', 'void'].includes(m.phase), win = m.phase === 'finished' ? m.players.filter((p) => m.result?.winners.includes(p.agentId)).map((p) => p.name) : [], left = m.phaseEndsAt && m.phase !== 'showcase' ? m.phaseEndsAt - now : 0;
+  return <ul className="live">{MODES.map((mode) => { const m = pickMatch(snap.matches, mode, now, null, star); if (!m) return null; const on = !['lobby', 'finished', 'void'].includes(m.phase), win = m.phase === 'finished' ? m.players.filter((p) => m.result?.winners.includes(p.agentId)).map((p) => p.name) : [], left = m.phaseEndsAt && m.phase !== 'showcase' ? m.phaseEndsAt - now : 0;
     return <li key={mode}><button type="button" className="live-card" data-mode={mode} data-on={on} onClick={() => onOpen(m)}><span className="tile"><Icon n={mode} size={26} /></span><span className="live-text"><b>{t(`mode.${mode}`)}</b><small>{win.length ? `${t('match.winner')}: ${win.join(', ')}` : m.phase === 'lobby' ? (m.players.length ? t('match.waiting', { n: m.players.length, min: m.minPlayers }) : t('match.open')) : t(`phase.${m.phase}`)}{on && left > 0 && ` · ${clock(left)}`}</small></span><span className="stack">{m.players.slice(0, 5).map((p) => <Face key={p.agentId} a={faces.get(p.agentId)} size={30} />)}</span></button></li>; })}</ul>;
 }
 export function Residents({ snap, onAgent }: { snap: WorldSnapshot; onAgent: (id: string) => void }) {

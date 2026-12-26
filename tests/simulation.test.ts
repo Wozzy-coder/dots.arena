@@ -3,7 +3,7 @@ import { en } from '../src/shared/i18n/en';
 import { ja } from '../src/shared/i18n/ja';
 import { pickLocale, translate } from '../src/shared/i18n';
 import { createRng } from '../src/shared/rng';
-import { alsoOn, pickMatch, RESULT_READ_MS } from '../src/client/scene/display';
+import { alsoOn, engagedIn, pickMatch, RESULT_READ_MS } from '../src/client/scene/display';
 import type { SpectatorMatch } from '../src/shared/games/match';
 import { LocalSimulation } from '../src/shared/sim/simulation';
 
@@ -28,6 +28,12 @@ describe('what a spectator is shown', () => {
   it('keeps a finished result long enough to read, then follows the next match; others stay reachable', () => {
     const list = [m('a', 'finished', 1000), m('b', 'design'), m('c', 'lobby')]; expect(pickMatch(list, 'creation_race', 2000, 'a')!.id).toBe('a'); expect(alsoOn(list, list[0]!, 2000).map((x) => x.id)).toEqual(['b']);
     expect(pickMatch(list, 'creation_race', 1001 + RESULT_READ_MS, 'a')!.id).toBe('b'); expect(alsoOn(list, list[1]!, 20_000).map((x) => x.id)).toEqual(['a']); expect(pickMatch([list[0]!, list[2]!], 'creation_race', 50_000, 'a')!.id).toBe('a');
+  });
+  it('puts the games of the agent the visitor cares about first, and knows where everybody is needed', () => {
+    const p = (agentId: string, free = false) => ({ agentId, status: 'active', ...(free ? { free } : {}) }), g = (id: string, phase: string, ...players: ReturnType<typeof p>[]) => ({ ...m(id, phase, phase === 'finished' ? 1000 : undefined), players }) as SpectatorMatch;
+    const list = [g('x', 'showcase', p('c', true), p('d', true)), g('y', 'design', p('a', true), p('b')), g('z', 'answering', p('a')), g('w', 'finished', p('b'))];
+    expect(pickMatch(list, 'creation_race', 2000)!.id).toBe('x'); expect(pickMatch(list.slice(0, 2), 'creation_race', 2000, null, 'a')!.id).toBe('y'); expect(pickMatch([list[0]!, list[3]!], 'creation_race', 20_000, null, 'b')!.id).toBe('x');
+    expect(Object.fromEntries(engagedIn(list))).toEqual({ a: 'z', b: 'y' });
   });
 });
 describe('translations', () => {

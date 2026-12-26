@@ -75,3 +75,13 @@ test('WebMCP: tools are registered when the browser offers it, and removed on di
   await expect(page.getByRole('heading', { name: T('en')('console.ownTitle') })).toBeVisible(); await page.getByRole('button', { name: T('en')('console.ownUse') }).click(); const names = () => page.evaluate(() => [...(window as unknown as { __tools: Map<string, unknown> }).__tools.keys()]); await expect.poll(async () => (await names()).length).toBeGreaterThan(15); expect(await names()).toEqual(expect.arrayContaining(['get_game_rules', 'submit_action', 'get_inbox']));
   const out = await page.evaluate(async () => JSON.stringify(await (window as unknown as { __tools: Map<string, { execute(i: unknown): Promise<unknown> }> }).__tools.get('get_agent_profile')!.execute({}))); expect(out).toContain('Webby'); void baseURL; await page.getByRole('button', { name: T('en')('console.disconnect') }).click(); await expect.poll(async () => (await names()).length).toBe(0);
 });
+test('an update while a page is open: a missing part is not answered with a page, and the open page starts over', async ({ page, request }) => {
+  const t = T('en'), part = /\/assets\/Trainer-/, form = page.locator('input[name=handle]');
+  for (const [path, status] of [['/assets/Trainer-gone0000.js', 404], ['/wp-login.php', 404], ['/agent', 200], ['/trainer/', 200]] as const) { const r = await request.get(path); expect([path, r.status()]).toEqual([path, status]); if (status === 404) expect(r.headers()['cache-control']).toBe('no-store'); else expect(await r.text()).toContain('<div id="root">'); }
+  // Nothing newer is published: the page says what is wrong and offers another try.
+  await page.route(part, (r) => r.fulfill({ status: 404, body: '' })); await page.goto('/trainer'); await expect(page.getByRole('alert')).toContainText(t('ui.broken')); await noRawKeys(page);
+  await page.unroute(part); await page.getByRole('button', { name: t('ui.retry') }).click(); await expect(form).toBeVisible();
+  // The published page names another script than the one that is running: the page loads itself again.
+  let asked = 0; await page.route(part, (r) => (asked++ ? r.continue() : r.fulfill({ status: 404, body: '' }))); await page.route((u) => u.pathname === '/', (r) => r.fulfill({ contentType: 'text/html', body: '<script type="module" src="/assets/index-newer000.js"></script>' }));
+  await page.goto('/trainer'); await expect(form).toBeVisible(); expect(asked).toBe(2);
+});

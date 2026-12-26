@@ -8,20 +8,24 @@ export interface Display { match: SpectatorMatch; t: number; now: number; replay
 export interface Replay { match: SpectatorMatch; looks?: Record<string, Avatar>; t: number; playing: boolean; verified: boolean; length: number }
 export const COUNTDOWN_MS = 3000;
 
+/** The game each agent is needed in right now. In any other game it is only a likeness that finishes the show. */
+export function engagedIn(matches: SpectatorMatch[]) { const r = new Map<string, string>(); for (const m of matches) if (m.phase !== 'finished' && m.phase !== 'void') for (const p of m.players) if (p.status === 'active' && !p.free) r.set(p.agentId, m.id); return r; }
 const weight = (m: SpectatorMatch) => ({ showcase: 6, running: 5, voting: 5, pending_judges: 2, design: 4, answering: 4, building: 4, finished: 3, lobby: 1, void: 0 })[m.phase];
 export const RESULT_READ_MS = 30_000;
-export function pickMatch(matches: SpectatorMatch[], mode: Mode, clock: number, focus?: string | null): SpectatorMatch | null {
+/** `focus` = the chosen match, `star` = the agent the visitor cares about: its games are shown before those of others. */
+export function pickMatch(matches: SpectatorMatch[], mode: Mode, clock: number, focus?: string | null, star?: string | null): SpectatorMatch | null {
   const c = matches.filter((m) => m.mode === mode), f = c.find((m) => m.id === focus), over = (m: SpectatorMatch) => m.phase === 'finished' || m.phase === 'void';
   // Stay on the chosen match. Once it is over, leave time to read the result before following the next one.
   if (f && !(over(f) && clock - (f.finishedAt ?? 0) > RESULT_READ_MS && c.some((m) => !over(m) && m.phase !== 'lobby'))) return f;
-  return c.map((m) => ({ m, w: m.phase === 'finished' && clock - (m.finishedAt ?? 0) > 60_000 ? 0.5 : weight(m) })).sort((a, b) => b.w - a.w || b.m.createdAt - a.m.createdAt)[0]?.m ?? null;
+  const old = (m: SpectatorMatch, ms: number) => m.phase === 'finished' && clock - (m.finishedAt ?? 0) > ms, starring = (m: SpectatorMatch) => !!star && !['lobby', 'void'].includes(m.phase) && !old(m, 10_000) && m.players.some((p) => p.agentId === star);
+  return c.map((m) => ({ m, w: (old(m, 60_000) ? 0.5 : weight(m)) + (starring(m) ? 10 : 0) })).sort((a, b) => b.w - a.w || b.m.createdAt - a.m.createdAt)[0]?.m ?? null;
 }
 /** Other matches of the same game that are under way or have just ended. */
 export const alsoOn = (matches: SpectatorMatch[], shown: SpectatorMatch, clock: number) => matches.filter((m) => m.mode === shown.mode && m.id !== shown.id && m.phase !== 'lobby' && m.phase !== 'void' && (m.phase !== 'finished' || clock - (m.finishedAt ?? 0) < 60_000)).slice(0, 4);
 /** Broadcast position. Races run a little faster than real time after the countdown, so nobody waits for a decided result. */
 export function liveTime(m: SpectatorMatch, clock: number) { if (m.phase !== 'showcase') return m.phase === 'finished' ? Infinity : 0; const t = clock - m.phaseStartedAt; return m.race && t > COUNTDOWN_MS ? COUNTDOWN_MS + (t - COUNTDOWN_MS) * (m.showcaseRate || 1) : t; }
 type BoardRun = NonNullable<SpectatorMatch['boards']>[number]['runs'][number];
-/** How far along its recorded path a runner is, in steps. Written routes are walked live from the moment they arrive; replays start everybody together. */
+/** How far along its recorded path a runner is, in steps. In the swap, routes are walked live from the moment they arrive; the sprint and replays start everybody together. */
 export function runStep(m: SpectatorMatch, r: BoardRun, d: Pick<Display, 't' | 'now' | 'replay'>): number {
   const end = r.path.length - 1; if (!r.legs || d.replay) return m.phase === 'running' || d.t === Infinity ? end : Math.min(end, d.t / m.showcaseStepMs); if (m.phase === 'finished') return end;
   let at = 0; r.legs.forEach((l, k) => { if (d.now >= l.t) at = Math.min(r.legs![k + 1]?.i ?? end, l.i + (d.now - l.t) / m.showcaseStepMs); }); return at;
@@ -38,7 +42,7 @@ export function raceState(m: SpectatorMatch, t: number): Runner[] {
 }
 /** Cell position along a recorded path; fractional so that movement is smooth. A warp is jumped, not walked. */
 export function pathAt(path: { x: number; y: number }[], step: number) { const i = Math.max(0, Math.min(path.length - 1, Math.floor(step))), a = path[i]!, b = path[Math.min(path.length - 1, i + 1)]!, jump = Math.abs(b.x - a.x) + Math.abs(b.y - a.y) > 1, f = step >= path.length - 1 ? 0 : step - i, k = jump ? Math.round(f) : f; return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, i, dx: jump ? 0 : b.x - a.x, dy: jump ? 0 : b.y - a.y }; }
-export function displaysOf(matches: SpectatorMatch[], clock: number, replay: Replay | null, focus: string | null): Record<Mode, Display | null> {
-  const one = (mode: Mode): Display | null => { if (replay?.match.mode === mode) return { match: replay.match, t: replay.t, now: clock, replay: true }; const m = pickMatch(matches, mode, clock, focus); return m ? { match: m, t: liveTime(m, clock), now: clock, replay: false } : null; };
+export function displaysOf(matches: SpectatorMatch[], clock: number, replay: Replay | null, focus: string | null, star: string | null): Record<Mode, Display | null> {
+  const one = (mode: Mode): Display | null => { if (replay?.match.mode === mode) return { match: replay.match, t: replay.t, now: clock, replay: true }; const m = pickMatch(matches, mode, clock, focus, star); return m ? { match: m, t: liveTime(m, clock), now: clock, replay: false } : null; };
   return { creation_race: one('creation_race'), ogiri: one('ogiri'), maze_sprint: one('maze_sprint'), maze_swap: one('maze_swap') };
 }

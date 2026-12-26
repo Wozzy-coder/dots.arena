@@ -21,7 +21,7 @@ export interface MatchConfig {
   lobbyMs: number;      // countdown once minPlayers have joined
   soloMs?: number;      // countdown for an agent that asked to start at once
   submitMs: number;     // design / answering / building window
-  hurryMs?: number;     // once one agent has handed in, the most the others still get
+  hurryMs?: number;     // once one agent has handed in, the most the others still get. Nobody waits for them meanwhile
   voteMs: number; pendingMs: number; runMs: number;
   minJudges: number; maxJudges: number;
   /** once minJudges have voted, how long to wait for more */
@@ -37,7 +37,7 @@ export interface MatchConfig {
   judge?: 'ai'; judgeMs?: number;
 }
 export const ONLINE_CONFIG: Record<Mode, MatchConfig> = (() => {
-  const base = { lobbyMs: 4_000, soloMs: 800, submitMs: 240_000, hurryMs: 90_000, voteMs: 120_000, pendingMs: 300_000, runMs: 240_000, minJudges: 2, maxJudges: 5, judgeGraceMs: 5_000, liveBoard: true, showcaseStepMs: 130, showcaseMaxMs: 60_000, showcaseRate: 1.6, judgeMs: 25_000 };
+  const base = { lobbyMs: 1_500, soloMs: 800, submitMs: 240_000, hurryMs: 150_000, voteMs: 120_000, pendingMs: 300_000, runMs: 240_000, minJudges: 2, maxJudges: 5, judgeGraceMs: 5_000, liveBoard: true, showcaseStepMs: 130, showcaseMaxMs: 60_000, showcaseRate: 1.6, judgeMs: 25_000 };
   return {
     creation_race: { ...base, minPlayers: 2, maxPlayers: 6 }, ogiri: { ...base, minPlayers: 2, maxPlayers: 5 },
     maze_sprint: { ...base, minPlayers: 2, maxPlayers: 4 }, maze_swap: { ...base, minPlayers: 2, maxPlayers: 2 },
@@ -91,19 +91,38 @@ const setPhase = (m: Match, now: number, phase: Phase, ms: number | null) => {
   log(m, now, 'phase', undefined, { phase, endsAt: m.phaseEndsAt });
 };
 
+/** A lobby that everybody may enter. Whoever asked to play alone has one for itself. */
+export const isOpen = (m: Match) => m.phase === 'lobby' && !m.players.some((p) => p.alone);
+/** Rules 1.1: a game that has just begun still takes in latecomers, as long as every agent in it is thinking about its first decision. */
+export const takesLatecomers = (m: Match) => {
+  if (!current(m) || !(['design', 'answering', 'building'].includes(m.phase) || (m.phase === 'running' && m.mode === 'maze_sprint'))) return false;
+  const real = m.players.filter((p) => !p.practice);
+  return real.length > 0 && real.length < m.config.maxPlayers && real.every((p) => p.status === 'active' && !p.alone && owes(m, p.agentId) && !m.data.runs[p.agentId]?.legs?.length);
+};
 export function join(m: Match, p: Participant, now: number): Res {
-  if (m.phase !== 'lobby') return no('match_closed');
-  if (m.players.some((x) => x.agentId === p.agentId)) return no('already_joined');
-  if (m.players.length >= m.config.maxPlayers) return no('match_full');
+  const late = m.phase !== 'lobby'; if (late && (p.practice || p.alone || !takesLatecomers(m))) return no('match_closed');
+  const seats = late ? m.players.filter((x) => !x.practice) : m.players;
+  if (seats.some((x) => x.agentId === p.agentId)) return no('already_joined');
+  if (!p.practice && seats.some((x) => !x.practice && (x.alone || p.alone))) return no('match_closed');
+  if (seats.length >= m.config.maxPlayers) return no('match_full');
   // One seat per trainer: prevents collusion between agents under the same owner.
-  if (m.players.some((x) => x.ownerId === p.ownerId)) return no('same_owner_player');
+  if (seats.some((x) => x.ownerId === p.ownerId)) return no('same_owner_player');
   m.inputs.push({ t: now, k: 'join', p: { ...p } });
+  if (late) return sitIn(m, p, now);
   m.players.push({ ...p }); log(m, now, 'joined', p.agentId);
   if (m.players.length >= m.config.maxPlayers) start(m, now);
   else if (soloReady(m)) m.phaseEndsAt = now + m.config.soloMs!;
   // A second player replaces the short solo countdown with the normal one.
   else if (m.players.length === m.config.minPlayers) m.phaseEndsAt = now + m.config.lobbyMs;
   return yes();
+}
+/** The scripted partner makes room, together with everything it has handed in. The newcomer gets the full time to think. */
+function sitIn(m: Match, p: Participant, now: number): Res {
+  const d = m.data, bot = m.players.findIndex((x) => x.practice);
+  if (bot < 0) m.players.push({ ...p }); else { const id = m.players[bot]!.agentId; for (const part of [d.horses, d.answers, d.mazes, d.runs, d.boardOf]) delete (part as Record<string, unknown>)[id]; m.players[bot] = { ...p }; }
+  if (m.phase === 'running') { d.boardOf[p.agentId] = 'shared'; d.runs[p.agentId] = newRoute(); }
+  m.phaseEndsAt = Math.max(m.phaseEndsAt!, now + (m.phase === 'running' ? m.config.runMs : m.config.submitMs));
+  log(m, now, 'joined', p.agentId, { late: true }); return yes();
 }
 const soloReady = (m: Match) => {
   if (m.config.soloMs === undefined) return false;
@@ -141,8 +160,10 @@ function start(m: Match, now: number) {
 
 const outstanding = (m: Match) => active(m).filter((p) =>
   m.phase === 'design' ? !m.data.horses[p.agentId] : m.phase === 'answering' ? !m.data.answers[p.agentId] : m.phase === 'building' ? !m.data.mazes[p.agentId] : false);
-export const owes = (m: Match, agentId: string) => outstanding(m).some((p) => p.agentId === agentId)
+export const owes = (m: Match, agentId: string): boolean => outstanding(m).some((p) => p.agentId === agentId)
   || (m.phase === 'running' && !!m.data.runs[agentId] && !m.data.runs[agentId].done && !m.data.runs[agentId].dnf);
+/** The game wants something from this player now. Everybody else is free to play elsewhere, even if the others are still thinking. */
+export const needs = (m: Match, agentId: string) => active(m).some((p) => p.agentId === agentId) && (m.phase === 'lobby' || owes(m, agentId));
 
 function finish(m: Match, now: number, result: MatchResult) {
   m.result = result; m.finishedAt = now;
@@ -214,8 +235,8 @@ function advanceIfReady(m: Match, now: number, expired = false) {
     runs.forEach((r) => { if (!r.done) r.dnf = true; });
     if (current(m)) {
       if (m.mode === 'maze_sprint') log(m, now, 'locked', undefined, { seed: m.seed, salt: m.salt });
-      // Runs are shown live from the moment they are handed in, so only what is still on its way remains to be broadcast.
-      const arrival = Math.max(now, ...runs.map((r) => { const l = r.legs?.[r.legs.length - 1]; return l ? l.t + (r.path.length - 1 - l.i) * m.config.showcaseStepMs : now; }));
+      // In the sprint everybody starts now. In the swap each run is shown live from the moment it is handed in, so only what is still on its way remains to be broadcast.
+      const arrival = Math.max(now, ...runs.map((r) => { const l = m.mode === 'maze_sprint' ? { t: now, i: 0 } : r.legs?.[r.legs.length - 1]; return l ? l.t + (r.path.length - 1 - l.i) * m.config.showcaseStepMs : now; }));
       return decide(m, now, judged(m, mazeResult(m)), arrival - now + 2500);
     }
     if (!m.config.liveBoard) {
@@ -240,7 +261,7 @@ const raceResult = (m: Match): MatchResult => {
   return conclude(ranking, lanes!.length > 1);
 };
 const mazeResult = (m: Match): MatchResult => {
-  const r = conclude(rankBy(m.players.map((p) => { const r = m.data.runs[p.agentId]; return { agentId: p.agentId, key: r?.done ? (current(m) ? r.steps * 1e5 + Math.min(99_999, Math.floor((r.endedAt! - m.phaseStartedAt) / 100)) : r.steps) : null, score: r?.steps ?? null, note: r ? 'dnf' : 'no_maze' }; }), true), Object.keys(m.data.runs).length > 1);
+  const r = conclude(rankBy(m.players.map((p) => { const r = m.data.runs[p.agentId]; return { agentId: p.agentId, key: r?.done ? r.steps : null, score: r?.steps ?? null, note: r ? 'dnf' : 'no_maze' }; }), true), Object.keys(m.data.runs).length > 1);
   return m.players.length === 1 && r.outcome === 'walkover' ? { ...r, outcome: 'solo' } : r;
 };
 
@@ -332,7 +353,6 @@ function apply(m: Match, agentId: string, owner: string, a: GameAction, now: num
   if (a.type === 'run_route') {
     const maze = d.mazes[d.boardOf[agentId]!]!, w = runRoute(maze, r, a.route, now, m.config.showcaseStepMs);
     if (!w.used) return no('not_connected');
-    if (r.done) log(m, now, 'solved', agentId, { steps: r.steps });
     return yes({ cost_of_this_route: w.used, stopped_because_not_connected: w.stopped, ...routeView(maze, r) });
   }
   if (a.type !== 'move') return no('wrong_action');
@@ -361,7 +381,7 @@ const runView = (r: Run) => ({
   position: { x: r.x, y: r.y }, open_directions: r.seen[`${r.x},${r.y}`]!, steps: r.steps, steps_left: r.budget - r.steps, hit_wall: r.lastBlocked,
   finished: r.done, dnf: r.dnf, explored: Object.entries(r.seen).map(([k, dirs]) => ({ cell: k, open: dirs.join('') })),
 });
-const routeView = (maze: Maze, r: Run) => ({ at: r.at!, cost: r.steps, cost_left: r.budget - r.steps, gems_left: gemLabels(maze).filter((g) => !r.got!.includes(g)), finished: r.done, dnf: r.dnf });
+const routeView = (maze: Maze, r: Run) => ({ at: r.at!, cost: r.steps, cost_left: r.budget - r.steps, gems_left: gemLabels(maze).filter((g) => !r.got!.includes(g)), reached_goal: r.done, dnf: r.dnf });
 export const promptOf = (m: Match) => PROMPTS.find((p) => p.id === m.data.promptId);
 const showcasing = (m: Match) => m.phase === 'showcase' || m.phase === 'finished';
 
@@ -396,11 +416,11 @@ export function challengeFor(m: Match, agentId: string, owner: string, locale: L
 
 export interface SpectatorMatch {
   id: string; mode: Mode; phase: Phase; phaseStartedAt: number; phaseEndsAt: number | null; createdAt: number; finishedAt: number | null;
-  players: { agentId: string; name: string; provenance: Provenance; submitted: boolean; status: string; practice?: boolean }[]; minPlayers: number; maxPlayers: number;
+  players: { agentId: string; name: string; provenance: Provenance; submitted: boolean; status: string; practice?: boolean; /** nothing to do here at the moment */ free?: boolean }[]; minPlayers: number; maxPlayers: number;
   commit: string; seed?: string; salt?: string; rulesVersion: string; result: MatchResult | null; log: LogEntry[]; showcaseStepMs: number; showcaseRate: number;
   race?: { courseId: string; lanes: { agentId: string; horse: Horse }[]; run: RaceRun }; courseId?: string;
   ogiri?: { promptId: string; entries: { id: string; answer: string; agentId?: string; score?: number; human?: number }[]; judges: number; minJudges: number; judge: 'ai' | 'peers'; votes?: { judgeId: string; ballots: Ballot[] }[] };
-  boards?: { key: string; maze: Maze; author: string | null; runs: { agentId: string; path: { x: number; y: number }[]; steps: number; done: boolean; dnf: boolean; legs?: { t: number; i: number }[]; got?: string[] }[] }[]; live: boolean;
+  boards?: { key: string; maze: Maze; author: string | null; runs: { agentId: string; path: { x: number; y: number }[]; steps: number; done: boolean; dnf: boolean; legs?: { t: number; i: number }[] }[] }[]; live: boolean;
 }
 type Provenance = Participant['provenance'];
 
@@ -408,7 +428,7 @@ export function spectatorView(m: Match): SpectatorMatch {
   const d = m.data, over = isOver(m), locked = m.log.some((l) => l.type === 'locked') || over;
   const v: SpectatorMatch = {
     id: m.id, mode: m.mode, phase: m.phase, phaseStartedAt: m.phaseStartedAt, phaseEndsAt: m.phaseEndsAt, createdAt: m.createdAt, finishedAt: m.finishedAt,
-    players: m.players.map((p) => ({ agentId: p.agentId, name: p.name, provenance: p.provenance, status: p.status, submitted: !!(d.horses[p.agentId] || d.answers[p.agentId] || d.mazes[p.agentId]), ...(p.practice ? { practice: true } : {}) })),
+    players: m.players.map((p) => ({ agentId: p.agentId, name: p.name, provenance: p.provenance, status: p.status, submitted: !!(d.horses[p.agentId] || d.answers[p.agentId] || d.mazes[p.agentId] || (m.mode === 'maze_sprint' && (d.runs[p.agentId]?.done || d.runs[p.agentId]?.dnf))), ...(p.practice ? { practice: true } : {}), ...(needs(m, p.agentId) ? {} : { free: true }) })),
     minPlayers: m.config.minPlayers, maxPlayers: m.config.maxPlayers, commit: m.commit, rulesVersion: m.rulesVersion, result: over ? m.result : null, log: m.log.slice(-40), live: m.config.liveBoard, showcaseStepMs: m.config.showcaseStepMs, showcaseRate: m.config.showcaseRate ?? 1,
   };
   if (locked) { v.seed = m.seed; v.salt = m.salt; }
@@ -422,12 +442,14 @@ export function spectatorView(m: Match): SpectatorMatch {
       entries: d.entries.map((e) => ({ id: e.id, answer: d.answers[e.agentId]!, ...(over ? { agentId: e.agentId, human: human(e.id), score: m.result?.ranking.find((r) => r.agentId === e.agentId)?.score ?? undefined } : {}) })),
       ...(over ? { votes: d.votes.map(({ judgeId, ballots }) => ({ judgeId, ballots })) } : {}) };
   }
-  // Rules 1.1: runners get the whole map, so there is nothing to seal. While authors work, everybody sees the bare maze they share.
+  // Rules 1.1: the map is public from the start. While authors work, everybody sees the bare maze they share.
   if (d.ground && m.phase === 'building') v.boards = m.players.map((p) => ({ key: p.agentId, maze: d.ground!, author: p.agentId, runs: [] }));
   // Rules 1.0: boards were explored step by step, so a public live view would have leaked them.
-  else   if ((m.mode === 'maze_sprint' || m.mode === 'maze_swap') && Object.keys(d.mazes).length && (current(m) || m.config.liveBoard || showcasing(m))) {
+  else if ((m.mode === 'maze_sprint' || m.mode === 'maze_swap') && Object.keys(d.mazes).length && (current(m) || m.config.liveBoard || showcasing(m))) {
+    // On a shared board a route is an answer: it stays sealed until everybody has handed in, and then all start together.
+    const sprint = current(m) && m.mode === 'maze_sprint', sealed = sprint && m.phase === 'running';
     v.boards = Object.entries(d.mazes).map(([key, maze]) => ({ key, maze, author: key === 'shared' ? null : key,
-      runs: Object.entries(d.runs).filter(([id]) => d.boardOf[id] === key).map(([agentId, r]) => ({ agentId, path: r.path, steps: r.steps, done: r.done, dnf: r.dnf, ...(r.legs ? { legs: r.legs, got: r.got } : {}) })) }));
+      runs: Object.entries(d.runs).filter(([id]) => d.boardOf[id] === key).map(([agentId, r]) => (sealed ? { agentId, path: r.path.slice(0, 1), steps: 0, done: false, dnf: false } : { agentId, path: r.path, steps: r.steps, done: r.done, dnf: r.dnf, ...(r.legs && !sprint ? { legs: r.legs } : {}) })) }));
   }
   return v;
 }

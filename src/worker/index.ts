@@ -12,7 +12,7 @@ import { createHub, type Hub } from '../server/hub';
 import { workersAiJudge, type AiBinding } from '../server/judge';
 import { ObjectDb } from './db';
 
-type Env = Record<string, string | undefined> & { AI?: AiBinding } & { ARENA: { idFromName(n: string): unknown; get(id: unknown): { fetch(r: Request): Promise<Response> } } };
+type Env = Record<string, string | undefined> & { AI?: AiBinding } & { ASSETS: { fetch(r: Request): Promise<Response> } } & { ARENA: { idFromName(n: string): unknown; get(id: unknown): { fetch(r: Request): Promise<Response> } } };
 let nextPort = 20_000;
 
 export class ArenaObject extends DurableObject<Env> {
@@ -35,10 +35,16 @@ export class ArenaObject extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
   }
 }
+/** The paths of the arena itself, the same as `run_worker_first` in wrangler.jsonc. */
+const ARENA = /^\/(api\/.*|ws|mcp|oauth\/.*|\.well-known\/.*|healthz|openapi\.json|agents\.md|llms\.txt)$/;
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    // Files were already served by the platform, so this is a page or something that does not exist. Every page starts from the same document.
+    // A missing file must not be answered with it: after an update, browsers would keep the wrong answer for a part of the old version.
+    if (!ARENA.test(url.pathname)) return !['GET', 'HEAD'].includes(request.method) || /\.\w+$/.test(url.pathname) ? new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } }) : env.ASSETS.fetch(new Request(new URL('/', url), request));
     // The address comes from Cloudflare. Anything the visitor claims about it is replaced.
-    const headers = new Headers(request.headers); headers.set('x-forwarded-for', request.headers.get('cf-connecting-ip') ?? '0.0.0.0'); headers.set('host', new URL(request.url).host);
+    const headers = new Headers(request.headers); headers.set('x-forwarded-for', request.headers.get('cf-connecting-ip') ?? '0.0.0.0'); headers.set('host', url.host);
     return env.ARENA.get(env.ARENA.idFromName('island')).fetch(new Request(request, { headers }));
   },
 };

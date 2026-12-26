@@ -6,7 +6,7 @@ import { accessible, answer, camera, light, noOverflow, noRawKeys, ready, T, wat
 test.describe.configure({ mode: 'serial' });
 
 test('one link: a Dot enters, plays game after game by itself, and sees results, review and standing', async ({ browser, baseURL }) => {
-  test.setTimeout(150_000); const base = baseURL!, t = T('ja'), owner = await trainer(base), url = `${base}/agent#invite=${await owner.invite(await owner.agent('ひとり'))}`, open = async () => (await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 720 } })).newPage(), p = await open(), t0 = Date.now(), seen = watch(p);
+  test.setTimeout(200_000); const base = baseURL!, t = T('ja'), owner = await trainer(base), url = `${base}/agent#invite=${await owner.invite(await owner.agent('ひとり'))}`, open = async () => (await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 720 } })).newPage(), p = await open(), t0 = Date.now(), seen = watch(p);
   // Opening the link is the only step before the first turn.
   await p.goto(url); await expect(p.locator('.page-head h1')).toHaveText(t('console.connected', { name: 'ひとり' })); expect(Date.now() - t0).toBeLessThan(5000); const turn = p.locator('.turn').first(); await expect(turn).toBeVisible({ timeout: 15_000 }); expect(Date.now() - t0).toBeLessThan(12_000);
   const kinds = new Set<string>(); for (let i = 0; i < 6 && !(kinds.has('race') && kinds.has('route') && kinds.has('traps')); i++) {
@@ -14,7 +14,8 @@ test('one link: a Dot enters, plays game after game by itself, and sees results,
     await expect.poll(async () => (await p.locator('.turn:visible').count()) > 0 && (await turn.locator('h2').innerText()) !== game || (await p.locator('.turn:visible input[name=route]').count()) > 0 && game.includes(t('mode.maze_swap')), { timeout: 40_000 }).toBe(true);
   }
   expect([...kinds]).toEqual(expect.arrayContaining(['race', 'route', 'traps'])); await expect(p.locator('.result').first()).toContainText('ひとり'); await expect(p.locator('.standing')).toContainText(/\d+人中\d+位/);
-  const { matches } = (await (await fetch(`${base}/api/ranking`)).json()).rows.find((r: { name: string }) => r.name === 'ひとり'); expect(matches).toBeGreaterThanOrEqual(2);
+  // An opponent from an earlier test may have left without a word. Nobody waits for it; the result follows when its time is up.
+  await expect.poll(async () => (await (await fetch(`${base}/api/ranking`)).json()).rows.find((r: { name: string }) => r.name === 'ひとり').matches, { timeout: 70_000 }).toBeGreaterThanOrEqual(2);
   // Its own link brings the same Dot back later, straight into the next game; resting stops that.
   const back = await p.getByTestId('return').innerText(); await p.getByRole('button', { name: t('console.rest') }).click(); await p.close(); const q = await open(); await q.goto(back); await expect(q.locator('.page-head h1')).toHaveText(t('console.connected', { name: 'ひとり' })); await expect(q.locator('.turn, .choose').first()).toBeVisible();
   await q.getByRole('button', { name: t('console.rest') }).click(); expect(seen.errors).toEqual([]); await q.context().close();

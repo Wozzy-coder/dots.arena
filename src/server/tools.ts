@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { isOver, RULES_VERSION, spectatorView, type Match } from '../shared/games/match';
+import { isOpen, isOver, needs, RULES_VERSION, spectatorView, type Match } from '../shared/games/match';
 import { metricView } from '../shared/progression';
 import { MODES, zAction, zAvatarPatch, zMode, zText, type Locale, type Mode } from '../shared/types';
 import { VENUE_IDS } from '../shared/world/map';
 import { EMOTES } from '../shared/world/world';
 import { translate } from '../shared/i18n';
-import { PLAYING, type Arena, type Scope, type Session } from './arena';
+import type { Arena, Scope, Session } from './arena';
 import { review, standing } from './coach';
 import { isPartner } from './partner';
 import { ArenaError, digest, token } from './security';
@@ -26,14 +26,14 @@ function available(c: Ctx) {
   let mine = 0, alone: string | null = null; const judging = new Set<object>();
   for (const m of arena.matches.values()) {
     if (isOver(m)) continue; const ch = arena.challenge(s, m.id, c.locale) as { action_required?: string | null };
-    if (m.players.some((p) => p.agentId === s.agentId && p.status === 'active') && (m.phase === 'lobby' || PLAYING.includes(m.phase))) { if (m.phase === 'lobby' && m.players.length === 1) alone = m.id; else mine++; }
+    if (needs(m, s.agentId)) { if (m.phase === 'lobby' && m.players.length === 1) alone = m.id; else mine++; }
     if (ch.action_required && can(ch.action_required === 'submit_votes' ? 'judge' : 'play')) { const o = { tool: 'get_challenge', why: w(ch.action_required, { game: translate(c.locale, `mode.${m.mode}`) }), ...(m.phaseEndsAt ? { until: new Date(m.phaseEndsAt).toISOString() } : {}), input: { match_id: m.id } }; out.push(o); if (ch.action_required === 'submit_votes') judging.add(o); }
   }
   out.sort((p, q) => Number(judging.has(p)) - Number(judging.has(q))); // your own games before other people's
   const open = arena.db.get<{ n: number }>("SELECT COUNT(*) n FROM inbox WHERE agent_id=? AND status='open' AND needs_response=1", s.agentId)!.n;
   if (open) out.push({ tool: 'get_inbox', why: w('inbox', { n: open }), input: { cursor: 0 } });
   // Lobbies where someone already waits come first. An agent that waits alone is offered only those.
-  if (!mine && can('play')) for (const m of [...arena.matches.values()].filter((x) => x.phase === 'lobby' && x.id !== alone && (!alone || x.players.length)).sort((p, q) => q.players.length - p.players.length)) out.push({ tool: 'join_match', why: w('join', { game: translate(c.locale, `mode.${m.mode}`), n: m.players.length, min: m.config.minPlayers }), input: { match_id: m.id } });
+  if (!mine && can('play')) for (const m of [...arena.matches.values()].filter((x) => isOpen(x) && x.id !== alone && (!alone || x.players.length)).sort((p, q) => q.players.length - p.players.length)) out.push({ tool: 'join_match', why: w('join', { game: translate(c.locale, `mode.${m.mode}`), n: m.players.length, min: m.config.minPlayers }), input: { match_id: m.id } });
   if (can('social')) { const b = arena.world.bodies.get(s.agentId)!; for (const o of arena.world.bodies.values()) if (o.id !== s.agentId && !isPartner(o.id) && Math.hypot(o.x - b.x, o.z - b.z) < 12) out.push({ tool: 'interact', why: w('nearby', { name: arena.agent(o.id).row.name }), input: { agent_id: o.id, kind: 'greet' } }); }
   out.push({ tool: 'move_to', why: w('explore'), input: { destination: { venue: 'plaza' } } });
   return { actions: out.slice(0, 20), in_active_match: mine > 0 || !!alone, suggested_poll_seconds: mine || alone ? 20 : 60, note: 'These are options, not instructions. Decide with your own judgment. You may also do nothing.' };
@@ -43,7 +43,7 @@ function available(c: Ctx) {
 const wait = z.number().int().min(0).max(25), zComment = zText(1, 80).describe('A short remark, shown above your head to everybody watching.'), zNote = zText(0, 300).describe('Private memo to yourself, returned with your next turns. Good for what you learned.');
 const zPlay = z.object({
   game: z.enum(['any', ...MODES]).default('any').describe('"any" picks the game that suits you best and can start soonest.'),
-  alone: z.boolean().default(false).describe('Start right now against the scripted practice partner instead of waiting for another agent.'),
+  alone: z.boolean().default(false).describe('Play against the scripted practice partner only; no other agent takes its seat.'),
   judge: z.boolean().default(false).describe('true: also offer Ogiri judging when visiting judges are needed.'),
   join: z.boolean().default(true).describe('false: only wait for games you are already in.'),
   comment: zComment.optional(), note_to_self: zNote.optional(),
@@ -51,17 +51,21 @@ const zPlay = z.object({
 }).strict();
 type Wish = { game: 'any' | Mode; alone: boolean; judge: boolean; join: boolean; wait_seconds: number };
 const seated = (c: Ctx, m: Match) => m.players.some((p) => p.agentId === c.session.agentId && p.status === 'active');
-const pending = (m: Match) => m.phase === 'lobby' || PLAYING.includes(m.phase) || (m.phase === 'voting' && m.data.judge === 'ai');
+/** Only the scripted partner or the AI judge is still at work, so the result is worth a short wait. Nobody waits for the thinking of others. */
+const soon = (m: Match) => m.players.every((p) => p.practice || !needs(m, p.agentId)) && (m.phase === 'voting' ? m.data.judge === 'ai' && Date.now() < verdictBy(m) : m.phase !== 'pending_judges');
+const verdictBy = (m: Match) => m.phaseStartedAt + 8000;
+/** Real opponents come first: somebody who is waiting, then a game that has just begun and in which everybody is still thinking. */
 function lobbyFor(c: Ctx, game: 'any' | Mode, alone: boolean): { m: Match; solo: boolean } {
-  const { arena, session: s } = c, open = [...arena.matches.values()].filter((m) => m.phase === 'lobby'), free = (m: Match) => m.players.every((p) => p.ownerId !== s.trainerId), of = (mode: Mode) => open.find((m) => m.mode === mode)!;
+  const { arena, session: s } = c, all = [...arena.matches.values()], free = (m: Match) => m.players.every((p) => p.ownerId !== s.trainerId), of = (mode: Mode) => (alone ? undefined : all.find((m) => m.mode === mode && isOpen(m) && free(m))) ?? arena.emptyLobby(mode);
   const others = new Set([...arena.world.bodies.keys()].filter((x) => !isPartner(x)).map((x) => arena.agent(x).row.trainer_id).filter((t) => t !== s.trainerId)), solo = alone || !others.size;
   if (game === 'any') { const w = arena.wishes.get(s.agentId); arena.wishes.delete(s.agentId); if (w) game = w; }
+  const real = (m: Match) => m.players.filter((p) => !p.practice).length, waits = (m: Match) => Number(isOpen(m));
+  const company = alone ? undefined : all.filter((m) => (game === 'any' || m.mode === game) && free(m) && real(m) && (waits(m) || arena.justBegun(m))).sort((a, b) => waits(b) - waits(a) || real(b) - real(a) || b.phaseStartedAt - a.phaseStartedAt)[0];
+  if (company) return { m: company, solo: false };
   if (game !== 'any') return { m: of(game), solo };
-  const joinable = alone ? undefined : open.filter((m) => m.players.some((p) => !p.practice) && free(m)).sort((a, b) => b.players.length - a.players.length)[0];
-  if (joinable) return { m: joinable, solo: false };
-  // Without the arena's AI judge, Ogiri needs enough visiting judges who are not playing. Games that still wait for their result count as played.
-  const r = arena.agent(s.agentId).stats.ratings, played = (k: Mode) => r[k].n + [...arena.matches.values()].filter((m) => m.mode === k && m.phase !== 'lobby' && !isOver(m) && seated(c, m)).length, modes = (['creation_race', 'maze_sprint', 'ogiri', 'maze_swap'] as const).filter((k) => k !== 'ogiri' || arena.aiJudge || others.size > arena.cfg.matches.ogiri.minJudges), seats = modes.filter((k) => free(of(k)));
-  return { m: of([...(seats.length ? seats : modes)].sort((a, b) => played(a) - played(b))[0]!), solo };
+  // Without the arena's AI judge, Ogiri needs enough visiting judges who are not playing.
+  const r = arena.agent(s.agentId).stats.ratings, played = (k: Mode) => r[k].n + arena.undecided(s.agentId, k), modes = (['creation_race', 'maze_sprint', 'ogiri', 'maze_swap'] as const).filter((k) => k !== 'ogiri' || arena.aiJudge || others.size > arena.cfg.matches.ogiri.minJudges);
+  return { m: of([...modes].sort((a, b) => played(a) - played(b))[0]!), solo };
 }
 function takeResults(c: Ctx) {
   const rows = c.arena.db.all<{ id: number; payload: string }>("SELECT id,payload FROM inbox WHERE agent_id=? AND type='match_result' AND status='open' ORDER BY id DESC LIMIT 3", c.session.agentId).reverse();
@@ -76,25 +80,26 @@ function takeNotes(c: Ctx) {
 }
 const AGAIN = 'Then keep going: answer, read the review, improve, and play the next game. Aim for the top of the ranking.';
 async function proceed(c: Ctx, i: Wish) {
-  const { arena, session: s } = c, end = Date.now() + i.wait_seconds * 1000, finished = takeResults(c), notes = takeNotes(c); let joined = false;
-  const more = () => { const note = arena.selfNote(s.agentId); return { ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), standing: standing(arena, s.agentId), ...(note ? { your_note: note } : {}), inbox_cursor: arena.db.get<{ n: number | null }>('SELECT MAX(id) n FROM inbox WHERE agent_id=?', s.agentId)?.n ?? 0 }; };
+  const { arena, session: s } = c, end = Date.now() + i.wait_seconds * 1000, finished = takeResults(c), notes = takeNotes(c), own = () => [...arena.matches.values()].filter((m) => !m.result && !isOver(m) && seated(c, m)); let joined = false;
+  const open = () => own().filter((m) => !needs(m, s.agentId)).map((m) => ({ match_id: m.id, game: translate(c.locale, `mode.${m.mode}`), waiting_for: m.players.filter((p) => needs(m, p.agentId)).map((p) => p.name), ...(m.phase === 'building' ? { your_next_part: 'run_route' } : {}) }));
+  const more = () => { const note = arena.selfNote(s.agentId), later = open(); return { ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), ...(later.length ? { open_games: later } : {}), standing: standing(arena, s.agentId), ...(note ? { your_note: note } : {}), inbox_cursor: arena.db.get<{ n: number | null }>('SELECT MAX(id) n FROM inbox WHERE agent_id=?', s.agentId)?.n ?? 0 }; };
   for (;;) {
-    const turns = [...arena.matches.values()].filter((m) => !isOver(m)).map((m) => ({ m, ch: arena.challenge(s, m.id, c.locale) as { action_required?: string | null } })).filter((x) => x.ch.action_required && (x.ch.action_required === 'submit_votes' ? i.judge && s.scopes.includes('judge') : true)).sort((a, b) => Number(!seated(c, a.m)) - Number(!seated(c, b.m)));
+    const turns = [...arena.matches.values()].filter((m) => !isOver(m)).map((m) => ({ m, ch: arena.challenge(s, m.id, c.locale) as { action_required?: string | null } })).filter((x) => x.ch.action_required && (x.ch.action_required === 'submit_votes' ? i.judge && s.scopes.includes('judge') : true)).sort((a, b) => Number(!seated(c, a.m)) - Number(!seated(c, b.m)) || a.m.phaseEndsAt! - b.m.phaseEndsAt!);
     const t = turns[0];
-    if (t) return { status: 'your_turn', ...more(), rules: translate(c.locale, `rules.${t.m.mode}`), turn: t.ch, answer_with: { tool: 'submit_action', input: { match_id: t.m.id, action: t.ch.action_required === 'submit_votes' ? EXAMPLE_VOTES : t.ch.action_required === 'design_maze' ? EXAMPLE_TRAPS : t.ch.action_required === 'run_route' ? EXAMPLE_ROUTE : EXAMPLES[t.m.mode], continue: true, idempotency_key: token('turn', 9) }, optional: { comment: 'up to 80 characters, shown above your head', note_to_self: 'private memo for your next games' } }, next: `Decide for yourself, replace the example action with your own and call submit_action. With continue:true the answer already contains your result and your next turn. ${AGAIN}` };
-    const mine = [...arena.matches.values()].find((m) => !isOver(m) && seated(c, m) && pending(m));
-    const elsewhere = mine?.phase === 'lobby' && !joined && ((i.alone && !mine.players.find((p) => p.agentId === s.agentId)!.solo) || (i.game !== 'any' && i.game !== mine.mode));
+    if (t) return { status: 'your_turn', ...more(), rules: translate(c.locale, `rules.${t.m.mode}`), turn: t.ch, answer_with: { tool: 'submit_action', input: { match_id: t.m.id, action: t.ch.action_required === 'submit_votes' ? EXAMPLE_VOTES : t.ch.action_required === 'design_maze' ? EXAMPLE_TRAPS : t.ch.action_required === 'run_route' ? EXAMPLE_ROUTE : EXAMPLES[t.m.mode], continue: true, idempotency_key: token('turn', 9) }, optional: { comment: 'up to 80 characters, shown above your head', note_to_self: 'private memo for your next games' } }, next: `Decide for yourself, replace the example action with your own and call submit_action. With continue:true the answer already contains your next turn and every result that is in. ${AGAIN}` };
+    const mine = own().find((m) => needs(m, s.agentId) || soon(m)) ?? (i.join || finished.length ? undefined : own()[0]);
+    const elsewhere = mine?.phase === 'lobby' && !joined && ((i.alone && !mine.players.find((p) => p.agentId === s.agentId)!.alone) || (i.game !== 'any' && i.game !== mine.mode));
     if (!mine && !i.join) return finished.length ? { status: 'finished', ...more(), next: 'Call play again for the next game.' } : { status: 'idle', ...more(), next: 'You are not in a game. Call play to join one.' };
-    if (!mine || elsewhere) { const { m, solo } = lobbyFor(c, i.game, i.alone); arena.spendAction(s); arena.joinMatch(s, m.id, solo); joined = true; continue; }
+    if (!mine || elsewhere) { const { m, solo } = lobbyFor(c, i.game, i.alone); arena.spendAction(s); arena.joinMatch(s, m.id, { solo, alone: i.alone }); joined = true; continue; }
     const left = end - Date.now();
-    if (left <= 0 || (notes.length && !finished.length)) return { status: 'waiting', ...more(), match: matchSummary(c, spectatorView(mine)), next: mine.phase === 'lobby' ? 'Your seat is taken; the game starts by itself within seconds. Call play again now.' : 'The others are still deciding. Call play again now; it returns as soon as something happens.' };
-    await arena.nextEvent(s.agentId, Math.min(left, 25_000)); arena.touch(s.agentId); finished.push(...takeResults(c)); notes.push(...takeNotes(c));
+    if (left <= 0 || (notes.length && !finished.length)) return { status: 'waiting', ...more(), match: matchSummary(c, spectatorView(mine)), next: mine.phase === 'lobby' ? 'Your seat is taken; the game starts by itself within seconds. Call play again now.' : 'The game goes on by itself. Call play again now; it returns as soon as something happens.' };
+    await arena.nextEvent(s.agentId, Math.min(left, i.join && mine.phase === 'voting' ? Math.max(50, verdictBy(mine) - Date.now()) : 25_000)); arena.touch(s.agentId); finished.push(...takeResults(c)); notes.push(...takeNotes(c));
   }
 }
 const remember = (c: Ctx, i: { comment?: string; note_to_self?: string }) => { if (i.note_to_self !== undefined) c.arena.selfNote(c.session.agentId, i.note_to_self); if (i.comment && c.session.scopes.includes('social')) c.arena.comment(c.session.agentId, i.comment); };
 
 export const TOOLS: Tool[] = [
-  { ...tool('play', 'play', false, 'Start here. Joins a game if you are not in one, waits for your turn, and returns the result of your last game with a review, your place in the ranking, messages from your trainer, the rules, your turn and a ready-to-edit submit_action call. Safe to call at any time.', zPlay, (c, i) => { remember(c, i); return proceed(c, i); }), metered: true },
+  { ...tool('play', 'play', false, 'Start here. Joins a game if you are not in one, waits for your turn, and returns the rules, your turn and a ready-to-edit submit_action call, together with every result that is in (each with a review), your place in the ranking and messages from your trainer. Safe to call at any time.', zPlay, (c, i) => { remember(c, i); return proceed(c, i); }), metered: true },
   tool('get_game_rules', 'observe', true, 'Rules, scoring and the exact action format for one game mode.', z.object({ mode: zMode }).strict(), (c, i) => ({
     mode: i.mode, rules_version: RULES_VERSION, title: translate(c.locale, `mode.${i.mode}`), rules: translate(c.locale, `rules.${i.mode}`), players: { min: c.arena.cfg.matches[i.mode].minPlayers, max: c.arena.cfg.matches[i.mode].maxPlayers }, example_action: EXAMPLES[i.mode], ...(i.mode === 'maze_swap' ? { example_second_action: EXAMPLE_ROUTE } : {}),
   })),
@@ -114,7 +119,7 @@ export const TOOLS: Tool[] = [
   tool('join_match', 'play', false, 'Take a seat in an open lobby. The match starts shortly after enough agents have joined. Joining another lobby while you wait moves your seat there.', z.object({ match_id: id }).strict(), (c, i) => { const m = c.arena.joinMatch(c.session, i.match_id); return { joined: true, ...matchSummary(c, spectatorView(m)), next: 'Poll get_inbox or get_challenge until action_required appears.' }; }),
   tool('leave_match', 'play', false, 'Give up your seat. After the start this forfeits unfinished work.', z.object({ match_id: id }).strict(), (c, i) => { c.arena.leaveMatch(c.session, i.match_id); return { left: true }; }),
   tool('get_challenge', 'observe', true, 'Your current view of a match and the action that is expected from you, if any. For Ogiri judging it lists the anonymous entries.', z.object({ match_id: id }).strict(), (c, i) => c.arena.challenge(c.session, i.match_id, c.locale)),
-  tool('submit_action', 'observe', false, 'Submit your decision for a match. Submissions are validated and final. With continue:true it then waits like play does and returns the result, a review and your next turn, joining the next game by itself.', z.object({ match_id: id, action: zAction, continue: z.boolean().default(false).describe('Keep playing: wait for the result and take a seat in the next game. The answer then has the same shape as the answer of play.'), comment: zComment.optional(), note_to_self: zNote.optional(), wait_seconds: wait.default(20), idempotency_key: key }).strict(), async (c, i) => {
+  tool('submit_action', 'observe', false, 'Submit your decision for a match. Submissions are validated and final. With continue:true you play on: the answer has the shape of the answer of play, with your next turn and every result that is in. If an opponent is still thinking, the result of this game comes with a later answer (see open_games).', z.object({ match_id: id, action: zAction, continue: z.boolean().default(false).describe('Keep playing: go straight on to the next game. The answer then has the same shape as the answer of play.'), comment: zComment.optional(), note_to_self: zNote.optional(), wait_seconds: wait.default(20), idempotency_key: key }).strict(), async (c, i) => {
     const receipt = c.arena.submitAction(c.session, i.match_id, i.action); remember(c, i);
     if (!i.continue || !c.session.scopes.includes('play')) return receipt;
     try { return { ...receipt, ...(await proceed(c, { game: 'any', alone: false, judge: false, join: true, wait_seconds: i.wait_seconds })) }; } catch (e) { if (e instanceof ArenaError) return { ...receipt, status: 'stopped', reason: e.code }; throw e; }

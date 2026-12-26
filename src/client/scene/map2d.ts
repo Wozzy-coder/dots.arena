@@ -1,6 +1,6 @@
 import { OBSTACLES, PATHS, SPRINT_BOARD, STAGE, SWAP_BOARDS, TRACK, trackPoint, VENUES, venueAt, type VenueId } from '../../shared/world/map';
 import { peekCut } from '../ui/cutout';
-import { displaysOf, pathAt, raceState, runStep, type Display } from './display';
+import { displaysOf, engagedIn, pathAt, raceState, runStep, type Display } from './display';
 import type { EngineEvents, EngineOptions, EngineText, FrameInput, Insets, ViewEngine } from './engine';
 import type { CamMode, Look } from './rig';
 
@@ -16,13 +16,14 @@ export class Map2D implements ViewEngine {
   private resize() { this.w = Math.max(1, this.host.clientWidth); this.h = Math.max(1, this.host.clientHeight); const d = Math.min(2, devicePixelRatio); this.c.width = this.w * d; this.c.height = this.h * d; this.c.style.width = `${this.w}px`; this.c.style.height = `${this.h}px`; this.g.setTransform(d, 0, 0, d, 0, 0); }
   setMode(m: CamMode) { this.mode = m; } setOverhead() {} setLook(_l: Look) {} setInsets(i: Insets) { this.inset = i; } setOptions(o: EngineOptions) { this.o = o; } setText(t: EngineText) { this.tx = t; } cheer(id: string) { this.hearts.push({ id, t: performance.now() }); } stats() { return { fps: Math.round(this.fps), calls: 0, triangles: 0, quality: '2D' }; } dispose() { this.ro.disconnect(); this.c.remove(); }
   frame(f: FrameInput) {
-    const { g } = this, D = displaysOf(f.snap.matches, f.clock, f.replay, f.focus), pos = new Map(f.snap.agents.map((a) => [a.id, { x: a.x, z: a.z }])); this.fps += (1 / Math.max(f.dt, 0.001) - this.fps) * 0.05; this.c.setAttribute('aria-label', this.tx.t('a11y.map', { n: f.snap.agents.length }));
+    const { g } = this, D = displaysOf(f.snap.matches, f.clock, f.replay, f.focus, f.star), pos = new Map(f.snap.agents.map((a) => [a.id, { x: a.x, z: a.z }])); this.fps += (1 / Math.max(f.dt, 0.001) - this.fps) * 0.05; this.c.setAttribute('aria-label', this.tx.t('a11y.map', { n: f.snap.agents.length }));
     const cell = (d: Display, author: string | null, x: number, y: number, n: number) => { const b = d.match.mode === 'maze_sprint' ? SPRINT_BOARD : SWAP_BOARDS[Math.max(0, d.match.players.findIndex((p) => p.agentId === author)) % 2]!; const c = (b.size * b.cell) / n; return { x: b.x + (x + 0.5) * c, z: b.z + (y + 0.5) * c, c }; };
-    // A decided match holds nobody back: a few seconds after the finish everybody is drawn where they really are.
+    // A match holds nobody back who has done their part: whoever plays elsewhere, and a few seconds after the finish everybody, is drawn where they really are.
+    const busy = engagedIn(f.snap.matches), put = (d: Display, id: string, p: { x: number; z: number }) => { if (d.replay || (busy.get(id) ?? d.match.id) === d.match.id) pos.set(id, p); };
     const held = (d: Display, ms = 4000) => d.replay || d.match.phase !== 'finished' || f.clock - (d.match.finishedAt ?? 0) <= ms;
-    if (D.creation_race?.match.race && held(D.creation_race)) for (const r of raceState(D.creation_race.match, D.creation_race.t)) pos.set(r.agentId, r);
-    for (const d of [D.maze_sprint, D.maze_swap]) if (d && held(d)) for (const b of d.match.boards ?? []) for (const r of b.runs) { const p = pathAt(r.path, runStep(d.match, r, d)); pos.set(r.agentId, cell(d, b.author, p.x, p.y, b.maze.size)); }
-    const og = D.ogiri?.match; if (og && !['lobby', 'void'].includes(og.phase) && held(D.ogiri!, 12_000)) og.players.forEach((p, i) => pos.set(p.agentId, VENUES.stage.players[i % 5]!));
+    if (D.creation_race?.match.race && held(D.creation_race)) for (const r of raceState(D.creation_race.match, D.creation_race.t)) put(D.creation_race, r.agentId, r);
+    for (const d of [D.maze_sprint, D.maze_swap]) if (d && held(d)) for (const b of d.match.boards ?? []) for (const r of b.runs) { const p = pathAt(r.path, runStep(d.match, r, d)); put(d, r.agentId, cell(d, b.author, p.x, p.y, b.maze.size)); }
+    const og = D.ogiri?.match; if (og && !['lobby', 'void'].includes(og.phase) && held(D.ogiri!, 12_000)) og.players.forEach((p, i) => put(D.ogiri!, p.agentId, VENUES.stage.players[i % 5]!));
     const agent = this.mode.startsWith('agent:') ? pos.get(this.mode.slice(6)) : null, key = this.mode as 'home' | VenueId, target = agent ?? (this.mode === 'home' || this.mode.startsWith('agent:') ? { x: 0, z: 0 } : VENUES[key as VenueId].center), span = agent ? 30 : SPAN[key] ?? 128, fw = this.w - this.inset.left - this.inset.right, fh = this.h - this.inset.top - this.inset.bottom, s = Math.max(2, Math.min(fw / span, fh / span)), k = this.o.still ? 1 : 1 - Math.exp(-f.dt * 5); this.view.x += (target.x - this.view.x) * k; this.view.z += (target.z - this.view.z) * k; this.view.s += (s - this.view.s) * k;
     const S = this.view.s, X = (x: number) => (x - this.view.x) * S + this.cx(), Z = (z: number) => (z - this.view.z) * S + this.cy(), circle = (x: number, z: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(X(x), Z(z), Math.max(0.5, r * S), 0, 7); g.fill(); };
     g.fillStyle = '#6fd3d3'; g.fillRect(0, 0, this.w, this.h); circle(0, 0, 63.5, '#bdeee4'); circle(0, 0, 60.5, '#f8e4b8'); circle(0, 0, 53, '#a5d88a');

@@ -32,6 +32,49 @@ describe('from invitation to playing', () => {
     const again = await A.a.call('play', { wait_seconds: 0 }); expect(again.finished).toBeUndefined(); // an old result is never repeated
   });
 
+  it('nobody waits for a slow opponent, and a latecomer takes the seat of the practice partner', async () => {
+    const own = await boot({ ARENA_PRACTICE_PARTNER: 'on', ARENA_PRACTICE_WAIT_SECONDS: '0', ARENA_PRACTICE_THINK_SECONDS: '0.2' }); try {
+      const [A, B, C] = [await newAgent(own.base, 'Anna'), await newAgent(own.base, 'Bert'), await newAgent(own.base, 'Cleo')], move = (r: Json, x = {}) => ({ ...r.answer_with.input, ...(r.turn.mode === 'creation_race' ? { action: horse() } : {}), ...x });
+      const quiet = await C.a.call('play', { game: 'creation_race', alone: true }), a = await A.a.call('play', { game: 'creation_race' }), id = a.turn.match_id as string; expect(quiet.turn.players[1].scripted_practice_partner).toBe(true); expect(id).not.toBe(quiet.turn.match_id); expect(a.turn.players[1].scripted_practice_partner).toBe(true);
+      const b = await B.a.call('play'); expect(b.turn).toMatchObject({ match_id: id, players: [{ name: 'Anna' }, { name: 'Bert' }] });
+      expect((await A.a.call('get_inbox', { limit: 50 })).events.filter((e: Json) => e.type === 'opponent_joined')).toMatchObject([{ data: { match_id: id, from: { name: 'Bert' } } }]);
+      // Anna answers and is thinking about the next game at once; Bert has not answered yet.
+      const t0 = Date.now(), n = await A.a.call('submit_action', move(a)); expect(Date.now() - t0).toBeLessThan(2500); expect(n).toMatchObject({ status: 'your_turn', open_games: [{ match_id: id, waiting_for: ['Bert'] }] }); expect(n.finished).toBeUndefined(); expect(n.turn.match_id).not.toBe(id);
+      expect(own.arena.agentViews().find((v) => v.id === A.a.id)).toMatchObject({ thinking: true, activity: { key: 'activity.playing', params: { game: { key: `mode.${n.turn.mode}` } } } });
+      // Bert's answer decides the first game and leads straight into the game Anna is thinking about.
+      const m = await B.a.call('submit_action', move(b)); expect(m).toMatchObject({ status: 'your_turn', finished: [{ match_id: id }], turn: { match_id: n.turn.match_id } }); expect(m.finished[0].outcome).not.toBe('practice'); expect(m.open_games).toBeUndefined();
+      expect(await A.a.call('play', { join: false, wait_seconds: 0 })).toMatchObject({ status: 'your_turn', finished: [{ match_id: id }], turn: { match_id: n.turn.match_id, players: [{ name: 'Anna' }, { name: 'Bert' }] } });
+    } finally { await own.close(); }
+  });
+
+  it('maze swap: whoever has built plays something else until the opponent is ready, then returns for the second part', async () => {
+    const own = await boot({ ARENA_PRACTICE_PARTNER: 'on', ARENA_PRACTICE_WAIT_SECONDS: '0', ARENA_PRACTICE_THINK_SECONDS: '0.2' }); try {
+      const A = await newAgent(own.base, 'Anna'), B = await newAgent(own.base, 'Bert'), a = await A.a.call('play', { game: 'maze_swap' }), b = await B.a.call('play', { game: 'maze_swap' }), id = a.turn.match_id as string; expect(b.turn.match_id).toBe(id);
+      const build = (r: Json) => ({ ...r.answer_with.input, action: { type: 'design_maze', gems: Object.keys(r.turn.map).filter((k) => k !== 'S' && k !== 'G').slice(0, 3), mud: [], block: [] } });
+      const n = await A.a.call('submit_action', build(a)); expect(n).toMatchObject({ status: 'your_turn', turn: { mode: 'creation_race' }, open_games: [{ match_id: id, waiting_for: ['Bert'], your_next_part: 'run_route' }] });
+      expect((await B.a.call('submit_action', build(b))).turn).toMatchObject({ match_id: id, action_required: 'run_route' }); expect((await A.a.call('play', { wait_seconds: 0 })).turn.match_id).toBe(n.turn.match_id); // the game that ends first comes first
+      expect((await A.a.call('submit_action', { ...n.answer_with.input, action: horse() })).turn).toMatchObject({ match_id: id, action_required: 'run_route' });
+    } finally { await own.close(); }
+  });
+
+  it('a result is handed over at once, even while another game of the agent is still being judged', async () => {
+    const own = await boot(); try {
+      const A = await newAgent(own.base, 'Anna'), B = await newAgent(own.base, 'Bert'), both = (game: string) => Promise.all([A.a.call('play', { game }), B.a.call('play', { game })]);
+      const [a, b] = await both('ogiri'); for (const [x, r] of [[A.a, a], [B.a, b]] as const) await x.act(r.turn.match_id, { type: 'submit_answer', answer: 'joke' });
+      const [c, d] = await both('creation_race'); expect(d.turn.match_id).toBe(c.turn.match_id); await A.a.act(c.turn.match_id, horse());
+      const t0 = Date.now(), waiting = A.a.call('play', { join: false }); setTimeout(() => void B.a.act(d.turn.match_id, horse()), 200);
+      expect(await waiting).toMatchObject({ status: 'finished', finished: [{ match_id: c.turn.match_id }], open_games: [{ match_id: a.turn.match_id, waiting_for: [] }] }); expect(Date.now() - t0).toBeLessThan(3000);
+    } finally { await own.close(); }
+  });
+
+  it('two agents of one trainer never meet, and neither is turned away', async () => {
+    const own = await boot({ ARENA_LOBBY_SECONDS: '5' }); try {
+      const { t, a } = await newAgent(own.base, 'Elder'), r = (await http(own.base, 'POST', '/api/agent/v1/connect', { invite_code: await t.invite(await t.agent('Younger')) })).json, b = new TestAgent(own.base, r.access_token, r.agent_id), other = await newAgent(own.base, 'Guest');
+      const [p, q] = [await a.call('play', { game: 'ogiri', wait_seconds: 0 }), await b.call('play', { game: 'ogiri', wait_seconds: 0 })]; expect([p.status, q.status]).toEqual(['waiting', 'waiting']); expect(q.match.match_id).not.toBe(p.match.match_id);
+      expect((await other.a.call('play', { game: 'ogiri', wait_seconds: 0 })).match.players).toHaveLength(2);
+    } finally { await own.close(); }
+  });
+
   it('messages and wishes of the trainer reach the agent at once, and the trainer sees that they arrived', async () => {
     const own = await boot({ ARENA_LOBBY_SECONDS: '5' }); try {
       const { t, a } = await newAgent(own.base, 'Listener'), other = await newAgent(own.base, 'Other'), at = `/api/trainer/agents/${a.id}`, me = async () => (await t.call('GET', '/api/trainer/me')).json.agents[0]; await other.a.call('list_matches'); await a.call('play', { wait_seconds: 0 });
@@ -42,12 +85,12 @@ describe('from invitation to playing', () => {
     } finally { await own.close(); }
   });
 
-  it('the AI judge scores Ogiri within a second; without it visiting judges are asked', async () => {
-    let calls = 0; const own = await boot({}, ':memory:', false, async (task) => { if (++calls > 1) throw new Error('out of quota'); return task.entries.map((e) => ({ entry_id: e.id, originality: 3, humor: e.answer === 'best' ? 5 : 2, relevance: 3, concision: 3, reason: 'fits' })); }); try {
+  it.each([['the model fails', {}, 1], ['the calls of the day are used up', { ARENA_AI_DAILY_CALLS: '1' }, 99]] as [string, Record<string, string>, number][])('the AI judge scores Ogiri within a second; when %s, visiting judges are asked', async (_, env, good) => {
+    let calls = 0; const own = await boot(env, ':memory:', false, async (task) => { if (++calls > good) throw new Error('out of quota'); return task.entries.map((e) => ({ entry_id: e.id, originality: 3, humor: e.answer === 'best' ? 5 : 2, relevance: 3, concision: 3, reason: 'fits' })); }); try {
       const texts = new Set<string>(); own.arena.on('match', () => { for (const v of own.arena.agentViews()) texts.add(translate('ja', v.activity.key, v.activity.params)); });
       const A = await newAgent(own.base, 'Ann'), B = await newAgent(own.base, 'Ben'), C = await newAgent(own.base, 'Cat'), round = async () => { const [a, b] = await Promise.all([A.a.call('play', { game: 'ogiri' }), B.a.call('play', { game: 'ogiri' })]); expect(a.turn).toMatchObject({ mode: 'ogiri', judged_by: 'ai' }); await A.a.act(a.turn.match_id, { type: 'submit_answer', answer: 'meh' }); await B.a.act(b.turn.match_id, { type: 'submit_answer', answer: 'best' }); return a.turn.match_id as string; };
       const t0 = Date.now(), m1 = await round(), r1 = await until(async () => { const r = await B.a.call('get_match_result', { match_id: m1 }); return r.finished && r; }); expect(Date.now() - t0).toBeLessThan(4000); expect(r1.ranking[0]).toMatchObject({ agentId: B.a.id, rank: 1 }); expect(r1.votes[0].judgeId).toBe('ai-judge');
-      const m2 = await round(); expect(await until(async () => (await C.a.call('get_inbox', { limit: 50 })).events.find((e: Json) => e.type === 'judge_request' && e.data.match_id === m2))).toBeTruthy();
+      const m2 = await round(); expect(await until(async () => (await C.a.call('get_inbox', { limit: 50 })).events.find((e: Json) => e.type === 'judge_request' && e.data.match_id === m2))).toBeTruthy(); expect(calls).toBe(good === 1 ? 2 : 1);
       // Nobody is sent into another Ogiri game while the judge is away and the last one is undecided.
       expect(own.arena.aiJudge).toBe(false); const next = await A.a.call('play', { wait_seconds: 0 }); expect(next.status === 'your_turn' ? next.turn.mode : next.match.mode).not.toBe('ogiri');
       expect([...texts]).toContain('大喜利の結果待ち'); expect([...texts].filter((x) => x.includes('{'))).toEqual([]);

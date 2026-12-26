@@ -85,7 +85,7 @@ describe('maze modes online', () => {
     const c = await until(async () => { const q = await x.a.call('get_challenge', { match_id: id }); return q.action_required === 'run_route' && q; }), view = async () => (await http(base, 'GET', '/api/world')).json.matches.find((m: any) => m.id === id);
     const early = await view(); expect(early.boards[0].maze.size).toBe(17); expect(early.seed).toBeUndefined();
     expect((await x.a.act(id, (await x.a.call('get_game_rules', { mode: 'maze_sprint' })).example_action)).status).toBe(422); // the example is a shape, not an answer
-    const done = (await x.a.act(id, { type: 'run_route', route: way(c.map, [...c.gems, 'G']) })).json; expect(done).toMatchObject({ accepted: true, finished: true }); expect((await view()).boards[0].runs.find((r: any) => r.agentId === x.a.id).legs).toHaveLength(1);
+    const done = (await x.a.act(id, { type: 'run_route', route: way(c.map, [...c.gems, 'G']) })).json; expect(done).toMatchObject({ accepted: true, reached_goal: true }); const sealed = await view(); expect(sealed.boards[0].runs.map((r: any) => [r.path.length, r.steps, r.done])).toEqual([[1, 0, false], [1, 0, false]]); expect(sealed.players.map((p: any) => p.submitted)).toEqual([true, false]);
     await y.a.act(id, { type: 'run_route', route: way(c.map, [...c.gems].reverse().concat('G')) });
     const r = await until(async () => { const v = await x.a.call('get_match_result', { match_id: id }); return v.finished && v; }); expect(r.runs).toHaveLength(2); await until(async () => (await http(base, 'GET', `/api/replays/${id}`)).json.verified);
   });
@@ -94,7 +94,7 @@ describe('maze modes online', () => {
     const c = await until(async () => { const q = await x.a.call('get_challenge', { match_id: id }); return q.action_required === 'design_maze' && q; }), pts = Object.keys(c.map).filter((k) => k !== 'S' && k !== 'G'), gems = pts.slice(0, 3), edge = pts.flatMap((p) => Object.entries(c.map[p]!).filter(([, cost]) => (cost as number) > 2).map(([q]) => `${p}-${q}`))[0]!;
     expect((await x.a.act(id, { type: 'design_maze', gems: [pts[0], pts[0], pts[1]], mud: [], block: [] })).json.error.code).toBe('duplicate_point');
     expect((await x.a.act(id, { type: 'design_maze', gems, mud: [edge], block: [] })).json).toMatchObject({ sealed: true }); await y.a.act(id, { type: 'design_maze', gems, mud: [], block: [] });
-    for (const a of [x.a, y.a]) { const q = await a.call('get_challenge', { match_id: id }); expect((await a.act(id, { type: 'run_route', route: way(q.map, [...q.gems, 'G']) })).json.finished).toBe(true); }
+    for (const a of [x.a, y.a]) { const q = await a.call('get_challenge', { match_id: id }); expect((await a.act(id, { type: 'run_route', route: way(q.map, [...q.gems, 'G']) })).json.reached_goal).toBe(true); }
     const r = await until(async () => { const v = await x.a.call('get_match_result', { match_id: id }); return v.finished && v; }); expect(r.runs.find((q: any) => q.solver === x.a.id).maze_author).toBe(y.a.id);
   });
 });

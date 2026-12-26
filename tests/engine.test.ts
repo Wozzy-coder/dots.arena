@@ -4,10 +4,11 @@ import { commitSeed } from '../src/shared/hash';
 import { COURSES, simulateRace, traceAt } from '../src/shared/games/race';
 import { readFileSync } from 'node:fs';
 import { bestCost, distances, gemLabels, generateBoard, generateGround, layTraps, mapOf, newRoute, planRoute, planTraps, routes, runRoute, ROUTE_BUDGET } from '../src/shared/games/maze';
-import { AI_JUDGE, challengeFor, createMatch, humanVote, isOver, join, judgeUnavailable, leave, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, type Match, type MatchRecord } from '../src/shared/games/match';
+import { AI_JUDGE, challengeFor, createMatch, humanVote, isOver, join, judgeUnavailable, leave, needs, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, type Match, type MatchRecord } from '../src/shared/games/match';
 import { applyResult, emptyStats, PRACTICE_CAP } from '../src/shared/progression';
 import { PROMPTS } from '../src/shared/games/ogiri-content';
-import { zAction, zHorse, type GameAction, type Mode } from '../src/shared/types';
+import { MODES, zAction, zHorse, type GameAction, type Mode } from '../src/shared/types';
+import { partnerMove, partnerSeat } from '../src/server/partner';
 import { findPath, isWalkable, OBSTACLES, trackPoint, VENUES, VENUE_IDS } from '../src/shared/world/map';
 
 const P = (id: string, ownerId = `o-${id}`) => ({ agentId: id, name: id, ownerId, provenance: 'EXTERNAL_LIVE' as const, status: 'active' as const });
@@ -131,16 +132,19 @@ describe('mazes', () => {
     expect(c.action_required).toBe('run_route'); expect(Object.keys(c.map)).toContain('G'); expect(c.gems).toHaveLength(3); expect(JSON.stringify(c)).not.toContain('seed-1');
     expect(spectatorView(m).boards).toHaveLength(1); expect(spectatorView(m).seed).toBeUndefined(); // visible from the first second
     const far = Object.keys(c.map).find((k) => k !== 'S' && !c.map.S![k])!, first = best.route[0]!;
-    expect(submit(m, 'a', 'o-a', { type: 'run_route', route: [first, 'S', far] }, 30_000)).toMatchObject({ ok: true, receipt: { stopped_because_not_connected: `S-${far}`, at: 'S', finished: false } });
-    expect(submit(m, 'a', 'o-a', { type: 'run_route', route: best.route }, 30_001)).toMatchObject({ ok: true, receipt: { finished: true, cost: best.cost + 2 * c.map.S![first]! } });
+    expect(submit(m, 'a', 'o-a', { type: 'run_route', route: [first, 'S', far] }, 30_000)).toMatchObject({ ok: true, receipt: { stopped_because_not_connected: `S-${far}`, at: 'S', reached_goal: false } });
+    expect(submit(m, 'a', 'o-a', { type: 'run_route', route: best.route }, 30_001)).toMatchObject({ ok: true, receipt: { reached_goal: true, cost: best.cost + 2 * c.map.S![first]! } });
     expect(submit(m, 'a', 'o-a', { type: 'run_route', route: [first] }, 30_002)).toEqual({ ok: false, code: 'run_finished' });
     expect(m.phaseEndsAt! - 30_001).toBeLessThanOrEqual(ONLINE_CONFIG.maze_sprint.hurryMs!); // the other player is not waited for forever
+    // A route is an answer: spectators see that it was handed in, but not the way, the cost or the arrival, because the other player is still thinking.
+    const hidden = spectatorView(m); expect(hidden.boards![0]!.runs.map((r) => [r.path.length, r.steps, r.done])).toEqual([[1, 0, false], [1, 0, false]]); expect(hidden.players.map((p) => [p.submitted, !!p.free])).toEqual([[true, true], [false, false]]); expect(hidden.log.map((l) => l.type)).not.toContain('solved');
     tick(m, m.phaseEndsAt!); expect(m.phase).toBe('showcase'); expect(m.result).toMatchObject({ outcome: 'ranked', winners: ['a'] }); expect(spectatorView(m).result).toBeNull(); // decided at once, revealed after the broadcast
+    const shown = spectatorView(m).boards![0]!.runs[0]!; expect(shown.path.length).toBeGreaterThan(10); expect(m.phaseEndsAt! - m.phaseStartedAt).toBeGreaterThanOrEqual((shown.path.length - 1) * m.config.showcaseStepMs); // then all start together
     tick(m, m.phaseEndsAt!); expect(spectatorView(m).result!.ranking[1]).toMatchObject({ agentId: 'b', rank: null, dnf: true }); expect(replayMatch(toRecord(m)).verified).toBe(true);
     const n = open('maze_sprint', ['a', 'b']); while (!isOver(n)) tick(n, n.phaseEndsAt!); expect(n.result!.outcome).toBe('draw');
   });
-  it('sprint: equal cost is decided by who arrived first', () => {
-    const m = open('maze_sprint', ['a', 'b']), route = routes(m.data.mazes.shared!)[0]!.route; submit(m, 'b', 'o-b', { type: 'run_route', route }, 20_000); submit(m, 'a', 'o-a', { type: 'run_route', route }, 25_000); expect(m.result!.winners).toEqual(['b']);
+  it('sprint: equal cost is a draw; who answered first never matters', () => {
+    const m = open('maze_sprint', ['a', 'b']), route = routes(m.data.mazes.shared!)[0]!.route; submit(m, 'b', 'o-b', { type: 'run_route', route }, 20_000); submit(m, 'a', 'o-a', { type: 'run_route', route }, 25_000); expect(m.result).toMatchObject({ outcome: 'draw', winners: ['a', 'b'] });
   });
   it('swap: boards are exchanged, tracked by author, and replay verifies', () => {
     const m = open('maze_swap', ['a', 'b']); expect(m.phase).toBe('building'); const plan = (x: string) => ({ type: 'design_maze' as const, ...planTraps(m.data.ground!, x, 30) });
@@ -164,6 +168,17 @@ describe('AI judge and practice partner', () => {
     for (const how of [(m: Match) => { expect(judgeUnavailable(m, 10_000).ok).toBe(true); }, (m: Match) => { tick(m, 9_000 + ONLINE_CONFIG.ogiri.judgeMs! + 1); }]) {
       const m = ai(), ids = m.data.entries.map((e) => e.id); how(m); expect(m.phase).toBe('voting'); expect(m.data.judge).toBe('peers'); for (const j of ['x', 'y']) expect(submit(m, j, `o-${j}`, { type: 'submit_votes', ballots: ids.map((x) => ballot(x, 3)) }, m.phaseStartedAt + 9).ok).toBe(true); tick(m, m.phaseEndsAt!); expect(m.phase).toBe('finished'); expect(replayMatch(toRecord(m)).verified).toBe(true);
     }
+  });
+  const reply = (m: Match, id: string): GameAction => m.phase === 'design' ? horse() : m.phase === 'answering' ? { type: 'submit_answer', answer: `joke ${id}` } : m.phase === 'building' ? { type: 'design_maze', ...planTraps(m.data.ground!, id, 30) } : { type: 'run_route', route: routes(m.data.mazes[m.data.boardOf[id]!]!)[0]!.route };
+  it.each(MODES)('%s: a latecomer takes the partner\'s seat while the other agent still thinks, and the game counts', (mode) => {
+    const begin = (extra = {}) => { const m = createMatch({ id: 'm1', mode, seed: 'late', salt: 's', config: { ...ONLINE_CONFIG[mode], judge: 'ai' }, now: 0 }); join(m, { ...P('a'), ...extra }, 10); join(m, partnerSeat(mode), 11); if (m.phase === 'lobby') tick(m, m.phaseEndsAt!); const bot = m.players[1]!.agentId; expect(submit(m, bot, bot, partnerMove(m, 'en')!, 4000).ok).toBe(true); return m; };
+    expect(join(begin({ alone: true }), P('b'), 20_000)).toEqual({ ok: false, code: 'match_closed' }); // asked for a game without others
+    const m = begin(); expect(join(m, { ...P('b'), ownerId: 'o-a' }, 20_000)).toEqual({ ok: false, code: 'same_owner_player' }); expect(join(m, P('b'), 20_000).ok).toBe(true);
+    expect(m.players.map((p) => p.agentId)).toEqual(['a', 'b']); expect(JSON.stringify(m.data)).not.toContain('npc-'); expect(m.phaseEndsAt! - 20_000).toBe(ONLINE_CONFIG[mode].submitMs); expect(needs(m, 'b')).toBe(true);
+    expect(submit(m, 'a', 'o-a', reply(m, 'a'), 21_000).ok).toBe(true); expect(needs(m, 'a')).toBe(false); expect(join(m, P('c'), 22_000)).toEqual({ ok: false, code: 'match_closed' }); // somebody has answered
+    expect(submit(m, 'b', 'o-b', reply(m, 'b'), 23_000).ok).toBe(true); if (mode === 'maze_swap') for (const id of ['a', 'b']) expect(submit(m, id, `o-${id}`, reply(m, id), 24_000).ok).toBe(true);
+    if (mode === 'ogiri') submit(m, AI_JUDGE, AI_JUDGE, { type: 'submit_votes', ballots: m.data.entries.map((e, i) => ballot(e.id, i + 2)) }, 25_000); while (!isOver(m)) tick(m, m.phaseEndsAt!);
+    expect(m.result!.rated).toBe(true); expect(m.result!.ranking.map((r) => r.agentId).sort()).toEqual(['a', 'b']); expect(replayMatch(toRecord(m)).verified).toBe(true);
   });
   it('practice games lift a rating a little, never above the cap, and stay marked as practice in the record', () => {
     const st = emptyStats(), play = (i: number) => { const m = createMatch({ id: `p${i}`, mode: 'creation_race', seed: `p${i}`, salt: 's', config: ONLINE_CONFIG.creation_race, now: 0 }); join(m, P('a'), 1); join(m, { ...P('npc-creation_race'), provenance: 'LOCAL_SIMULATION', practice: true }, 2); tick(m, m.phaseEndsAt!); submit(m, 'a', 'o-a', horse(), 9_000); submit(m, 'npc-creation_race', 'o-npc-creation_race', horse({ speed: 0, stamina: 0, agility: 0, stability: 0 }), 9_001); applyResult(m, (id) => (id === 'a' ? st : undefined)); return m; };

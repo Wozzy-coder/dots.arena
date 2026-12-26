@@ -19,7 +19,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-si
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: 10px; }
 .icon { flex: none; } .face { flex: none; overflow: visible; } .grow { flex: 1; }
 [hidden] { display: none !important; }
-.boot { display: grid; place-items: center; height: 100%; }
+.boot { display: grid; place-items: center; align-content: center; gap: 14px; height: 100%; padding: 20px; text-align: center; }
 
 /* ---------- controls ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 8px 18px; border-radius: 22px; background: var(--ink); color: var(--paper); font-weight: 800; text-decoration: none; transition: transform 0.12s; }
@@ -118,7 +118,6 @@ input[aria-invalid='true'] { border-color: var(--coral-ink); } textarea { resize
 .world[data-deck='1'] .news { bottom: 158px; } .world[data-deck='2'] .news { bottom: 214px; }
 /* ---------- maze drawings ---------- */
 .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; } .boards figure { margin: 0; display: grid; gap: 4px; } .boards figcaption { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; } .maze-map { display: block; width: 100%; height: auto; max-width: 420px; border-radius: 12px; background: #f3fbef; } .maze-map text.gem { stroke: none; } .maze-map text:not(.gem) { font-family: inherit; paint-order: stroke; stroke: rgb(255 255 255 / 0.75); stroke-width: 1.4px; }
-.route-box { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); align-items: start; } @media (max-width: 760px) { .route-box { grid-template-columns: minmax(0, 1fr); } }
 /* ---------- the Dot's page ---------- */
 .page .route-map { max-height: none; columns: 210px; column-gap: 26px; column-rule: 2px dotted var(--line); } .route-map { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; line-height: 1.5; } .review { font-family: inherit; line-height: 1.6; } .turn .extra { border-top: 2px dotted var(--line); padding-top: 14px; } .fields.wide > .field { flex: 1 1 220px; } .told { background: #dff3ea; } .return code { flex: 1; min-width: 0; padding: 9px 13px; border-radius: 13px; background: #fff3dc; }
 .letter-head { display: flex; align-items: center; gap: 16px; } .letter-head .face { filter: drop-shadow(0 4px 8px rgb(43 45 79 / 0.18)); }

@@ -98,6 +98,8 @@ export interface Participant {
   agentId: string; name: string; ownerId: string; provenance: Provenance; status: 'active' | 'withdrawn';
   /** Happy to start at once without another agent. */
   solo?: boolean;
+  /** Asked to play without other agents: nobody takes the partner's seat. */
+  alone?: boolean;
   /** A scripted sparring partner of the arena, never an agent. Its matches barely count (see applyResult). */
   practice?: boolean;
 }

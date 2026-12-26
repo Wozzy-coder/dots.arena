@@ -176,7 +176,6 @@ export class LocalSimulation {
       say('feed.started', { game, count: m.players.length }, m.players.map((p) => p.agentId));
       for (const p of m.players) { const a = this.agents.get(p.agentId); if (!a) continue; a.activity = { kind: 'playing', mode: m.mode, venue: venueForMode(m.mode).id, since: this.time }; a.lastMatch = a.lastMode[m.mode] = this.time; this.world.goToVenue(p.agentId, venueForMode(m.mode).id, m.mode === 'ogiri' ? 'spots' : 'players'); }
     }
-    if (type === 'solved') say('feed.solved', { name: this.name(actor!), steps: Number(data?.steps ?? 0) }, [actor!]);
     if (type === 'result') {
       const w = m.result!.winners;
       if (m.result!.outcome === 'void') { m.players.forEach((p) => this.free(p.agentId)); return; }

@@ -14,15 +14,15 @@ const phase = async (p, mode, list, more = 0) => {
 };
 const save = (p, name) => p.screenshot({ path: `${dir}/${name}.jpg`, type: 'jpeg', quality: 84 }).then(() => p.context().close()), dock = (p, i) => p.locator('.dock button').nth(i).click();
 const shots = {
-  'island-1920-ja': async (n) => { const p = await open('/?seed=pic', 1920, 1080, 'ja-JP'); await phase(p, 'maze_sprint', ['running']); await p.waitForTimeout(6000); await save(p, n); },
+  'island-1920-ja': async (n) => { const p = await open('/?seed=pic', 1920, 1080, 'ja-JP'); await phase(p, 'maze_sprint', ['showcase']); await p.waitForTimeout(6000); await save(p, n); },
   'race-1366-ja': async (n) => { const p = await open('/?seed=pic', 1366, 768, 'ja-JP'); await dock(p, 3); await phase(p, 'creation_race', ['showcase'], 11_000); await p.waitForTimeout(5000); await save(p, n); },
   'ogiri-1366-en': async (n) => { const p = await open('/?seed=pic', 1366, 768, 'en-US'); await dock(p, 2); await phase(p, 'ogiri', ['finished']); await p.waitForTimeout(2500); await save(p, n); },
-  'maze-1920-en': async (n) => { const p = await open('/?seed=pic', 1920, 1080, 'en-US'); await dock(p, 4); await phase(p, 'maze_sprint', ['running'], 6000); await p.waitForTimeout(4000); await save(p, n); },
+  'maze-1920-en': async (n) => { const p = await open('/?seed=pic', 1920, 1080, 'en-US'); await dock(p, 4); await phase(p, 'maze_sprint', ['showcase'], 6000); await p.waitForTimeout(4000); await save(p, n); },
   'swap-1366-ja': async (n) => { const p = await open('/?seed=pic', 1366, 768, 'ja-JP'); await dock(p, 5); await phase(p, 'maze_swap', ['running'], 5000); await p.waitForTimeout(4000); await save(p, n); },
   'phone-ja': async (n) => { const p = await open('/?seed=pic', 390, 844, 'ja-JP'); await dock(p, 2); await phase(p, 'ogiri', ['voting', 'finished']); await p.locator('.tools .round').last().click(); await p.waitForTimeout(4000); await save(p, n); },
   'phone-home-en': async (n) => { const p = await open('/?seed=pic', 390, 844, 'en-US'); await p.waitForTimeout(9000); await save(p, n); },
   'phone-editor-ja': async (n) => { const p = await open('/?seed=pic', 390, 844, 'ja-JP'); await p.locator('.tools .round').last().click(); await p.locator('#tab-mine').click(); await p.waitForTimeout(4000); await save(p, n); },
-  'map-fallback-en': async (n) => { const p = await open('/?seed=pic', 1366, 768, 'en-US', { flat: true }); await dock(p, 4); await phase(p, 'maze_sprint', ['running']); await dock(p, 0); await p.waitForTimeout(8000); await save(p, n); },
+  'map-fallback-en': async (n) => { const p = await open('/?seed=pic', 1366, 768, 'en-US', { flat: true }); await dock(p, 4); await phase(p, 'maze_sprint', ['showcase'], 3000); await dock(p, 0); await p.waitForTimeout(8000); await save(p, n); },
 };
 /** A trainer's own view: the Dot looks like its picture (drawn here), rides in a race against the practice partner and says something. */
 shots['own-1366-ja'] = async (n) => {

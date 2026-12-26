@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import type { Avatar } from '../../shared/types';
 import { SPRINT_BOARD, STAGE, SWAP_BOARDS, VENUES, venueAt, type VenueId } from '../../shared/world/map';
 import { AvatarModel, type Pose } from './avatars';
-import { COUNTDOWN_MS, courseOf, displaysOf, type Display } from './display';
+import { COUNTDOWN_MS, courseOf, displaysOf, engagedIn, type Display } from './display';
 import type { EngineEvents, EngineOptions, EngineText, FrameInput, Insets, Quality, ViewEngine } from './engine';
 import { makeIsland, makeSky, makeWater } from './island';
 import { Rig, type CamMode, type Look, type Shot } from './rig';
 import { clear } from './solid';
 import { MazeView, Particles, RaceView, type Placement } from './venues';
 
-interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; seen: number; stage: boolean }
+interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; seen: number; moved: number; stage: boolean }
 const FALLBACK: Avatar = { shape: 'round', color: '#c9c3d8', accent: '#fff1d6', eyes: 'dot', accessory: 'none', image: null };
 const V = new THREE.Vector3(), el = (cls: string, parent: HTMLElement, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.append(e); return e; };
 export function webglAvailable() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2')); } catch { return false; } }
@@ -59,7 +59,7 @@ export class Scene3D implements ViewEngine {
   private actor(key: string, avatar: Avatar, at: { x: number; y: number; z: number }) {
     let a = this.actors.get(key); const k = JSON.stringify(avatar);
     if (a && a.model.key !== k) { a.model.dispose(); a.model = new AvatarModel(avatar); this.scene.add(a.model.root); a.saddle = null; }
-    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', seen: 0, stage: false }; this.scene.add(a.model.root); this.actors.set(key, a); }
+    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', seen: 0, moved: -9, stage: false }; this.scene.add(a.model.root); this.actors.set(key, a); }
     return a;
   }
   cheer(id: string) { const a = this.actors.get(id); if (a) { const p = this.world(a, 1.9); this.fx.hearts(p.x, p.y, p.z); } }
@@ -68,10 +68,9 @@ export class Scene3D implements ViewEngine {
   frame(f: FrameInput) { const t = performance.now(); this.draw(f); this.cpu += (performance.now() - t - this.cpu) * 0.05; }
   private draw(f: FrameInput) {
     const dt = Math.min(f.dt, 0.1), still = this.opt.still, { snap } = f; this.time += dt; this.n++; this.adapt(f.dt);
-    const D = displaysOf(snap.matches, f.clock, f.replay, f.focus), place = new Map<string, Placement>(), views = new Map(snap.agents.map((a) => [a.id, a])), busy = new Map<string, string>(); this.replaying = !!f.replay;
-    for (const m of snap.matches) if (!['showcase', 'finished', 'void'].includes(m.phase)) for (const p of m.players) if (p.status === 'active') busy.set(p.agentId, m.id);
-    // A decided match holds nobody back: once the winner is known its players walk on, and whoever already plays elsewhere is only a likeness in the broadcast.
-    const by = (d: Display | null) => (id: string, p: Placement) => { if (!d) return; const { match: m, replay } = d; if (!replay && m.phase === 'finished' && f.clock - (m.finishedAt ?? 0) > (m.mode === 'ogiri' ? 12_000 : 4000)) return; const like = replay || (['showcase', 'finished'].includes(m.phase) && (busy.get(id) ?? m.id) !== m.id); if (replay || views.has(id)) place.set((like ? 'r:' : '') + id, p); };
+    const D = displaysOf(snap.matches, f.clock, f.replay, f.focus, f.star), place = new Map<string, Placement>(), views = new Map(snap.agents.map((a) => [a.id, a])), busy = engagedIn(snap.matches); this.replaying = !!f.replay;
+    // A match holds nobody back who has done their part: whoever already plays elsewhere is only a likeness here.
+    const by = (d: Display | null) => (id: string, p: Placement) => { if (!d) return; const { match: m, replay } = d; if (!replay && m.phase === 'finished' && f.clock - (m.finishedAt ?? 0) > (m.mode === 'ogiri' ? 12_000 : 4000)) return; const like = replay || (busy.get(id) ?? m.id) !== m.id; if (replay || views.has(id)) place.set((like ? 'r:' : '') + id, p); };
     this.race.update(D.creation_race, dt, still, by(D.creation_race)); this.maze.update(D.maze_sprint, this.time, dt, still, by(D.maze_sprint)); this.garden.update(D.maze_swap, this.time, dt, still, by(D.maze_swap));
     const og = D.ogiri, m = og?.match; if (m && m.phase !== 'lobby' && m.phase !== 'void') m.players.forEach((p, i) => { const s = VENUES.stage.players[i % 5]!, over = m.phase === 'finished', won = over && m.result?.winners.includes(p.agentId); by(og)(p.agentId, { x: s.x, y: 0.96, z: s.z, heading: Math.PI / 2, scale: 1.12, stage: true, pose: { moving: false, emote: won ? 'dance' : m.phase === 'answering' ? (p.submitted ? 'cheer' : 'think') : over ? 'laugh' : null } }); });
     // From far away everyone is drawn larger, like pieces on a board; purely visual.
@@ -83,7 +82,7 @@ export class Scene3D implements ViewEngine {
       const v = views.get(key.replace(/^r:/, '')), ghost = key.startsWith('r:'), p = place.get(key), a = this.actor(key, v?.avatar ?? f.replay?.looks?.[key.replace(/^r:/, '')] ?? FALLBACK, p ?? { x: v!.x, y: 0, z: v!.z });
       const tx = p?.x ?? v!.x, ty = p?.y ?? 0, tz = p?.z ?? v!.z, th = p?.heading ?? v!.heading, d = Math.hypot(tx - a.x, tz - a.z), k = p?.glide && d < 3 ? 1 : 1 - Math.exp(-dt * (d > 4 && !still ? 5 : 11)); a.seen = this.n; a.stage = !!p?.stage;
       if (d > 45 || (still && d > 3)) { a.x = tx; a.z = tz; a.y = ty; } else { a.x += (tx - a.x) * k; a.z += (tz - a.z) * k; const hop = p && d > 1.2 ? Math.min(2.4, d * 0.4) : 0; a.y += (ty + hop - a.y) * k; } a.h += Math.atan2(Math.sin(th - a.h), Math.cos(th - a.h)) * Math.min(1, dt * 10); a.s += ((p?.scale ?? 1) * (p ? 1 + (big - 1) * 0.45 : big) - a.s) * Math.min(1, dt * 8);
-      a.pose = p?.pose ?? { moving: v!.moving, emote: v!.emote }; if (p && !ghost && v!.emote && !p.pose.emote && !p.pose.seated) a.pose = { ...p.pose, emote: v!.emote };
+      a.pose = p?.pose ?? { moving: v!.moving, emote: v!.emote }; if (a.pose.moving) a.moved = this.time; if (p && !ghost && v!.emote && !p.pose.emote && !p.pose.seated) a.pose = { ...p.pose, emote: v!.emote };
       const root = a.model.root, saddle = p?.saddle ?? null; if (saddle !== a.saddle) { a.saddle = saddle; (saddle ?? this.scene).add(root); }
       a.model.update(dt, this.time, a.pose, still); if (saddle) { root.position.set(0, 0, 0); root.rotation.y = 0; root.scale.setScalar(1); } else { root.position.set(a.x, a.y + root.position.y, a.z); root.scale.setScalar(a.s); }
       root.rotation.set(0, saddle ? 0 : a.h, 0, 'YXZ'); if (a.model.figure && !(key === seen && this.rig.look === 'behind')) this.present(a, saddle ? this.headingOf(key) : null); root.visible = !(key === seen && this.rig.look === 'eyes');
@@ -94,8 +93,8 @@ export class Scene3D implements ViewEngine {
     const who = seen ? this.actors.get(seen) : undefined, look = who ? this.rig.look : 'orbit', fov = look === 'eyes' ? 62 : look === 'behind' ? 46 : 34, near = look === 'eyes' ? 0.08 : 0.5; if (fov !== this.rig.fov || near !== this.rig.camera.near) { this.rig.fov = fov; this.rig.camera.near = near; this.resize(); }
     if (who && look === 'eyes') { const h = this.headingOf(seen!, true), p = this.world(who, who.saddle ? 1.3 : who.s < 0.9 ? 0.95 : 1.25); this.rig.through(dt, { x: p.x + Math.sin(h) * 0.35 * who.s, y: p.y, z: p.z + Math.cos(h) * 0.35 * who.s, h }); } else this.rig.update(dt, this.shot(D)); this.light(); this.r.render(this.scene, this.rig.camera); this.drawLabels(f, D, views);
   }
-  /** The actor the camera follows. During a replay that is the player of the replay; while a race of somebody who is already thinking about the next game is still on air, it is the rider. */
-  private followed() { const m = this.rig.mode; if (!m.startsWith('agent:')) return null; const id = m.slice(6), like = `r:${id}`; return this.actors.has(like) && (this.replaying || this.actors.get(like)!.saddle) ? like : this.actors.has(id) ? id : this.actors.has(like) ? like : null; }
+  /** The actor the camera follows. During a replay that is the player of the replay; while somebody who already thinks about the next game is still seen riding or walking through a maze, it is that likeness. */
+  private followed() { const m = this.rig.mode; if (!m.startsWith('agent:')) return null; const id = m.slice(6), like = `r:${id}`, g = this.actors.get(like); return g && (this.replaying || g.saddle || this.time - g.moved < 1.5) ? like : this.actors.has(id) ? id : g ? like : null; }
   /** Direction of the body, or where a rider looks: a little further along the bend. */
   private headingOf(key: string, look = false) { const a = this.actors.get(key), r = a?.saddle && this.race.runners.find((x) => x.agentId === key.replace(/^r:/, '')); return r ? (look ? r.ahead : r.heading) : a?.h ?? 0; }
   /** A picture is flat by nature: it turns its face to the audience and leans back when it is watched from above, so it can always be recognised. */
@@ -124,7 +123,7 @@ export class Scene3D implements ViewEngine {
   private drawLabels(f: FrameInput, D: ReturnType<typeof displaysOf>, views: Map<string, FrameInput['snap']['agents'][number]>) {
     this.occupied = []; const { mode } = this.rig, follow = this.followed(), cam = this.rig.camera.position, r = this.rig.cur.r, far = r > 58 && !follow, small = this.w <= 700;
     const list = [...this.actors].map(([k, a]) => {
-      const ghost = k.startsWith('r:'), id = ghost ? k.slice(2) : k, v = views.get(id), line = ghost ? null : v?.bubble, og = D.ogiri; let text = line ? line.text ?? (line.msg ? this.tx.msg(line.msg) : '') : '', think = false;
+      const ghost = k.startsWith('r:'), id = ghost ? k.slice(2) : k, v = views.get(id), line = ghost && far ? null : v?.bubble, og = D.ogiri; let text = line ? line.text ?? (line.msg ? this.tx.msg(line.msg) : '') : '', think = false;
       if (a.stage && og?.match.phase === 'finished' && mode === 'stage') text = og.match.ogiri?.entries.find((x) => x.agentId === id)?.answer ?? text;
       if (!text && !ghost && v?.thinking && !far) { text = '…'; think = true; }
       return { k, a, v, ghost, id, text, think, d: this.world(a, 1.75).distanceTo(cam) };

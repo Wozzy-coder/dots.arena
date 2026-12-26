@@ -47,7 +47,7 @@ export class MazeView {
   root = new THREE.Group(); private key = ''; private walls: THREE.InstancedMesh; private mud: THREE.InstancedMesh; private gems: THREE.InstancedMesh; private warps: THREE.InstancedMesh; private trail: THREE.InstancedMesh; private trailKey = ''; private ends: { goal: THREE.Group; start: THREE.Object3D }[] = []; private shown: Shown[] = []; private idle?: Maze; private facing = new Map<string, number>();
   constructor(private boards: readonly BoardGeo[], private o: { height: number; colors: string[]; scale: number; idle: keyof typeof IDLE }) {
     const n = boards.length * (2 * RUN_SIZE * RUN_SIZE + 2 * RUN_SIZE), mesh = (g: THREE.BufferGeometry, m: THREE.Material, count: number) => { const x = new THREE.InstancedMesh(g, m, count); x.count = 0; x.frustumCulled = false; this.root.add(x); return x; }, std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
-    this.walls = mesh(new RoundedBoxGeometry(1.26, o.height, 0.26, 2, 0.08), std('#ffffff', { roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true;
+    this.walls = mesh(new RoundedBoxGeometry(1.26, o.height, 0.26, 1, 0.08), std('#ffffff', { roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true;
     this.mud = mesh(new THREE.BoxGeometry(1, 0.05, 1), std('#b98d68', { roughness: 1 }), KINDS.mud); this.mud.receiveShadow = true; this.gems = mesh(new THREE.OctahedronGeometry(0.42, 0), std('#ff5d8f', { roughness: 0.25, emissive: '#ff5d8f', emissiveIntensity: 0.35, flatShading: true }), KINDS.gem); this.gems.castShadow = true;
     this.warps = mesh(new THREE.TorusGeometry(0.33, 0.09, 8, 26).rotateX(Math.PI / 2), std('#7a5cf0', { emissive: '#7a5cf0', emissiveIntensity: 0.6 }), 2 * boards.length); this.trail = mesh(new THREE.CylinderGeometry(1, 1, 0.03, 12), std('#ffffff'), KINDS.trail);
     for (let i = 0; i < boards.length; i++) { const goal = new THREE.Group(), add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => { const m = new THREE.Mesh(geo, std(color)); m.position.set(x, y, z); m.castShadow = true; goal.add(m); };
@@ -80,7 +80,7 @@ export class MazeView {
       runs.forEach((r, i) => {
         const step = steps[i]!, k = Math.max(0, order.indexOf(r.agentId)), q = pathAt(r.path, step), g = this.at(b, maze, q.x, q.y), off = shared ? ((k - (order.length - 1) / 2) / order.length) * g.c * 0.5 : 0, ended = step >= r.path.length - 1, done = ended && r.done;
         if (q.dx || q.dy) this.facing.set(r.agentId, Math.atan2(q.dx, q.dy)); const turn = this.facing.get(r.agentId) ?? (maze.e[0] ? 0 : Math.PI / 2);
-        place(r.agentId, { x: g.x + off, y: 0.14, z: g.z + off, heading: done ? 0 : turn, scale: this.o.scale, pose: { moving: !ended && r.path.length > 1 && step > 0, emote: done ? 'cheer' : ended && r.dnf ? 'surprised' : ended ? 'think' : null }, glide: true });
+        place(r.agentId, { x: g.x + off, y: 0.14, z: g.z + off, heading: done ? 0 : turn, scale: this.o.scale, pose: { moving: !ended && r.path.length > 1 && step > 0, emote: done ? 'cheer' : ended && r.dnf ? 'surprised' : ended && !m!.players[k]?.free ? 'think' : null }, glide: true });
         sig += `${r.agentId}${q.i};`; let last = ''; for (let j = Math.max(0, q.i - 400); j <= q.i; j++) { const c = r.path[j]!, id = `${c.x},${c.y}`; if (id === last) continue; last = id; const w = this.at(b, maze, c.x, c.y); dots.push([w.x + off, w.z + off, k, w.c]); }
       });
     }
