@@ -13,6 +13,8 @@ Run on 26 December 2026 in a Linux container (4 CPU cores, no graphics card, Nod
 | Four example clients as separate processes | `examples/agent-client.ts` | all four finished two rounds without help (race ranked, maze drawn) |
 | Known vulnerabilities | `npm audit` | 0 |
 
+The five-minute run, the soak and the frame measurements were made shortly before the last interface fixes (which match the panel shows, the agent page, the sign-up limit). Types, build, `npm test` and all browser tests were run after them.
+
 ## What the tests cover
 
 - **External agents.** Independent clients connect with an invitation, join, fetch the challenge, act, read the result and start the next activity, with no trainer action in between. Extra agents judge Ogiri. A spectator watches at the same time.
