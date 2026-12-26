@@ -4,12 +4,15 @@ import { planRoute, planTraps, type Maze } from '../games/maze';
 import { COURSES } from '../games/race';
 import { PROMPTS, type OgiriPrompt, type Style } from '../games/ogiri-content';
 import { HORSE_GEAR, HORSE_PATTERNS, zAction, zMode, type GameAction, type Horse, type Locale, type Mode } from '../types';
-import type { Persona } from './residents';
+import { allVenues, venueOf } from '../world/islands';
+import type { IslandId, VenueId } from '../world/terrain';
+import { POLICIES, type TurnObservation } from './policies';
+import type { Persona, Traits } from './residents';
 
 export const zIntent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('queue'), mode: zMode }),
   z.object({ kind: z.literal('watch'), mode: zMode }),
-  z.object({ kind: z.literal('visit'), venue: z.enum(['plaza', 'pier']) }),
+  z.object({ kind: z.literal('visit'), venue: z.string().refine((v) => !!venueOf(v)) }),
   z.object({ kind: z.literal('chat'), target: z.string() }),
   z.object({ kind: z.literal('emote'), emote: z.enum(['wave', 'cheer', 'dance', 'laugh', 'think', 'bow', 'surprised']) }),
   z.object({ kind: z.literal('wait') }),
@@ -20,12 +23,19 @@ export type Intent = z.infer<typeof zIntent>;
 export interface WorldObservation {
   type: 'world'; now: number; waitingFor: Mode | null; waitedMs: number;
   sinceMatchMs: number; sinceModeMs: Record<Mode, number>; sinceChatMs: number;
-  venues: { mode: Mode; joinable: boolean; waiting: number; live: boolean }[];
+  island: IslandId;
+  venues: { mode: Mode; venue: VenueId; here: boolean; joinable: boolean; waiting: number; needed: number; live: boolean }[];
   others: { id: string; distance: number; idle: boolean; affinity: number }[];
 }
 export type GameObservation =
   | { type: 'race'; courseId: string } | { type: 'ogiri'; promptId: string; used: string[]; taken: string[]; locale: Locale }
-  | { type: 'build'; ground: Maze; seed: string } | { type: 'solve'; maze: Maze };
+  | { type: 'build'; ground: Maze; seed: string } | { type: 'solve'; maze: Maze } | TurnObservation;
+
+/** How much a character likes each game. */
+const TASTE: Record<Mode, (t: Traits) => number> = {
+  creation_race: (t) => t.competitive, ogiri: (t) => (t.creative + t.sociable) / 2, maze_sprint: (t) => (t.curious + t.competitive) / 2, maze_swap: (t) => (t.curious + t.creative) / 2,
+  puzzles: (t) => (t.curious + t.calm) / 2, shootout: (t) => (t.competitive + 1 - t.calm) / 2, battle_royale: (t) => (t.competitive * 2 + 1 - t.calm) / 3, werewolf: (t) => (t.sociable + t.curious) / 2, debate: (t) => (t.sociable + t.competitive) / 2, quest: (t) => (t.sociable + t.calm) / 2,
+};
 
 /** Boundary every decision source must satisfy. Remote controllers are asynchronous and never silently replaced by this one. */
 export interface Controller { decide(o: WorldObservation, rng: Rng): Intent; act(o: GameObservation, rng: Rng): GameAction }
@@ -35,23 +45,23 @@ export class LocalController implements Controller {
 
   decide(o: WorldObservation, rng: Rng): Intent {
     const { traits: t } = this.p, opts: { i: Intent; w: number }[] = [];
-    if (o.waitingFor) return o.waitedMs > 45_000 && rng.chance(0.5) ? { kind: 'leave_queue' } : { kind: 'wait' };
+    if (o.waitingFor) return o.waitedMs > 60_000 && rng.chance(0.5) ? { kind: 'leave_queue' } : { kind: 'wait' };
     const hunger = Math.min(3, o.sinceMatchMs / 40_000); // guarantees nobody is starved of play
     for (const v of o.venues) {
-      const taste = { creation_race: t.competitive, ogiri: (t.creative + t.sociable) / 2, maze_sprint: (t.curious + t.competitive) / 2, maze_swap: (t.curious + t.creative) / 2 }[v.mode];
-      const fresh = Math.min(1, o.sinceModeMs[v.mode] / 150_000);
-      if (v.joinable) opts.push({ i: { kind: 'queue', mode: v.mode }, w: (0.25 + taste) * (0.25 + fresh) * (1 + hunger) * (v.waiting > 0 ? 3 : 1) });
-      if (v.live) opts.push({ i: { kind: 'watch', mode: v.mode }, w: 0.35 + 0.4 * t.calm });
+      const taste = TASTE[v.mode](t), fresh = Math.min(1, o.sinceModeMs[v.mode] / 150_000);
+      // A game that is only one or two players short is an invitation. Another island is a trip, so it weighs a little less.
+      if (v.joinable) opts.push({ i: { kind: 'queue', mode: v.mode }, w: (0.25 + taste) * (0.25 + fresh) * (1 + hunger) * (v.waiting > 0 ? 2 + 3 / Math.max(1, v.needed - v.waiting) : 1) * (v.here ? 1.25 : 1) });
+      if (v.live) opts.push({ i: { kind: 'watch', mode: v.mode }, w: (0.35 + 0.4 * t.calm) * (v.here ? 1 : 0.4) });
     }
     const chatFresh = Math.min(1, o.sinceChatMs / 25_000);
     for (const n of o.others) if (n.idle && n.distance < 26) opts.push({ i: { kind: 'chat', target: n.id }, w: t.sociable * chatFresh * (0.8 + n.affinity) / (1 + n.distance / 14) });
-    opts.push({ i: { kind: 'visit', venue: 'plaza' }, w: 0.25 }, { i: { kind: 'visit', venue: 'pier' }, w: 0.15 + 0.35 * t.calm });
+    for (const v of allVenues()) if (!v.modes.length) opts.push({ i: { kind: 'visit', venue: v.id }, w: (v.kind === 'plaza' ? 0.2 : 0.07 + 0.12 * t.calm) * (v.island === o.island ? 1 : 0.25 + 0.3 * t.curious) });
     opts.push({ i: { kind: 'emote', emote: rng.pick(['wave', 'dance', 'think', 'laugh'] as const) }, w: 0.15 });
     return rng.weighted(opts, (x) => x.w).i;
   }
 
-  act(o: GameObservation, rng: Rng): GameAction { return zAction.parse(this.raw(o, rng)); }
-  private raw(o: GameObservation, rng: Rng): unknown {
+  act(o: GameObservation, rng: Rng): GameAction { return zAction.parse(o.type === 'turn' ? POLICIES[o.mode](o, this.p, rng) : this.raw(o, rng)); }
+  private raw(o: Exclude<GameObservation, TurnObservation>, rng: Rng): unknown {
     if (o.type === 'race') return { type: 'submit_horse', horse: this.horse(o.courseId, rng) };
     if (o.type === 'ogiri') return { type: 'submit_answer', answer: this.joke(PROMPTS.find((p) => p.id === o.promptId)!, o, rng).text[o.locale] };
     if (o.type === 'build') return { type: 'design_maze', ...planTraps(o.ground, o.seed, 6 + rng.int(14)) };

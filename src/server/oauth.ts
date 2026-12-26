@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import express, { Router, type Request } from 'express';
 import { z } from 'zod';
 import { cleanText } from '../shared/types';
-import { SCOPES, type Arena, type Scope } from './arena';
+import type { Arena } from './arena';
+import { SCOPES, scopesOf, type Scope } from './scopes';
 import { ArenaError, digest, newId, token } from './security';
 
 const zRedirect = z.string().max(500).refine((u) => { try { const x = new URL(u); return !x.hash && (x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname))); } catch { return false; } });
@@ -26,7 +27,7 @@ export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameO
     arena.limiter.take(`reg:${q.ip}`, 5, 20);
     const p = z.object({ redirect_uris: z.array(zRedirect).min(1).max(10), client_name: z.string().max(200).optional() }).safeParse(q.body);
     if (!p.success) return void res.status(400).json({ error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https or loopback http' });
-    const id = newId('cli'), name = cleanText(p.data.client_name ?? 'MCP client').slice(0, 60); db.run('INSERT INTO oauth_clients VALUES (?,?,?,?)', id, name, JSON.stringify(p.data.redirect_uris), Date.now());
+    const id = newId('cli'), name = cleanText(p.data.client_name ?? 'MCP client').slice(0, 60); db.run('INSERT INTO oauth_clients (id,name,redirect_uris,created_at) VALUES (?,?,?,?)', id, name, JSON.stringify(p.data.redirect_uris), Date.now());
     cors(res).status(201).json({ client_id: id, client_id_issued_at: Math.floor(Date.now() / 1000), client_name: name, redirect_uris: p.data.redirect_uris, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] });
   });
   r.get('/oauth/authorize', (q, res) => {
@@ -38,7 +39,7 @@ export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameO
     if (s('response_type') !== 'code') return fail('unsupported_response_type');
     if (s('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(s('code_challenge') ?? '')) return fail('invalid_request');
     if (s('resource') && s('resource')!.replace(/\/$/, '') !== resource && s('resource')!.replace(/\/$/, '') !== base) return fail('invalid_target');
-    const id = token('req', 18); db.run('INSERT INTO oauth_requests VALUES (?,?,?,?,?,?,?)', id, s('client_id')!, uri, s('state') ?? null, s('code_challenge')!, JSON.stringify(parseScopes(s('scope'))), Date.now() + 900_000);
+    const id = token('req', 18); db.run('INSERT INTO oauth_requests (id,client_id,redirect_uri,state,challenge,scopes,expires_at) VALUES (?,?,?,?,?,?,?)', id, s('client_id')!, uri, s('state') ?? null, s('code_challenge')!, JSON.stringify(parseScopes(s('scope'))), Date.now() + 900_000);
     res.redirect(302, `/authorize?request=${id}`);
   });
   const pending = (id: string) => { const x = db.get<{ id: string; client_id: string; redirect_uri: string; state: string | null; challenge: string; scopes: string; name: string }>('SELECT r.*, c.name FROM oauth_requests r JOIN oauth_clients c ON c.id=r.client_id WHERE r.id=? AND r.expires_at>?', id, Date.now()); if (!x) throw new ArenaError('request_expired', 410); return x; };
@@ -51,7 +52,7 @@ export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameO
     else {
       if (arena.ownAgent(t, p.agent_id).row.status === 'stopped') throw new ArenaError('agent_stopped', 409);
       const allowed = (JSON.parse(x.scopes) as Scope[]).filter((s) => p.scopes.includes(s)), grant = arena.createGrant(p.agent_id, allowed.length ? allowed : ['observe'], p.days, p.daily_actions, 'oauth', x.name), code = token('code');
-      db.run('INSERT INTO oauth_codes VALUES (?,?,?,?,?,?,NULL)', digest(code), grant, x.client_id, x.redirect_uri, x.challenge, Date.now() + 120_000); arena.audit(`trainer:${t}`, 'oauth.approved', p.agent_id, { client: x.name, scopes: allowed });
+      db.run('INSERT INTO oauth_codes (code_hash,grant_id,client_id,redirect_uri,challenge,expires_at) VALUES (?,?,?,?,?,?)', digest(code), grant, x.client_id, x.redirect_uri, x.challenge, Date.now() + 120_000); arena.audit(`trainer:${t}`, 'oauth.approved', p.agent_id, { client: x.name, scopes: allowed });
       u.searchParams.set('code', code);
     }
     db.run('DELETE FROM oauth_requests WHERE id=?', x.id); res.json({ redirect: u.href });
@@ -59,7 +60,7 @@ export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameO
   r.post('/oauth/token', form, (q, res) => {
     cors(res); arena.limiter.take(`tok:${q.ip}`, 60, 60); const b = (q.body ?? {}) as Record<string, string>, bad = (error: string) => void res.status(400).json({ error });
     if (b.resource && ![resource, base].includes(b.resource.replace(/\/$/, ''))) return bad('invalid_target');
-    const issue = (grant: string, client: string) => { const s = arena.issueSession(grant, 'mcp', { clientId: client, clientName: db.get<{ name: string }>('SELECT name FROM oauth_clients WHERE id=?', client)?.name, refresh: true, ttl: cfg.oauthAccessMs }); const g = db.get<{ scopes: string }>('SELECT scopes FROM grants WHERE id=?', grant)!; res.json({ access_token: s.access, token_type: 'Bearer', expires_in: Math.floor((s.expiresAt - Date.now()) / 1000), refresh_token: s.refresh, scope: (JSON.parse(g.scopes) as string[]).join(' ') }); };
+    const issue = (grant: string, client: string) => { const s = arena.issueSession(grant, 'mcp', { clientId: client, clientName: db.get<{ name: string }>('SELECT name FROM oauth_clients WHERE id=?', client)?.name, refresh: true, ttl: cfg.oauthAccessMs }); const g = db.get<{ scopes: string; scopes_version: number }>('SELECT scopes,scopes_version FROM grants WHERE id=?', grant)!; res.json({ access_token: s.access, token_type: 'Bearer', expires_in: Math.floor((s.expiresAt - Date.now()) / 1000), refresh_token: s.refresh, scope: scopesOf(g.scopes, g.scopes_version).join(' ') }); };
     if (b.grant_type === 'authorization_code') {
       const h = digest(b.code ?? ''), c = db.get<{ grant_id: string; client_id: string; redirect_uri: string; challenge: string; expires_at: number; used_at: number | null }>('SELECT * FROM oauth_codes WHERE code_hash=?', h);
       if (!c) return bad('invalid_grant');
@@ -72,7 +73,7 @@ export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameO
       if (used) { arena.revokeGrant(used.grant_id); return bad('invalid_grant'); }
       const s = db.get<{ id: string; grant_id: string; client_id: string; revoked_at: number | null; ge: number; gr: number | null }>('SELECT s.*, g.expires_at ge, g.revoked_at gr FROM agent_sessions s JOIN grants g ON g.id=s.grant_id WHERE s.refresh_hash=?', h);
       if (!s || s.revoked_at || s.gr || s.ge < Date.now() || s.client_id !== b.client_id) return bad('invalid_grant');
-      return db.tx(() => { db.run('INSERT INTO used_refresh VALUES (?,?)', h, s.grant_id); db.run('UPDATE agent_sessions SET revoked_at=? WHERE id=?', Date.now(), s.id); issue(s.grant_id, s.client_id); });
+      return db.tx(() => { db.run('INSERT INTO used_refresh (refresh_hash,grant_id) VALUES (?,?)', h, s.grant_id); db.run('UPDATE agent_sessions SET revoked_at=? WHERE id=?', Date.now(), s.id); issue(s.grant_id, s.client_id); });
     }
     bad('unsupported_grant_type');
   });

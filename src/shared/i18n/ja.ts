@@ -88,7 +88,7 @@ export const ja: Record<Key, string> = {
   'activity.partner': '練習相手をしている',
   'resident.partner': '相手がいないときに試合に付き合う、島のロボット。決まったプログラムで動きます。',
   'match.practice': '練習相手',
-  'outcome.practice': '練習相手との試合。レートへの影響は小さく、上限は1100です。',
+  'outcome.practice': '練習相手との試合。別に記録され、レートは動きません。',
   'ogiri.aiJudging': 'AI審査員が採点中', 'ogiri.aiJudge': 'AI審査員',
   'maze.building': '全員が、この同じ迷路に罠を仕掛けています。', 'maze.planning': '考え中', 'maze.legend': 'ピンク：宝石（3つ集めて出口へ）　茶色：ぬかるみ（コスト3倍）', 'maze.legendWarp': '紫の輪：ワープ',
   'cam.dot': 'Dotの視点', 'cam.look': '視点', 'cam.look.orbit': 'まわり', 'cam.look.behind': '後ろ（TPS）', 'cam.look.eyes': '主観',

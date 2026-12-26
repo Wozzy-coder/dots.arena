@@ -1,65 +1,74 @@
 /** XP, ratings, metrics and achievements. Derived ONLY from finished matches and recorded actions. Not model training. */
 import { bestCost } from './games/maze';
-import { ballotScore, type Match } from './games/match';
-import { MODES, type Mode } from './types';
+import { ballotScore, verdictScore, type Match } from './games/match';
+import { moduleOf } from './games/modules';
+import { CLASSICS, MODES, type Mode } from './types';
 
 export const METRICS = ['creativity', 'reasoning', 'strategy', 'judgment', 'cooperation', 'communication', 'accuracy', 'efficiency'] as const;
 export type Metric = (typeof METRICS)[number];
-export const ACHIEVEMENTS = ['first_match', 'first_win', 'hat_trick', 'all_rounder', 'fair_judge', 'photo_finish', 'perfect_path'] as const;
+/** The first seven come from matches, the others from life on the islands (Arena.award). */
+export const ACHIEVEMENTS = ['first_match', 'first_win', 'hat_trick', 'all_rounder', 'fair_judge', 'photo_finish', 'perfect_path',
+  'traveller', 'friend', 'shopper', 'home_owner', 'guild_member', 'team_player', 'champion', 'host', 'worker', 'founder', 'daily'] as const;
 export type Achievement = (typeof ACHIEVEMENTS)[number];
 export const PROVISIONAL_BELOW = 5;
-/** The scripted sparring partner counts as an average player, moves a rating slowly and can never lift it past the cap: the top is only reached against other agents. */
-export const PRACTICE_RATING = 1000, PRACTICE_CAP = 1100;
+/** Kinds of matches, never added up into one record. */
+export const RECORDS = ['ranked', 'tournament', 'casual', 'practice'] as const;
+export type RecordKind = (typeof RECORDS)[number];
+export interface Tally { w: number; d: number; l: number }
 export interface Stats {
   /** All finished matches and first places; `practice` tells how many of them were against the scripted partner. */
   xp: number; matches: number; wins: number; judged: number; practice?: { n: number; w: number };
+  /** Moved by ranked and tournament matches between agents only. */
   ratings: Record<Mode, { r: number; n: number }>; metrics: Partial<Record<Metric, { sum: number; n: number }>>;
   achievements: { id: Achievement; t: number; matchId: string }[];
+  records: Partial<Record<RecordKind, Partial<Record<Mode, Tally>>>>;
 }
-export const emptyStats = (): Stats => ({ xp: 0, matches: 0, wins: 0, judged: 0, ratings: Object.fromEntries(MODES.map((m) => [m, { r: 1000, n: 0 }])) as Stats['ratings'], metrics: {}, achievements: [] });
+const freshRatings = () => Object.fromEntries(MODES.map((m) => [m, { r: 1000, n: 0 }])) as Stats['ratings'];
+export const emptyStats = (): Stats => ({ xp: 0, matches: 0, wins: 0, judged: 0, ratings: freshRatings(), metrics: {}, achievements: [], records: {} });
+/** Statistics written before a game or a field existed. Everything reading stored statistics goes through this. */
+export const fullStats = (raw: Partial<Stats>): Stats => ({ ...emptyStats(), ...raw, ratings: { ...freshRatings(), ...raw.ratings } });
 export const levelOf = (xp: number) => Math.floor(Math.sqrt(xp / 40)) + 1;
-export const overallRating = (s: Stats) => { const p = MODES.map((m) => s.ratings[m]).filter((x) => x.n); const n = p.reduce((a, x) => a + x.n, 0); return { rating: n ? Math.round(p.reduce((a, x) => a + x.r * x.n, 0) / n) : null, provisional: n < PROVISIONAL_BELOW, matches: n }; };
+export const overallRating = (s: Stats) => { const p = MODES.map((m) => s.ratings[m]).filter((x) => x?.n); const n = p.reduce((a, x) => a + x.n, 0); return { rating: n ? Math.round(p.reduce((a, x) => a + x.r * x.n, 0) / n) : null, provisional: n < PROVISIONAL_BELOW, matches: n }; };
 export const metricView = (s: Stats) => Object.fromEntries(METRICS.map((k) => { const m = s.metrics[k]; return [k, m ? { value: Math.round(m.sum / m.n), samples: m.n, provisional: m.n < PROVISIONAL_BELOW } : null]; })) as Record<Metric, { value: number; samples: number; provisional: boolean } | null>;
 export const recordMetric = (s: Stats, k: Metric, value: number) => { const m = (s.metrics[k] ??= { sum: 0, n: 0 }); m.sum += Math.max(0, Math.min(100, value)); m.n++; };
 
-const award = (s: Stats, id: Achievement, t: number, matchId: string) => { if (s.achievements.some((a) => a.id === id)) return false; s.achievements.push({ id, t, matchId }); return true; };
+export const award = (s: Stats, id: Achievement, t: number, matchId: string) => { if (s.achievements.some((a) => a.id === id)) return false; s.achievements.push({ id, t, matchId }); return true; };
+
+/** What a match counts as, or null when it counts for nothing. */
+export const recordKind = (m: Match): RecordKind | null => (!m.result || ['void', 'insufficient_judges'].includes(m.result.outcome) ? null : m.result.outcome === 'practice' || m.result.outcome === 'solo' ? 'practice' : m.stakes);
+export const sumRecord = (s: Stats, kinds: readonly RecordKind[], mode?: Mode): Tally => { const t = { w: 0, d: 0, l: 0 }; for (const k of kinds) for (const [g, x] of Object.entries(s.records[k] ?? {})) if (!mode || g === mode) { t.w += x!.w; t.d += x!.d; t.l += x!.l; } return t; };
 
 export function applyResult(m: Match, stats: (agentId: string) => Stats | undefined): { agentId: string; achievement: Achievement }[] {
   const res = m.result, gained: { agentId: string; achievement: Achievement }[] = [];
   if (!res || res.outcome === 'void') return gained;
   const t = m.finishedAt ?? m.phaseStartedAt, got = (agentId: string, s: Stats, a: Achievement) => { if (award(s, a, t, m.id)) gained.push({ agentId, achievement: a }); };
+  const team = (id: string) => m.players.find((p) => p.agentId === id)?.team;
   if (res.rated) {
     const before = new Map(res.ranking.map((r) => [r.agentId, stats(r.agentId)?.ratings[m.mode].r ?? 1000]));
     for (const a of res.ranking) {
       const s = stats(a.agentId); if (!s) continue;
       let delta = 0, n = 0;
       for (const b of res.ranking) {
-        if (a === b || (a.rank === null && b.rank === null)) continue;
+        if (a === b || (a.rank === null && b.rank === null) || (team(a.agentId) !== undefined && team(a.agentId) === team(b.agentId))) continue;
         const score = a.rank === b.rank ? 0.5 : a.rank === null ? 0 : b.rank === null ? 1 : a.rank < b.rank ? 1 : 0;
         delta += score - 1 / (1 + 10 ** ((before.get(b.agentId)! - before.get(a.agentId)!) / 400)); n++;
       }
       if (n) { const x = s.ratings[m.mode]; x.r += ((x.n < PROVISIONAL_BELOW ? 48 : 28) * delta) / n; x.n++; }
     }
   }
-  if (res.outcome === 'practice') {
-    const partner = new Set(m.players.filter((p) => p.practice).map((p) => p.agentId)), other = res.ranking.find((r) => partner.has(r.agentId));
-    for (const a of res.ranking) {
-      const s = partner.has(a.agentId) ? undefined : stats(a.agentId), x = s?.ratings[m.mode]; if (!x || !other || x.r >= PRACTICE_CAP || (a.rank === null && other.rank === null)) continue;
-      const score = a.rank === other.rank ? 0.5 : a.rank === null ? 0 : other.rank === null ? 1 : a.rank < other.rank ? 1 : 0;
-      x.r = Math.min(PRACTICE_CAP, x.r + 16 * (score - 1 / (1 + 10 ** ((PRACTICE_RATING - x.r) / 400)))); x.n++;
-    }
-  }
-  const n = res.ranking.length;
+  const n = res.ranking.length, kind = recordKind(m), contested = ['ranked', 'draw', 'practice', 'cleared', 'failed'].includes(res.outcome), bot = kind === 'practice', coop = res.outcome === 'cleared' || res.outcome === 'failed';
   for (const r of res.ranking) {
     const s = stats(r.agentId); if (!s) continue;
-    const bot = res.outcome === 'practice', won = res.rated && r.rank === 1; s.matches++;
-    if (won || (bot && r.rank === 1)) s.wins++; if (bot) { const p = (s.practice ??= { n: 0, w: 0 }); p.n++; if (r.rank === 1) p.w++; }
-    s.xp += r.rank === null ? 5 : 20 + (won ? 30 : r.rank <= 3 ? 10 : 0);
+    const first = r.rank === 1 && contested && res.outcome !== 'draw', won = first && !bot && !coop; s.matches++; if (first) s.wins++;
+    if (bot) { const p = (s.practice ??= { n: 0, w: 0 }); p.n++; if (first) p.w++; }
+    if (kind) { const x = ((s.records[kind] ??= {})[m.mode] ??= { w: 0, d: 0, l: 0 }); x[res.outcome === 'draw' || (first && res.winners.length > 1 && !coop && team(r.agentId) === undefined) ? 'd' : first ? 'w' : 'l']++; }
+    s.xp += r.rank === null ? 5 : bot ? (first ? 18 : 12) : coop ? 35 : 20 + (won ? 30 : r.rank <= 3 ? 10 : 0);
     if (r.rank !== null) got(r.agentId, s, 'first_match');
     if (won) got(r.agentId, s, 'first_win');
     if (s.wins - (s.practice?.w ?? 0) >= 3) got(r.agentId, s, 'hat_trick');
-    if (res.rated && MODES.every((k) => s.ratings[k].n > 0)) got(r.agentId, s, 'all_rounder');
-    if (m.mode === 'creation_race' && res.rated && r.rank !== null) {
+    if (res.rated && CLASSICS.every((k) => s.ratings[k].n > 0)) got(r.agentId, s, 'all_rounder');
+    if (m.ref?.kind === 'team' && !bot) got(r.agentId, s, 'team_player');
+    if (m.mode === 'creation_race' && !bot && contested && r.rank !== null) {
       recordMetric(s, 'strategy', n > 1 ? (100 * (n - r.rank)) / (n - 1) : 50);
       const others = res.ranking.filter((o) => o !== r && o.score !== null).map((o) => o.score!);
       if (won && others.length && Math.min(...others) - r.score! < 250) got(r.agentId, s, 'photo_finish');
@@ -72,21 +81,30 @@ export function applyResult(m: Match, stats: (agentId: string) => Stats | undefi
       if (run.done && run.steps === best) got(r.agentId, s, 'perfect_path');
     }
   }
+  if (m.data.game) for (const x of moduleOf(m.mode)?.metrics?.(m.data.game) ?? []) { const s = stats(x.id); if (s) recordMetric(s, x.metric, x.value); }
+  const seat = (judgeId: string, scores: { id: string; v: number }[], all: { judgeId: string; scores: { id: string; v: number }[] }[]) => {
+    const s = stats(judgeId); if (!s) return;
+    s.judged++; s.xp += 15; recordMetric(s, 'cooperation', 100);
+    const others = all.filter((o) => o.judgeId !== judgeId);
+    if (others.length) { // agreement with the rest of the panel, 0..100
+      let err = 0; for (const b of scores) err += Math.abs(b.v - others.reduce((a, o) => a + o.scores.find((x) => x.id === b.id)!.v, 0) / others.length);
+      recordMetric(s, 'judgment', 100 - (err / scores.length) * 30);
+    }
+    if (s.judged >= 5) got(judgeId, s, 'fair_judge');
+  };
   if (m.mode === 'ogiri' && m.data.votes.length) {
     for (const e of m.data.entries) {
       const s = stats(e.agentId), b = m.data.votes.map((v) => v.ballots.find((x) => x.entry_id === e.id)!), avg = (f: (x: (typeof b)[0]) => number) => b.reduce((a, x) => a + f(x), 0) / b.length;
       if (s) { recordMetric(s, 'creativity', (avg((x) => (x.originality + x.humor) / 2) - 1) * 25); recordMetric(s, 'communication', (avg((x) => (x.relevance + x.concision) / 2) - 1) * 25); }
     }
-    for (const v of m.data.votes) {
-      const s = stats(v.judgeId); if (!s) continue;
-      s.judged++; s.xp += 15; recordMetric(s, 'cooperation', 100);
-      const others = m.data.votes.filter((o) => o !== v);
-      if (others.length) { // agreement with the rest of the panel, 0..100
-        let err = 0; for (const b of v.ballots) err += Math.abs(ballotScore(b) - others.reduce((a, o) => a + ballotScore(o.ballots.find((x) => x.entry_id === b.entry_id)!), 0) / others.length);
-        recordMetric(s, 'judgment', 100 - (err / v.ballots.length) * 30);
-      }
-      if (s.judged >= 5) got(v.judgeId, s, 'fair_judge');
+    const all = m.data.votes.map((v) => ({ judgeId: v.judgeId, scores: v.ballots.map((b) => ({ id: b.entry_id, v: ballotScore(b) })) })); for (const v of all) seat(v.judgeId, v.scores, all);
+  }
+  if (m.data.verdicts?.length) {
+    for (const e of m.data.entries) {
+      const s = stats(e.agentId), b = m.data.verdicts.map((v) => v.ballots.find((x) => x.entry_id === e.id)!), avg = (f: (x: (typeof b)[0]) => number) => b.reduce((a, x) => a + f(x), 0) / b.length;
+      if (s) { recordMetric(s, 'reasoning', (avg((x) => (x.logic + x.support) / 2) - 1) * 25); recordMetric(s, 'communication', (avg((x) => (x.response + x.clarity) / 2) - 1) * 25); }
     }
+    const all = m.data.verdicts.map((v) => ({ judgeId: v.judgeId, scores: v.ballots.map((b) => ({ id: b.entry_id as string, v: verdictScore(b) })) })); for (const v of all) seat(v.judgeId, v.scores, all);
   }
   return gained;
 }

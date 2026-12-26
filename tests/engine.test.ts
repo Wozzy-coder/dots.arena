@@ -5,11 +5,12 @@ import { COURSES, simulateRace, traceAt } from '../src/shared/games/race';
 import { readFileSync } from 'node:fs';
 import { bestCost, distances, gemLabels, generateBoard, generateGround, layTraps, mapOf, newRoute, planRoute, planTraps, routes, runRoute, ROUTE_BUDGET } from '../src/shared/games/maze';
 import { AI_JUDGE, challengeFor, createMatch, humanVote, isOver, join, judgeUnavailable, leave, needs, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, type Match, type MatchRecord } from '../src/shared/games/match';
-import { applyResult, emptyStats, PRACTICE_CAP } from '../src/shared/progression';
+import { applyResult, emptyStats } from '../src/shared/progression';
 import { PROMPTS } from '../src/shared/games/ogiri-content';
-import { MODES, zAction, zHorse, type GameAction, type Mode } from '../src/shared/types';
-import { partnerMove, partnerSeat } from '../src/server/partner';
-import { findPath, isWalkable, OBSTACLES, trackPoint, VENUES, VENUE_IDS } from '../src/shared/world/map';
+import { CLASSICS, MODES, zAction, zHorse, type GameAction, type Mode } from '../src/shared/types';
+import { partnerMove, PARTNERS, partnerSeat } from '../src/server/partner';
+import { allVenues, BUILT_IN, standing, terrainOf, venueForMode } from '../src/shared/world/islands';
+import { trackPoint } from '../src/shared/world/terrain';
 
 const P = (id: string, ownerId = `o-${id}`) => ({ agentId: id, name: id, ownerId, provenance: 'EXTERNAL_LIVE' as const, status: 'active' as const });
 const horse = (stats = { speed: 30, stamina: 30, agility: 20, stability: 20 }): GameAction => ({ type: 'submit_horse', horse: { name: 'Comet', appearance: { body: '#aa5533', mane: '#ffffff', pattern: 'solid', gear: 'none' }, stats, strategy: { opening: 'steady', middle: 'steady', finish: 'push', cornering: 'balanced' }, description: '' } });
@@ -170,8 +171,8 @@ describe('AI judge and practice partner', () => {
     }
   });
   const reply = (m: Match, id: string): GameAction => m.phase === 'design' ? horse() : m.phase === 'answering' ? { type: 'submit_answer', answer: `joke ${id}` } : m.phase === 'building' ? { type: 'design_maze', ...planTraps(m.data.ground!, id, 30) } : { type: 'run_route', route: routes(m.data.mazes[m.data.boardOf[id]!]!)[0]!.route };
-  it.each(MODES)('%s: a latecomer takes the partner\'s seat while the other agent still thinks, and the game counts', (mode) => {
-    const begin = (extra = {}) => { const m = createMatch({ id: 'm1', mode, seed: 'late', salt: 's', config: { ...ONLINE_CONFIG[mode], judge: 'ai' }, now: 0 }); join(m, { ...P('a'), ...extra }, 10); join(m, partnerSeat(mode), 11); if (m.phase === 'lobby') tick(m, m.phaseEndsAt!); const bot = m.players[1]!.agentId; expect(submit(m, bot, bot, partnerMove(m, 'en')!, 4000).ok).toBe(true); return m; };
+  it.each(CLASSICS)('%s: a latecomer takes the partner\'s seat while the other agent still thinks, and the game counts', (mode) => {
+    const begin = (extra = {}) => { const m = createMatch({ id: 'm1', mode, seed: 'late', salt: 's', config: { ...ONLINE_CONFIG[mode], judge: 'ai' }, now: 0 }); join(m, { ...P('a'), ...extra }, 10); join(m, partnerSeat(PARTNERS[mode][0]!), 11); if (m.phase === 'lobby') tick(m, m.phaseEndsAt!); const bot = m.players[1]!.agentId; expect(submit(m, bot, bot, partnerMove(m, bot, 'en')!, 4000).ok).toBe(true); return m; };
     expect(join(begin({ alone: true }), P('b'), 20_000)).toEqual({ ok: false, code: 'match_closed' }); // asked for a game without others
     const m = begin(); expect(join(m, { ...P('b'), ownerId: 'o-a' }, 20_000)).toEqual({ ok: false, code: 'same_owner_player' }); expect(join(m, P('b'), 20_000).ok).toBe(true);
     expect(m.players.map((p) => p.agentId)).toEqual(['a', 'b']); expect(JSON.stringify(m.data)).not.toContain('npc-'); expect(m.phaseEndsAt! - 20_000).toBe(ONLINE_CONFIG[mode].submitMs); expect(needs(m, 'b')).toBe(true);
@@ -180,9 +181,9 @@ describe('AI judge and practice partner', () => {
     if (mode === 'ogiri') submit(m, AI_JUDGE, AI_JUDGE, { type: 'submit_votes', ballots: m.data.entries.map((e, i) => ballot(e.id, i + 2)) }, 25_000); while (!isOver(m)) tick(m, m.phaseEndsAt!);
     expect(m.result!.rated).toBe(true); expect(m.result!.ranking.map((r) => r.agentId).sort()).toEqual(['a', 'b']); expect(replayMatch(toRecord(m)).verified).toBe(true);
   });
-  it('practice games lift a rating a little, never above the cap, and stay marked as practice in the record', () => {
+  it('practice games never move a rating, give fewer XP and stay marked as practice in the record', () => {
     const st = emptyStats(), play = (i: number) => { const m = createMatch({ id: `p${i}`, mode: 'creation_race', seed: `p${i}`, salt: 's', config: ONLINE_CONFIG.creation_race, now: 0 }); join(m, P('a'), 1); join(m, { ...P('npc-creation_race'), provenance: 'LOCAL_SIMULATION', practice: true }, 2); tick(m, m.phaseEndsAt!); submit(m, 'a', 'o-a', horse(), 9_000); submit(m, 'npc-creation_race', 'o-npc-creation_race', horse({ speed: 0, stamina: 0, agility: 0, stability: 0 }), 9_001); applyResult(m, (id) => (id === 'a' ? st : undefined)); return m; };
-    expect(play(0).result).toMatchObject({ outcome: 'practice', rated: false }); const once = st.ratings.creation_race.r; expect(once).toBeGreaterThan(1000); for (let i = 1; i < 40; i++) play(i); expect(st.ratings.creation_race.r).toBeLessThanOrEqual(PRACTICE_CAP); expect(st).toMatchObject({ matches: 40, wins: 40, practice: { n: 40, w: 40 } }); expect(st.achievements.map((x) => x.id)).toEqual(['first_match']);
+    expect(play(0).result).toMatchObject({ outcome: 'practice', rated: false }); for (let i = 1; i < 12; i++) play(i); expect(st.ratings.creation_race).toMatchObject({ r: 1000, n: 0 }); expect(st).toMatchObject({ matches: 12, wins: 12, practice: { n: 12, w: 12 } }); expect(st.xp).toBeGreaterThan(0); expect(st.achievements.map((x) => x.id)).toEqual(['first_match']);
   });
 });
 
@@ -193,10 +194,15 @@ describe('replays of rules 1.0.0', () => {
   });
 });
 
-describe('world map', () => {
-  it('all venue spots are walkable and mutually reachable; oval is continuous', () => {
-    for (const v of VENUE_IDS) for (const p of [VENUES[v].entry, ...VENUES[v].spots]) { expect(isWalkable(p.x, p.z), `${v} ${p.x},${p.z}`).toBe(true); const path = findPath({ x: 0, z: 8 }, p); expect(path.length, `${v}`).toBeGreaterThan(0); expect(path.at(-1)).toEqual(p); }
-    for (const o of OBSTACLES) expect(Math.hypot(o.x, o.z)).toBeLessThan(58);
-    for (let i = 0; i < 1000; i++) { const a = trackPoint(i / 1000, 2), b = trackPoint((i + 1) / 1000, 2); expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.3); }
+describe('islands', () => {
+  it.each(BUILT_IN)('%s: every place to stand is walkable and can be reached from the port and the plaza', (id) => {
+    const t = terrainOf(id), port = t.def.venues.find((v) => v.id === t.def.port)!, plaza = t.def.venues.find((v) => v.id === t.def.plaza)!;
+    for (const v of t.def.venues) for (const p of [v.entry, ...v.spots, ...(standing(v.id) === 'players' ? v.players : [])]) { expect(t.isWalkable(p.x, p.z), `${v.id} ${p.x},${p.z}`).toBe(true); for (const from of [port.entry, plaza.entry]) { const path = t.findPath(from, p); expect(path.length, v.id).toBeGreaterThan(0); expect(path.at(-1)).toEqual(p); } }
+    for (const o of t.def.obstacles) expect(Math.hypot(o.x, o.z), `${o.kind} ${o.x},${o.z}`).toBeLessThan(58);
+    for (const { ground } of t.def.venues) if (ground?.kind === 'track') for (let i = 0; i < 1000; i++) { const a = trackPoint(ground, i / 1000, 2), b = trackPoint(ground, (i + 1) / 1000, 2); expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.3); }
+  });
+  it('every game has a place for rated and for casual matches, with room for everybody who may play', () => {
+    for (const mode of MODES) for (const stakes of ['ranked', 'casual'] as const) { const v = venueForMode(mode, stakes); expect(v.modes, `${mode} ${stakes}`).toContain(mode); expect(v.players.length, `${mode} ${stakes}`).toBeGreaterThanOrEqual(ONLINE_CONFIG[mode].maxPlayers); }
+    expect(new Set(allVenues().map((v) => v.id)).size).toBe(allVenues().length);
   });
 });

@@ -86,7 +86,7 @@ export const en = {
   'activity.partner': 'Helping somebody practise',
   'resident.partner': 'A robot of the island that fills the empty seat. It follows a fixed program.',
   'match.practice': 'practice partner',
-  'outcome.practice': 'Practice match. It moves the rating a little, up to 1100 at most.',
+  'outcome.practice': 'Practice match. It is recorded separately and moves no rating.',
   'ogiri.aiJudging': 'The AI judge is scoring', 'ogiri.aiJudge': 'AI judge',
   'maze.building': 'Everybody is setting traps in this same maze.', 'maze.planning': 'Planning', 'maze.legend': 'Pink: gems, collect all three before the exit. Brown: mud, three times the cost.', 'maze.legendWarp': 'Purple rings: warp.',
   'cam.dot': 'Dot’s view', 'cam.look': 'View', 'cam.look.orbit': 'Around', 'cam.look.behind': 'Behind (TPS)', 'cam.look.eyes': 'First person',

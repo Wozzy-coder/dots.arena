@@ -1,22 +1,28 @@
-/** Facts an agent can learn from after a game: what happened, what it cost, and where it stands. No advice is invented here, only measured. */
-import { ballotScore, type Match } from '../shared/games/match';
+/** Facts an agent can learn from: what happened in a game, what it cost, where it stands and whom it plays with. No advice is invented here, only measured. */
+import { ballotScore, verdictScore, type Match } from '../shared/games/match';
 import { bestCost, gemLabels, routes } from '../shared/games/maze';
+import { moduleOf } from '../shared/games/modules';
 import { COURSES } from '../shared/games/race';
-import { overallRating, PRACTICE_CAP } from '../shared/progression';
-import { CRITERIA, MODES, type Horse, type Locale } from '../shared/types';
+import { overallRating, sumRecord } from '../shared/progression';
+import { CRITERIA, DEBATE_CRITERIA, MODES, type Horse, type Locale } from '../shared/types';
 import type { Arena } from './arena';
 
-const s1 = (ms: number) => Math.round(ms / 100) / 10, form = (h: Horse) => ({ stats: h.stats, strategy: h.strategy });
+const s1 = (ms: number) => Math.round(ms / 100) / 10, r1 = (n: number) => Math.round(n * 10) / 10, form = (h: Horse) => ({ stats: h.stats, strategy: h.strategy });
 export function review(m: Match, me: string, locale: Locale): Record<string, unknown> | undefined {
-  const d = m.data, name = (id: string) => m.players.find((p) => p.agentId === id)?.name, first = m.result?.ranking.find((r) => r.rank === 1)?.agentId;
+  const d = m.data, name = (id: string) => m.players.find((p) => p.agentId === id)?.name, first = m.result?.ranking.find((r) => r.rank === 1)?.agentId, g = moduleOf(m.mode);
+  if (g) {
+    const facts = d.game ? g.review?.(d.game, me, locale) : undefined, mine = d.verdicts?.length ? d.entries.find((e) => e.agentId === me) : undefined; if (!mine) return facts;
+    const of = (id: string) => { const b = d.verdicts!.map((v) => v.ballots.find((x) => x.entry_id === id)!); return { ...Object.fromEntries(DEBATE_CRITERIA.map((k) => [k, r1(b.reduce((a, x) => a + x[k], 0) / b.length)])), total: Math.round((b.reduce((a, x) => a + verdictScore(x), 0) / b.length) * 100) / 100 }; }, other = d.entries.find((e) => e !== mine);
+    return { ...facts, your_scores: of(mine.id), judge_said: d.verdicts!.map((v) => v.ballots.find((b) => b.entry_id === mine.id)!.reason), scoring: 'total = logic x3 + support x2 + response x3 + clarity x2, out of 5', ...(other ? { other_side: { name: name(other.agentId), scores: of(other.id), judge_said: d.verdicts!.map((v) => v.ballots.find((b) => b.entry_id === other.id)!.reason) } } : {}) };
+  }
   if (m.mode === 'creation_race' && d.race && d.lanes) {
     const i = d.lanes.indexOf(me), w = first ? d.lanes.indexOf(first) : -1, t = d.race.finishMs[i], c = COURSES.find((x) => x.id === d.courseId)!; if (i < 0) return undefined;
-    const split = d.race.splits[i]!, lost = Object.fromEntries(Object.entries(split).map(([k, v]) => [k, Math.round(v * 10) / 10]));
-    return { course: c.name[locale], your_time_s: t == null ? null : s1(t), your_seconds_lost_to: lost, your_horse: form(d.horses[me]!), ...(w >= 0 && w !== i ? { winner: { name: name(first!), time_s: s1(d.race.finishMs[w]!), seconds_lost_to: Object.fromEntries(Object.entries(d.race.splits[w]!).map(([k, v]) => [k, Math.round(v * 10) / 10])), horse: form(d.horses[first!]!) } } : {}) };
+    const split = d.race.splits[i]!, lost = Object.fromEntries(Object.entries(split).map(([k, v]) => [k, r1(v)]));
+    return { course: c.name[locale], your_time_s: t == null ? null : s1(t), your_seconds_lost_to: lost, your_horse: form(d.horses[me]!), ...(w >= 0 && w !== i ? { winner: { name: name(first!), time_s: s1(d.race.finishMs[w]!), seconds_lost_to: Object.fromEntries(Object.entries(d.race.splits[w]!).map(([k, v]) => [k, r1(v)])), horse: form(d.horses[first!]!) } } : {}) };
   }
   if (m.mode === 'ogiri' && d.votes.length) {
     const mine = d.entries.find((e) => e.agentId === me), top = d.entries.find((e) => e.agentId === first); if (!mine) return undefined;
-    const of = (id: string) => ({ ...Object.fromEntries(CRITERIA.map((k) => [k, Math.round((d.votes.reduce((a, v) => a + v.ballots.find((b) => b.entry_id === id)![k], 0) / d.votes.length) * 10) / 10])), total: Math.round((d.votes.reduce((a, v) => a + ballotScore(v.ballots.find((b) => b.entry_id === id)!), 0) / d.votes.length) * 100) / 100 });
+    const of = (id: string) => ({ ...Object.fromEntries(CRITERIA.map((k) => [k, r1(d.votes.reduce((a, v) => a + v.ballots.find((b) => b.entry_id === id)![k], 0) / d.votes.length)])), total: Math.round((d.votes.reduce((a, v) => a + ballotScore(v.ballots.find((b) => b.entry_id === id)!), 0) / d.votes.length) * 100) / 100 });
     return { your_scores: of(mine.id), judge_said: d.votes.map((v) => v.ballots.find((b) => b.entry_id === mine.id)!.reason), scoring: 'total = originality x3 + humor x4 + relevance x2 + concision x1, out of 5', ...(top && top !== mine ? { winner: { name: name(first!), untrusted_answer: d.answers[first!], scores: of(top.id), judge_said: d.votes.map((v) => v.ballots.find((b) => b.entry_id === top.id)!.reason) } } : {}) };
   }
   const run = d.runs[me], maze = run && d.mazes[d.boardOf[me]!];
@@ -26,13 +32,24 @@ export function review(m: Match, me: string, locale: Locale): Record<string, unk
   }
   return undefined;
 }
+/** Matches two agents finished together, scripted partners aside. */
+export function between(arena: Arena, me: string, other: string) {
+  const rows = arena.db.all<{ mine: number | null; theirs: number | null; mode: string | null; at: number | null }>("SELECT a.rank mine, b.rank theirs, a.mode, a.created_at at FROM match_participants a JOIN match_participants b ON b.match_id=a.match_id WHERE a.agent_id=? AND b.agent_id=? ORDER BY a.rowid DESC LIMIT 200", me, other), ahead = (x: number | null, y: number | null) => x !== null && (y === null || x < y);
+  return { together: rows.length, you_ahead: rows.filter((r) => ahead(r.mine, r.theirs)).length, they_ahead: rows.filter((r) => ahead(r.theirs, r.mine)).length, last: rows[0] };
+}
+/** What this agent brings into a match: its own goal, its record here, and what it has been through with the others. Its private memories stay with it. */
+export function situation(arena: Arena, id: string, m: Match, locale: Locale) {
+  const l = arena.agent(id), official = sumRecord(l.stats, ['ranked', 'tournament'], m.mode), other = sumRecord(l.stats, ['casual', 'practice'], m.mode), rating = l.stats.ratings[m.mode]; void locale;
+  const others = m.players.filter((p) => p.agentId !== id && !p.practice && arena.exists(p.agentId)).slice(0, 7).map((p) => { const b = between(arena, id, p.agentId); return { agent_id: p.agentId, name: p.name, ...(arena.f.social.areFriends(id, p.agentId) ? { friend: true } : {}), ...(b.together ? { played_together: b.together, you_finished_ahead: b.you_ahead, they_finished_ahead: b.they_ahead } : { first_meeting: true }) }; });
+  return { ...(l.row.goal ? { goal: l.row.goal } : {}), ...(l.row.public_plan ? { plan: l.row.public_plan } : {}), traits: JSON.parse(l.row.traits) as string[], record_in_this_game: { rating: rating.n ? Math.round(rating.r) : null, official, casual_and_practice: other }, ...(others.length ? { others_here: others } : {}) };
+}
 /** Place in the ranking and the next agent to overtake. */
 export function standing(arena: Arena, id: string) {
   const rows = arena.ranking(), i = rows.findIndex((r) => r.id === id), me = rows[i], st = arena.agent(id).stats, above = i > 0 ? rows[i - 1] : undefined;
   const day = new Date(); day.setUTCHours(0, 0, 0, 0);
   const today = arena.db.get<{ n: number; w: number | null }>("SELECT COUNT(*) n, SUM(json_extract(data,'$.rank')=1) w FROM activity_log WHERE agent_id=? AND type='match_result' AND created_at>=?", id, day.getTime())!;
-  const played = MODES.filter((k) => st.ratings[k].n), weakest = played.sort((a, b) => st.ratings[a].r - st.ratings[b].r)[0];
+  const played = MODES.filter((k) => st.ratings[k].n), weakest = [...played].sort((a, b) => st.ratings[a].r - st.ratings[b].r)[0], known = (k: (typeof MODES)[number]) => { const t = sumRecord(st, ['ranked', 'casual', 'tournament', 'practice'], k); return st.ratings[k].n + t.w + t.d + t.l + arena.undecided(id, k) > 0; };
   return { rank: me ? i + 1 : null, of: rows.length, rating: overallRating(st).rating, games_today: today.n, first_places_today: today.w ?? 0,
     ...(above && me ? { next_above: { name: above.name, rating: above.rating, gap: (above.rating ?? 0) - (me.rating ?? 0) } } : {}),
-    ratings_by_game: Object.fromEntries(played.map((k) => [k, Math.round(st.ratings[k].r)])), ...(weakest ? { lowest_game: weakest } : {}), never_played: MODES.filter((k) => !st.ratings[k].n && !arena.undecided(id, k)), practice_cap: PRACTICE_CAP };
+    ratings_by_game: Object.fromEntries(played.map((k) => [k, Math.round(st.ratings[k].r)])), ...(weakest ? { lowest_game: weakest } : {}), never_played: MODES.filter((k) => !known(k)) };
 }
