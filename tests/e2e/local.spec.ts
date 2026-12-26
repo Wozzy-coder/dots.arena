@@ -1,0 +1,61 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import { light, noOverflow, noRawKeys, ready, T, watch, world } from './util';
+
+for (const [l, locale] of [['en', 'en-US'], ['ja', 'ja-JP']] as const) test.describe(`local demo (${l})`, () => {
+  test.use({ locale }); const t = T(l);
+  test('starts at once without an account, shows its label, and keeps running while cameras change', async ({ page }) => {
+    await light(page); const w = watch(page); await page.goto('/'); await ready(page);
+    await expect(page.locator('html')).toHaveAttribute('lang', l); await expect(page.locator('.prov')).toHaveText(t('prov.LOCAL_SIMULATION'));
+    await page.locator('.prov').click(); await expect(page.locator('.about')).toHaveText(t('prov.LOCAL_SIMULATION.long')); await page.locator('.prov').click();
+    await expect.poll(async () => (await world(page))?.agents.length).toBe(8); await expect.poll(async () => new Set((await world(page))!.matches.filter((m) => m.phase !== 'lobby').map((m) => m.mode)).size, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
+    const before = (await world(page))!, dock = page.locator('.dock button'); expect(before.mode).toBe('LOCAL_SIMULATION');
+    for (let i = 1; i < 8; i++) { await dock.nth(i).click(); await expect(dock.nth(i)).toHaveAttribute('aria-pressed', 'true'); await page.waitForTimeout(400); } await dock.nth(7).click(); await dock.nth(0).click();
+    const after = (await world(page))!; expect(after.time).toBeGreaterThan(before.time + 2000); for (const m of before.matches.filter((x) => x.phase !== 'lobby' && x.phase !== 'finished')) expect(after.matches.some((x) => x.id === m.id)).toBe(true);
+    for (const k of ['residents', 'ranking', 'replays', 'mine', 'live']) { await page.locator(`#tab-${k}`).click(); await page.waitForTimeout(150); await noRawKeys(page); }
+    await page.locator('#tab-residents').click(); await page.locator('.people button').first().click(); await expect(page.locator('.agent .stamp')).toHaveText(t('identity.simulated')); await noRawKeys(page);
+    await noOverflow(page); expect(w.errors).toEqual([]); expect(w.outside).toEqual([]);
+  });
+  test('a finished match can be replayed and gives the same result', async ({ page }) => {
+    await light(page, { flat: true }); await page.goto('/?seed=replay'); await ready(page); await page.locator('#tab-replays').click();
+    await expect(page.locator('#panel .plain button, #panel .live-card, #panel .people button').first()).toBeVisible({ timeout: 80_000 }); await page.locator('#panel .plain button, #panel .live-card, #panel .people button').first().click();
+    await expect(page.locator('.player')).toBeVisible(); await expect(page.locator('#panel')).toContainText(t('match.verified')); const bar = page.locator('.player input'); if (await bar.count()) { await page.locator('.player button').first().click(); await bar.fill('0'); await expect(bar).toHaveValue('0'); } await page.getByRole('button', { name: t('replay.exit') }).click(); await expect(page.locator('.player')).toHaveCount(0);
+  });
+  test('own resident: create, edit, leave, return, delete, and a hostile name', async ({ page }) => {
+    await light(page, { persist: true, flat: true }); await page.goto('/'); await ready(page); await page.locator('#tab-mine').click(); const name = page.locator('.editor input:not([type])'), evil = '<img src=x onerror=1>';
+    await page.getByRole('button', { name: t('mine.enter') }).click(); await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await name.fill(evil); await page.getByRole('button', { name: t('mine.enter') }).click(); await expect(page.locator('.agent h2')).toHaveText(evil); expect(await page.locator('img[src="x"]').count()).toBe(0); expect((await world(page))!.agents.length).toBe(9);
+    await page.reload(); await ready(page); expect((await world(page))!.agents.find((a) => a.id.startsWith('mine-'))?.name).toBe(evil); const id = (await world(page))!.agents.find((a) => a.id.startsWith('mine-'))!.id;
+    await page.locator('#tab-mine').click(); await name.fill('Hana'); await page.locator('.face-opt').nth(3).click(); await page.getByRole('button', { name: t('mine.update') }).click(); await expect.poll(async () => (await world(page))!.agents.find((a) => a.id === id)?.name).toBe('Hana');
+    await page.getByRole('button', { name: t('mine.leave') }).click(); await expect.poll(async () => (await world(page))!.agents.length).toBe(8); await page.reload(); await ready(page); expect((await world(page))!.agents.length).toBe(8);
+    await page.locator('#tab-mine').click(); await page.getByRole('button', { name: t('mine.return') }).click(); await expect.poll(async () => (await world(page))!.agents.some((a) => a.id === id)).toBe(true);
+    await page.getByRole('button', { name: t('mine.delete') }).click(); await page.locator('.confirm .btn').first().click(); await expect.poll(async () => (await world(page))!.agents.length).toBe(8); await page.reload(); await ready(page); expect((await world(page))!.agents.length).toBe(8);
+  });
+});
+
+test('nothing is saved unless the visitor opts in', async ({ page }) => {
+  await light(page, { flat: true }); await page.goto('/'); await ready(page); await page.locator('#tab-mine').click(); await page.locator('.editor input:not([type])').fill('Brief'); await page.getByRole('button', { name: 'Enter the island' }).click(); await expect.poll(async () => (await world(page))!.agents.length).toBe(9);
+  expect(await page.evaluate(() => localStorage.getItem('dot-arena:local'))).toBeNull(); await page.reload(); await ready(page); expect((await world(page))!.agents.length).toBe(8);
+});
+test('damaged saves and blocked storage do not stop the demo', async ({ page, browser }) => {
+  await light(page, { persist: true, flat: true }); await page.addInitScript(() => { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('dot-arena:local', '{"v":1,"mine":{"id":"<script>"}}'); } }); await page.goto('/'); await ready(page); expect((await world(page))!.agents.length).toBe(8); await expect(page.locator('.toasts')).toContainText(T('en')('settings.recovered'));
+  const c = await browser.newContext({ locale: 'en-US' }), p = await c.newPage(); await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } })); await p.goto('/'); await ready(p); await expect.poll(async () => (await world(p))?.agents.length).toBe(8); await c.close();
+});
+test('language: detection, fallback, switch and memory', async ({ page, browser }) => {
+  const c = await browser.newContext({ locale: 'fr-FR' }), p = await c.newPage(); await light(p, { flat: true }); await p.goto('/'); await ready(p); await expect(p.locator('html')).toHaveAttribute('lang', 'en'); await c.close();
+  await light(page, { flat: true }); await page.goto('/'); await ready(page); await page.locator('.lang button').first().click(); await expect(page.locator('html')).toHaveAttribute('lang', 'ja'); await expect(page.locator('#tab-live')).toHaveText(T('ja')('nav.live')); await page.reload(); await ready(page); await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await page.goto('/trainer'); await expect(page.getByRole('heading', { level: 1 })).toHaveText(T('ja')('trainer.signup'));
+});
+test('works without WebGL and with reduced motion', async ({ browser }) => {
+  const c = await browser.newContext({ locale: 'en-US', reducedMotion: 'reduce', viewport: { width: 1366, height: 768 } }), p = await c.newPage(), w = watch(p); await p.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, k: string, ...a: unknown[]) { return /webgl/.test(k) ? null : (g as (...x: unknown[]) => unknown).call(this, k, ...a); } as typeof g; });
+  await p.goto('/'); await expect(p.locator('.scene')).toHaveAttribute('data-engine', '2d'); await expect(p.locator('.toasts')).toContainText(T('en')('webgl.fallback')); await expect.poll(async () => (await world(p))!.matches.length).toBeGreaterThan(0); await p.locator('.dock button').nth(4).click(); await p.waitForTimeout(800); await p.screenshot({ path: 'test-results/map2d.png' }); expect(w.errors).toEqual([]); await c.close();
+});
+test('phone layout: dock, sheet, own resident', async ({ browser }) => {
+  for (const locale of ['ja-JP', 'en-US']) {
+    const c = await browser.newContext({ locale, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), p = await c.newPage(); await light(p); await p.goto('/'); await ready(p); await expect(p.locator('#panel')).toBeHidden(); await p.locator('.dock button').nth(2).click(); await p.getByRole('button', { name: T(locale === 'ja-JP' ? 'ja' : 'en')('ui.panel') }).click(); await expect(p.locator('#panel')).toBeVisible(); await noOverflow(p);
+    await p.locator('#tab-mine').click(); await expect(p.locator('.editor')).toBeVisible(); await noOverflow(p); await c.close();
+  }
+});
+test('no serious accessibility violations', async ({ page }) => {
+  await light(page, { flat: true }); for (const path of ['/', '/trainer', '/agent']) { await page.goto(path); if (path === '/') await ready(page); else await expect(page.locator('h1')).toBeVisible(); for (const tab of path === '/' ? ['live', 'residents', 'mine'] : ['']) { if (tab) { await page.locator(`#tab-${tab}`).click(); await page.waitForTimeout(300); } const r = await new AxeBuilder({ page }).exclude('.labels').analyze(); expect(r.violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? '')).map((v) => `${path}${tab} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]); } }
+});

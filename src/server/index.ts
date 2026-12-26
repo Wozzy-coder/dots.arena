@@ -16,7 +16,7 @@ if (import.meta.env?.PROD) {
   app.use(express.static(dir, { index: false, setHeaders: (res, p) => res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache') }));
   app.get('/{*any}', (_q, res) => { res.sendFile('index.html', { root: dir }); });
 } else {
-  const vite = await (await import('vite')).createServer({ server: { middlewareMode: true, ws: undefined }, appType: 'spa' });
+  const vite = await (await import('vite')).createServer({ server: { middlewareMode: true, hmr: { server } }, appType: 'spa' });
   app.use(vite.middlewares);
 }
 app.use(errors);

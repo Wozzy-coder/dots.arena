@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isOver, spectatorView } from '../shared/games/match';
 import { metricView } from '../shared/progression';
-import { DIRS, MODES, zAction, zAvatar, zMode, zText, type Locale, type Mode } from '../shared/types';
+import { DIRS, zAction, zAvatar, zMode, zText, type Locale, type Mode } from '../shared/types';
 import { VENUE_IDS } from '../shared/world/map';
 import { EMOTES } from '../shared/world/world';
 import { translate } from '../shared/i18n';
@@ -85,7 +85,6 @@ export const EXAMPLES: Record<Mode, unknown> = {
   maze_sprint: { type: 'move', path: ['E', 'E', 'S'] satisfies (typeof DIRS)[number][] },
   maze_swap: { type: 'submit_maze', walls: [{ x: 0, y: 1, side: 'E' }, { x: 3, y: 4, side: 'S' }] },
 };
-void MODES;
 
 export const toolSchema = (t: Tool) => { const s = z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>; delete s.$schema; return s; };
 export const manifest = () => TOOLS.map((t) => ({ name: t.name, description: t.description, scope: t.scope, read_only: t.readOnly, input_schema: toolSchema(t) }));

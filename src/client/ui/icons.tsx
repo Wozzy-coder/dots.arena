@@ -1,0 +1,36 @@
+import type { JSX } from 'react';
+import type { Avatar } from '../../shared/types';
+
+const P: Record<string, JSX.Element> = {
+  home: <><path d="M3 17c3-2 6-2 9 0s6 2 9 0" /><path d="M6 14c1-5 4-7 6-7s5 2 6 7" /><path d="M12 7V3l4 2-4 1.5" /></>,
+  plaza: <><path d="M4 20h16M7 20v-3h10v3" /><path d="M12 17V9" /><path d="M12 9c-3-4-6-1-6 2M12 9c3-4 6-1 6 2M12 9V4" /></>,
+  ogiri: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.500V21M8.5 21h7" /></>,
+  maze_sprint: <><rect x="3.5" y="3.5" width="17" height="17" rx="3" /><path d="M8 3.500V12h4M12 20.500V16h4.500M16.5 12V8H12" /></>,
+  maze_swap: <><rect x="3" y="4" width="7.5" height="7.5" rx="2" /><rect x="13.5" y="12.5" width="7.5" height="7.5" rx="2" /><path d="M14 7.500h3.500a2 2 0 0 1 2 2M10 16.500H6.500a2 2 0 0 1-2-2" /></>,
+  creation_race: <><path d="M6 20c-3-6-2-15 6-15s9 9 6 15h-3.500c2.5-5 1.5-11-2.5-11s-5 6-2.5 11z" /></>,
+  pier: <><circle cx="12" cy="5" r="2" /><path d="M12 7v14M8 11h8M4 14c.500 4.5 4 7 8 7s7.5-2.5 8-7" /></>,
+  overhead: <><path d="M12 3v9M8.5 8.5 12 12l3.5-3.5" /><ellipse cx="12" cy="17.5" rx="8.5" ry="3.5" /></>,
+  live: <><circle cx="12" cy="12" r="3" /><path d="M6.5 6.500a8 8 0 0 0 0 11M17.5 6.500a8 8 0 0 1 0 11" /></>,
+  residents: <><circle cx="9" cy="9" r="3.5" /><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6M16 6a3 3 0 0 1 0 6M17.5 14.500c2.3.600 3.5 2.5 3.5 5.5" /></>,
+  ranking: <><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.5 5M17 6h3c0 3-1 5-3.5 5M12 14v4M8.5 20h7" /></>,
+  replays: <><path d="M4 12a8 8 0 1 0 2.6-5.900M4 4v4.500h4.5" /><path d="m10.5 9 4.5 3-4.5 3z" /></>,
+  mine: <><circle cx="12" cy="11" r="7.5" /><path d="M9.5 10v1M14.5 10v1M9.5 14c1.5 1 3.5 1 5 0M12 3.500V1.5" /></>,
+  join: <><path d="M21 3 3 10.500l6.5 2.500L12 20z" /><path d="M21 3 9.5 13" /></>,
+  pause: <path d="M8.5 5v14M15.5 5v14" />, play: <path d="M8 5l11 7-11 7z" />, close: <path d="M6 6l12 12M18 6 6 18" />, back: <path d="M14.5 5 8 12l6.5 7" />,
+  settings: <><path d="M4 7h9M18 7h2M4 17h2M11 17h9" /><circle cx="15.5" cy="7" r="2.5" /><circle cx="8.5" cy="17" r="2.5" /></>, heart: <path d="M12 20S4 15 4 9.300C4 6.5 6 5 8 5c1.7 0 3.2 1 4 2.500C12.8 6 14.3 5 16 5c2 0 4 1.5 4 4.300C20 15 12 20 12 20z" />,
+  eye: <><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" /><circle cx="12" cy="12" r="2.5" /></>, flag: <path d="M6 21V4h11l-2.5 4L17 12H6" />, lock: <><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></>, check: <path d="m5 12.5 4.5 4.500L19 7.5" />, panel: <><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M14.5 4.500v15" /></>,
+};
+export type IconName = keyof typeof P;
+export const Icon = ({ n, size = 22 }: { n: string; size?: number }) => <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{P[n]}</svg>;
+
+const BODY: Record<Avatar['shape'], JSX.Element> = {
+  round: <circle cx="24" cy="26" r="17" />, bean: <rect x="9" y="6" width="30" height="38" rx="15" />, drop: <path d="M24 3c4 9 15 14 15 25a15 15 0 0 1-30 0C9 17 20 12 24 3z" />,
+  gem: <path d="M24 5 39 16v17L24 44 9 33V16z" strokeLinejoin="round" />, cloud: <path d="M13 40a9 9 0 0 1-3-17 9 9 0 0 1 9-11 10 10 0 0 1 17 5 9 9 0 0 1 3 16 8 8 0 0 1-7 7z" />,
+};
+/** Small 2D portrait drawn from the same avatar data as the 3D body. */
+export function Face({ a, size = 40 }: { a: Avatar | undefined; size?: number }) {
+  if (!a) return <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="26" r="17" fill="#c9c3d8" /></svg>; const d = '#2b2540', y = 25;
+  const eyes = { dot: [17.5, 30.5].map((x) => <ellipse key={x} cx={x} cy={y} rx="2.2" ry="3" fill={d} />), happy: [17.5, 30.5].map((x) => <path key={x} d={`M${x - 3} ${y + 1}q3-4.5 6 0`} stroke={d} strokeWidth="2.2" fill="none" strokeLinecap="round" />), sleepy: [17.5, 30.5].map((x) => <path key={x} d={`M${x - 3} ${y}q3 3 6 0`} stroke={d} strokeWidth="2.2" fill="none" strokeLinecap="round" />), sparkle: [17.5, 30.5].map((x) => <g key={x}><ellipse cx={x} cy={y} rx="3.2" ry="4" fill={d} /><circle cx={x + 1} cy={y - 1.5} r="1.2" fill="#fff" /></g>), visor: <><rect x="11" y={y - 5} width="26" height="9.5" rx="4.7" fill={d} /><circle cx="19" cy={y} r="1.8" fill="#8cf4e6" /><circle cx="29" cy={y} r="1.8" fill="#8cf4e6" /></> }[a.eyes];
+  const acc = { none: null, antenna: <><path d="M24 9V3" stroke={d} strokeWidth="1.8" /><circle cx="24" cy="3" r="2.5" fill="#ff7f6b" /></>, cat_ears: <><path d="m11 16-1-10 8 5z" fill={a.color} /><path d="m37 16 1-10-8 5z" fill={a.color} /></>, scarf: <path d="M10 34q14 7 28 0" stroke="#35c4c0" strokeWidth="5" fill="none" strokeLinecap="round" />, crown: <path d="m15 11-1-8 5 4 5-6 5 6 5-4-1 8z" fill="#ffc857" />, headphones: <><path d="M8 26a16 16 0 0 1 32 0" stroke="#3a3560" strokeWidth="2.5" fill="none" /><rect x="4.5" y="22" width="6" height="10" rx="3" fill={a.accent} stroke="#3a3560" /><rect x="37.5" y="22" width="6" height="10" rx="3" fill={a.accent} stroke="#3a3560" /></>, beret: <path d="M10 13c2-8 26-9 28 0-6 3-22 3-28 0z" fill="#c8455a" />, leaf: <><path d="M24 9q-2-8-9-7 1 7 9 7zM24 9q2-8 9-7-1 7-9 7z" fill="#4fae5c" /></>, halo: <ellipse cx="24" cy="4" rx="9" ry="2.5" stroke="#f0bf3a" strokeWidth="2.2" fill="none" />, goggles: <><path d="M9 16q15-6 30 0" stroke="#3a3560" strokeWidth="2.5" fill="none" /><circle cx="18" cy="15" r="4.5" fill="#9be8f0" stroke="#e0a52e" strokeWidth="2" /><circle cx="30" cy="15" r="4.5" fill="#9be8f0" stroke="#e0a52e" strokeWidth="2" /></> }[a.accessory];
+  return <svg className="face" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true"><g fill={a.color} stroke={a.color}>{BODY[a.shape]}</g>{a.image ? <image href={a.image} x="17" y="32" width="14" height="10" preserveAspectRatio="xMidYMid slice" /> : <ellipse cx="24" cy="37" rx="6.5" ry="4" fill={a.accent} />}{eyes}{acc}</svg>;
+}

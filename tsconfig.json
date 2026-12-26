@@ -6,5 +6,5 @@
     "esModuleInterop": true, "resolveJsonModule": true, "noUnusedLocals": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "tests", "scripts", "examples", "e2e", "*.ts"]
+  "include": ["src", "tests", "scripts", "examples", "*.ts"]
 }

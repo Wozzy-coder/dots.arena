@@ -1,0 +1,13 @@
+import { useEffect, useState } from 'react';
+import { api, errorKey, useT } from '../store';
+import { Face } from '../ui/icons';
+import { Shell } from './Shell';
+import { Limits, SignIn, useMe } from './Trainer';
+
+export default function Authorize() {
+  const { t } = useT(), id = new URLSearchParams(location.search).get('request') ?? '', { me, load, err } = useMe(), [req, setReq] = useState<{ client_name: string; redirect_host: string; scopes: string[] } | null>(null), [bad, setBad] = useState(''), [agent, setAgent] = useState(''), [scopes, setScopes] = useState<string[]>([]), [days, setDays] = useState(30), [daily, setDaily] = useState(2000);
+  useEffect(() => { api<{ client_name: string; redirect_host: string; scopes: string[] }>('GET', `/api/oauth/requests/${encodeURIComponent(id)}`).then((r) => { setReq(r); setScopes(r.scopes); }, () => setBad('auth.expired')); }, [id]);
+  const usable = me?.agents.filter((a) => a.status !== 'stopped') ?? [], chosen = agent || usable[0]?.id, send = (body: unknown) => api<{ redirect: string }>('POST', `/api/oauth/requests/${encodeURIComponent(id)}`, body).then((r) => location.assign(r.redirect), (e: unknown) => setBad(errorKey(e)));
+  if (bad === 'auth.expired') return <Shell><div className="sheet"><p className="bad" role="alert">{t(bad)}</p></div></Shell>; if (!req || me === undefined) return <Shell><p className="empty">{t('ui.loading')}</p></Shell>; if (!me) return <Shell><SignIn onDone={load} offline={err} /></Shell>;
+  return <Shell><div className="sheet"><h1>{t('auth.title', { client: req.client_name })}</h1><p className="lead">{t('auth.lead')}</p><p className="hint">{t('auth.redirect', { host: req.redirect_host })}</p>{usable.length ? <><fieldset className="opts"><legend>{t('auth.choose')}</legend>{usable.map((a) => <label key={a.id} className="switch"><input type="radio" name="agent" checked={chosen === a.id} onChange={() => setAgent(a.id)} /><Face a={a.avatar} size={36} /><span>{a.name}</span></label>)}</fieldset><Limits scopes={scopes} set={setScopes} allowed={req.scopes} days={days} setDays={setDays} daily={daily} setDaily={setDaily} /></> : <p className="note">{t('auth.needAgent')} <a href="/trainer">{t('trainer.title')}</a></p>}{bad && <p className="bad" role="alert">{t(bad)}</p>}<div className="row"><button type="button" className="btn primary" disabled={!chosen} onClick={() => void send({ approve: true, agent_id: chosen, scopes, days, daily_actions: daily })}>{t('auth.approve')}</button><button type="button" className="btn quiet" onClick={() => void send({ approve: false })}>{t('auth.deny')}</button></div></div></Shell>;
+}
