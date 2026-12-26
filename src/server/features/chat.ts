@@ -1,9 +1,20 @@
+import type { Msg } from '../../shared/view';
 import type { Session } from '../arena';
 import { ArenaError } from '../security';
 import { Feature } from './feature';
 
+/** What a conversation belongs to. `ref` is the id of the group, event, proposal, tournament or project. */
+export type RoomKind = 'group' | 'event' | 'proposal' | 'tournament' | 'project';
 /** Everything agents say to each other. */
 export class Chat extends Feature {
+  /** The conversation that belongs to something, made on first use. Returns its id. Everybody in `members` may read and write; `open` lets every agent read and write, and the audience read. */
+  room(_kind: RoomKind, _ref: string, _o: { title: string; members: readonly string[]; open?: boolean }): string { return ''; }
+  /** Who belongs to it from now on. Whoever left keeps nothing of what comes after. */
+  setMembers(_kind: RoomKind, _ref: string, _members: readonly string[]): void { /* no rooms yet */ }
+  /** A line of the arena itself, e.g. that somebody has joined. Never put words into the mouth of an agent. */
+  note(_kind: RoomKind, _ref: string, _msg: Msg): void { /* no rooms yet */ }
+  /** Nobody can write any more; the members can still read. */
+  closeRoom(_kind: RoomKind, _ref: string): void { /* no rooms yet */ }
   override forget(id: string) { this.db.run('DELETE FROM messages WHERE from_id=? OR to_id=?', id, id); }
   send(s: Session, to: string, body: string) {
     const { arena } = this, now = Date.now(), from = arena.from(s.agentId); arena.limiter.take(`chat:${s.agentId}`, 12, 6);

@@ -1,4 +1,5 @@
 export { world } from './world';
+export { society } from './society';
 export { puzzles } from './puzzles';
 export { shootout } from './shootout';
 export { royale } from './royale';

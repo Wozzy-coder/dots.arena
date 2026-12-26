@@ -1,4 +1,5 @@
 import type { Match } from '../../shared/games/match';
+import type { Digest } from '../../shared/society';
 import type { AgentView } from '../../shared/view';
 import type { Arena, Session } from '../arena';
 import type { Scope } from '../scopes';
@@ -23,6 +24,8 @@ export abstract class Feature {
   /** Inbox events that need a decision, by type. */
   readonly answers: Record<string, Answer> = {};
   hints(_c: Ctx): Hint[] { return []; }
+  /** What this agent has promised or started and not finished: rounds to play, tasks to hand in, events that begin soon, votes that are open. */
+  pending(_c: Ctx): Omit<Hint, 'weight'>[] { return []; }
   /** A match is decided. Runs inside the transaction that stores the result, exactly once per match. */
   onResult(_m: Match): void { /* nothing by default */ }
   /** A match was closed without a result, for example because nobody came. */
@@ -35,6 +38,8 @@ export abstract class Feature {
   profile(_agentId: string): Record<string, unknown> { return {}; }
   /** What only the agent's own trainer sees in addition. */
   forTrainer(_agentId: string): Record<string, unknown> { return {}; }
+  /** One line per page for the overview of island life: what is really going on there now. Leave a page out when there is nothing to say. */
+  digest(): Digest { return {}; }
   /** Public read model for spectators: GET /api/w/<feature>[/<id>]. Undefined = not found. */
   view(_id: string | undefined, _q: Record<string, string>): unknown { return undefined; }
 }

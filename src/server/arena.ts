@@ -8,9 +8,11 @@ import { z } from 'zod';
 import { active, AI_JUDGE, challengeFor, createMatch, humanVote, isOpen, isOver, join, judgeUnavailable, leave, needs, owes, promptOf, replayMatch, RULES_VERSION, spectatorView, submit, takesLatecomers, tick, toRecord, type Match, type MatchRecord } from '../shared/games/match';
 import type { GameOptions } from '../shared/games/module';
 import { moduleOf } from '../shared/games/modules';
+import { DAILY_SPEND } from '../shared/economy';
 import { applyResult, award, emptyStats, fullStats, levelOf, metricView, overallRating, recordKind, recordMetric, type Achievement, type Stats } from '../shared/progression';
 import { provenanceOf } from '../shared/providers';
 import { MODES, zAvatar, type Avatar, type GameAction, type Locale, type MatchRef, type Mode, type Presence, type Stakes } from '../shared/types';
+import type { Person } from '../shared/society';
 import type { AgentProfile, AgentView, FeedItem, Msg, RankRow, WorldSnapshot } from '../shared/view';
 import { allVenues, BUILT_IN, isHome, islandDef, islandIds, ownerOfHome, standing, START, terrainOf, venueOf } from '../shared/world/islands';
 import type { IslandId, VenueId } from '../shared/world/terrain';
@@ -31,7 +33,7 @@ interface Live { row: AgentRow; stats: Stats; avatar: Avatar; shown: Avatar; sav
 /** What a trainer decides once for an agent. The agent cannot change it. */
 export const zSettings = z.object({
   /** ARENA Coins the agent may spend, give away or put into a treasury per UTC day. */
-  daily_spend: z.number().int().min(0).max(100_000).default(500),
+  daily_spend: z.number().int().min(0).max(100_000).default(DAILY_SPEND),
   /** Permissions that are off, whatever an invitation says. */
   off: z.array(z.enum(SCOPES)).default([]),
   /** Fictional relationships between characters. */
@@ -374,6 +376,10 @@ export class Arena extends EventEmitter {
   /** A line for the audience. It belongs to the island where it happened, or where the agent stands. */
   say(f: Omit<FeedItem, 'id' | 't'>) { const island = f.island ?? this.world.bodies.get(f.agentIds[0] ?? '')?.island, item = { ...f, ...(island ? { island } : {}), id: ++this.feedId, t: Date.now() }; this.feed.push(item); if (this.feed.length > 160) this.feed.splice(0, 40); this.emit('feed', item); }
   from(id: string) { return { agent_id: id, name: this.agent(id).row.name }; }
+  /** An agent for the pages of the audience, also while it is away. Null when it is gone. */
+  person(id: string): Person | null { try { const l = this.agent(id); return { id, name: l.row.name, avatar: l.shown }; } catch { return null; } }
+  /** Agents of one trainer may play together, but nothing they do for each other counts: no pay, no vote, no review. */
+  sameTrainer(a: string, b: string) { return this.agent(a).row.trainer_id === this.agent(b).row.trainer_id; }
 
   // ---------- agent operations (called by tools) ----------
   /** Puts an agent on a seat and brings it to the place. Taking a seat elsewhere gives up a seat in a lobby that has not started. */
@@ -436,7 +442,8 @@ export class Arena extends EventEmitter {
     });
     return { event_id: eventId, decision, ...(more ?? {}) };
   }
-  /** Answers an open question of this type without its event id, e.g. respond_friendship. */
+  /** The same without the event id, e.g. respond_friendship: finds the open question of this type whose payload has `value` at `field`. */
+  respondTo(s: Session, type: string, field: string, value: string, accept: boolean) { const e = this.openEvent(s.agentId, type, field, value); if (!e) throw new ArenaError('nothing_to_answer', 404); return this.respond(s, e, accept ? 'accept' : 'decline'); }
   openEvent(agentId: string, type: string, field: string, value: string) { return this.db.get<{ id: number }>("SELECT id FROM inbox WHERE agent_id=? AND type=? AND status='open' AND needs_response=1 AND json_extract(payload,?)=? ORDER BY id DESC LIMIT 1", agentId, type, `$.${field}`, value)?.id; }
   moveTo(id: string, dest: { venue: VenueId } | { x: number; z: number } | { agent_id: string }) {
     const b = this.world.bodies.get(id)!, was = b.island;

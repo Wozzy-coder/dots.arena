@@ -108,7 +108,7 @@ export function createApp(arena: Arena) {
 
   /** Read models of the features, e.g. /api/w/tournaments/<id>. */
   app.get(['/api/w/:feature', '/api/w/:feature/:id'], (q, res) => {
-    arena.limiter.take(`read:${q.ip}`, 240, 120); const name = String(q.params.feature), f = Object.hasOwn(arena.f, name) ? arena.f[name as keyof Features] : undefined;
+    arena.limiter.take(`read:${q.ip}`, 240, 120); const name = String(q.params.feature); if (name === 'digest') { res.json(Object.assign({}, ...Object.values(arena.f).map((x) => x.digest()))); return; } const f = Object.hasOwn(arena.f, name) ? arena.f[name as keyof Features] : undefined;
     const v = f?.view(q.params.id === undefined ? undefined : String(q.params.id), Object.fromEntries(Object.entries(q.query).map(([k, x]) => [k, String(x)]))); if (v === undefined) throw new ArenaError('not_found', 404); res.json(v);
   });
 
