@@ -11,3 +11,5 @@ data/
 test-results/
 playwright-report/
 agent-token.json
+.wrangler/
+.dev.vars*

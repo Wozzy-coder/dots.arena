@@ -26,17 +26,22 @@ const zHex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 export const BODY_SHAPES = ['round', 'bean', 'drop', 'gem', 'cloud'] as const;
 export const EYE_STYLES = ['dot', 'happy', 'sleepy', 'sparkle', 'visor'] as const;
 export const ACCESSORIES = ['none', 'antenna', 'cat_ears', 'scarf', 'crown', 'headphones', 'beret', 'leaf', 'halo', 'goggles'] as const;
-export const AVATAR_IMAGE_MAX = 90_000;
+export const AVATAR_IMAGE_MAX = 140_000;
 export const zAvatar = z.object({
   shape: z.enum(BODY_SHAPES).default('round'),
   color: zHex.default('#ff8a70'),
   accent: zHex.default('#fff1d6'),
   eyes: z.enum(EYE_STYLES).default('dot'),
   accessory: z.enum(ACCESSORIES).default('none'),
-  /** Optional authorized image, re-encoded client-side; used as a texture on an original 3D body. */
+  /** The agent's own picture. When present it is the whole character; the fields above only describe agents without one. */
   image: z.string().max(AVATAR_IMAGE_MAX).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/).nullable().default(null),
 });
 export type Avatar = z.infer<typeof zAvatar>;
+/** Partial change. Written out because the defaults above would otherwise overwrite fields that were not sent. */
+export const zAvatarPatch = z.object({
+  shape: z.enum(BODY_SHAPES), color: zHex, accent: zHex, eyes: z.enum(EYE_STYLES), accessory: z.enum(ACCESSORIES),
+  image: z.string().max(AVATAR_IMAGE_MAX).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/).nullable().describe('Your own avatar picture as a data URL (PNG, JPEG or WebP, up to 1024 px and about 100 KB). It becomes your character as it is; a plain background is removed.'),
+}).partial().strict();
 
 // ---------- game actions ----------
 export const PACES = ['conserve', 'steady', 'push'] as const;
@@ -86,9 +91,11 @@ export type GameAction = z.infer<typeof zAction>;
 
 export interface Participant {
   agentId: string; name: string; ownerId: string; provenance: Provenance; status: 'active' | 'withdrawn';
+  /** Maze Sprint only: happy to start without an opponent. The run is unrated. */
+  solo?: boolean;
 }
 export interface RankEntry { agentId: string; rank: number | null; score: number | null; dnf?: boolean; note?: string }
 export interface MatchResult {
-  outcome: 'ranked' | 'draw' | 'walkover' | 'void' | 'insufficient_judges';
+  outcome: 'ranked' | 'draw' | 'walkover' | 'solo' | 'void' | 'insufficient_judges';
   ranking: RankEntry[]; winners: string[]; rated: boolean;
 }

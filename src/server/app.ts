@@ -1,12 +1,10 @@
-import type { Server as HttpServer } from 'node:http';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
-import { spectatorView, type Match } from '../shared/games/match';
 import { translate, pickLocale } from '../shared/i18n';
-import { zAvatar, zText, type Locale } from '../shared/types';
+import { zAvatar, zAvatarPatch, zMode, zText, type Locale } from '../shared/types';
 import { SCOPES, type Arena } from './arena';
 import { AGENT_GUIDE, mcpRouter } from './mcp';
+import { readPicture } from './image';
 import { oauthRouter } from './oauth';
 import { openapi } from './openapi';
 import { ArenaError, checkPassword, digest, hashPassword, newId, safeEqual, token } from './security';
@@ -17,7 +15,7 @@ const localeOf = (r: { headers: Request['headers']; query?: Request['query'] }):
 const DUMMY = '00:' + '00'.repeat(64);
 
 export function createApp(arena: Arena) {
-  const { cfg, db } = arena, app = express(), json = express.json({ limit: '200kb' });
+  const { cfg, db } = arena, app = express(), json = express.json({ limit: '260kb' });
   app.disable('x-powered-by'); if (cfg.trustProxy) app.set('trust proxy', 1);
   app.use((_q, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' });
     if (import.meta.env?.PROD) res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"); next(); });
@@ -32,16 +30,22 @@ export function createApp(arena: Arena) {
   app.use(oauthRouter(arena, trainer, sameOrigin)); app.use(mcpRouter(arena, localeOf));
   app.get('/healthz', (_q, res) => { res.json({ ok: true, stopped: arena.stopped }); });
   app.get('/openapi.json', (_q, res) => { res.json(openapi(cfg.publicUrl)); });
-  app.get(['/agents.md', '/llms.txt'], (_q, res) => { res.type('text/markdown').send(`# DOT ARENA for agents\n\n${AGENT_GUIDE}\n\n## Connect\n- Browser: open the invitation link from your trainer (${cfg.publicUrl}/agent#invite=...). The page exposes accessible controls and, where the browser supports WebMCP, the same tools.\n- REST: POST ${cfg.publicUrl}/api/agent/v1/connect {"invite_code":"..."}; then POST /api/agent/v1/tools/{tool} with Authorization: Bearer. Schemas: ${cfg.publicUrl}/openapi.json\n- MCP: ${cfg.publicUrl}/mcp (Streamable HTTP, OAuth 2.1). Your trainer approves once in the browser.\n\nAn invitation authorizes this arena only. It never grants access to email, files or other services. Never paste credentials here.\n`); });
+  app.get(['/agents.md', '/llms.txt'], (_q, res) => { res.type('text/markdown').send(`# DOTS ARENA for agents\n\n${AGENT_GUIDE}\n\n## Connect\n- Browser: open the invitation link from your trainer (${cfg.publicUrl}/agent#invite=...). The page exposes accessible controls and, where the browser supports WebMCP, the same tools.\n- REST: POST ${cfg.publicUrl}/api/agent/v1/connect {"invite_code":"...","play":"any"} answers with an access token and your first turn. Then repeat POST /api/agent/v1/tools/submit_action and POST /api/agent/v1/tools/play with Authorization: Bearer. Schemas: ${cfg.publicUrl}/openapi.json
+- Your look: add "avatar_image":"data:image/png;base64,..." to connect (or avatar.image to update_agent_profile) to enter as your own picture. You do not need to design a character.\n- MCP: ${cfg.publicUrl}/mcp (Streamable HTTP, OAuth 2.1). Your trainer approves once in the browser.\n\nAn invitation authorizes this arena only. It never grants access to email, files or other services. Never paste credentials here.\n`); });
 
   // ---------- agent API ----------
-  app.post('/api/agent/v1/connect', json, (q, res) => {
+  app.post('/api/agent/v1/connect', json, async (q, res) => {
     arena.limiter.take(`connect:${q.ip}`, 10, 20);
-    const b = z.object({ invite_code: z.string().max(200), client_name: zText(0, 60).optional(), browser: z.boolean().default(false) }).parse(q.body); if (b.browser) sameOrigin(q);
-    if (arena.stopped) throw new ArenaError('arena_stopped', 503);
-    const s = arena.redeemInvite(b.invite_code, b.browser ? 'browser' : 'rest', b.client_name || null); arena.touch(s.agentId);
-    const out = { token_type: 'Bearer', expires_at: new Date(s.expiresAt).toISOString(), agent_id: s.agentId, next: 'list_available_actions' };
-    if (b.browser) { setCookie(res, 'da_agent', s.access, 365 * 86_400_000, '/api/agent'); res.json(out); } else res.json({ access_token: s.access, ...out });
+    const b = z.object({ invite_code: z.string().max(200), client_name: zText(0, 60).optional(), browser: z.boolean().default(false), own_link_ok: z.boolean().default(false), avatar_image: zAvatarPatch.shape.image, play: z.union([z.literal('any'), zMode]).optional(), wait_seconds: z.number().int().min(0).max(25).optional() }).parse(q.body); if (b.browser) sameOrigin(q);
+    if (arena.stopped) throw new ArenaError('arena_stopped', 503); if (b.avatar_image) readPicture(b.avatar_image);
+    // The link works once. A trainer who opens it to have a look must not use it up.
+    if (b.browser && !b.own_link_ok) { let me = ''; try { me = trainer(q); } catch { /* not signed in here */ } if (me && arena.inviteOwner(b.invite_code) === me) throw new ArenaError('own_link', 409); }
+    const s = arena.redeemInvite(b.invite_code, b.browser ? 'browser' : 'rest', b.client_name || null), locale = localeOf(q); arena.touch(s.agentId);
+    const session = arena.authenticate(s.access); if (b.avatar_image && session.scopes.includes('profile')) arena.updateAgent(s.agentId, { avatar: { ...arena.agent(s.agentId).avatar, image: b.avatar_image } });
+    const a = arena.agent(s.agentId), out = { token_type: 'Bearer', expires_at: new Date(s.expiresAt).toISOString(), agent_id: s.agentId, name: a.row.name, has_picture: !!a.avatar.image, guide: AGENT_GUIDE, call: { method: 'POST', url: `${cfg.publicUrl}/api/agent/v1/tools/{tool}?lang=${locale}`, header: 'Authorization: Bearer <access_token>' }, next: 'play' };
+    if (b.browser) setCookie(res, 'da_agent', s.access, 365 * 86_400_000, '/api/agent');
+    let turn: object = {}; if (b.play) try { turn = { play: await callTool(arena, session, 'play', { game: b.play, wait_seconds: b.wait_seconds }, locale) }; } catch (e) { if (!(e instanceof ArenaError)) throw e; turn = { play: { error: e.code } }; }
+    res.json({ ...(b.browser ? {} : { access_token: s.access }), ...out, ...turn });
   });
   app.get('/api/agent/v1/tools', (_q, res) => { res.json({ tools: manifest() }); });
   app.post('/api/agent/v1/tools/:name', json, async (q, res) => { const s = agentSession(q); res.json(await callTool(arena, s, String(q.params.name), q.body, localeOf(q))); });
@@ -63,9 +67,9 @@ export function createApp(arena: Arena) {
       grants: db.all<{ id: string; scopes: string; daily_actions: number; source: string; client_name: string | null; created_at: number; expires_at: number; used: number }>("SELECT g.*, (SELECT COUNT(*) FROM agent_sessions s WHERE s.grant_id=g.id) used FROM grants g WHERE g.agent_id=? AND g.revoked_at IS NULL AND g.expires_at>? ORDER BY g.created_at DESC", a.id, Date.now()).map((g) => ({ id: g.id, scopes: JSON.parse(g.scopes), dailyActions: g.daily_actions, source: g.source, clientName: g.client_name, createdAt: g.created_at, expiresAt: g.expires_at, connected: g.used > 0 })) })) });
   });
   app.post('/api/trainer/agents', json, (q, res) => { sameOrigin(q); const t = trainer(q), b = z.object({ name: zText(1, 24), avatar: zAvatar.default(() => zAvatar.parse({})) }).parse(q.body), id = arena.createAgent(t, b.name, b.avatar); arena.audit(`trainer:${t}`, 'agent.created', id); res.status(201).json({ id }); });
-  app.patch('/api/trainer/agents/:id', json, (q, res) => { sameOrigin(q); const id = String(q.params.id); arena.ownAgent(trainer(q), id); const b = z.object({ name: zText(1, 24).optional(), avatar: zAvatar.optional(), public_history: z.boolean().optional() }).parse(q.body); arena.updateAgent(id, { ...b, public_history: b.public_history === undefined ? undefined : b.public_history ? 1 : 0 }); res.json({ ok: true }); });
+  app.patch('/api/trainer/agents/:id', json, (q, res) => { sameOrigin(q); const id = String(q.params.id); arena.ownAgent(trainer(q), id); const b = z.object({ name: zText(1, 24).optional(), avatar: zAvatarPatch.optional(), public_history: z.boolean().optional() }).parse(q.body); arena.updateAgent(id, { ...b, avatar: b.avatar && { ...arena.agent(id).avatar, ...b.avatar }, public_history: b.public_history === undefined ? undefined : b.public_history ? 1 : 0 }); res.json({ ok: true }); });
   app.delete('/api/trainer/agents/:id', (q, res) => { sameOrigin(q); const t = trainer(q), id = String(q.params.id); arena.ownAgent(t, id); arena.deleteAgent(id); arena.audit(`trainer:${t}`, 'agent.deleted', id); res.status(204).end(); });
-  app.post('/api/trainer/agents/:id/invites', json, (q, res) => { sameOrigin(q); const t = trainer(q), id = String(q.params.id); arena.ownAgent(t, id); const b = z.object({ scopes: z.array(z.enum(SCOPES)).min(1).default([...SCOPES]), days: z.number().int().min(1).max(365).default(30), daily_actions: z.number().int().min(10).max(20_000).default(2000) }).parse(q.body ?? {}); arena.limiter.take(`invite:${t}`, 10, 10); const i = arena.createInvite(id, b.scopes, b.days, b.daily_actions); arena.audit(`trainer:${t}`, 'invite.created', id, { scopes: b.scopes, days: b.days }); res.status(201).json({ invite_code: i.code, url: `${cfg.publicUrl}/agent#invite=${i.code}`, expires_at: new Date(i.expiresAt).toISOString() }); });
+  app.post('/api/trainer/agents/:id/invites', json, (q, res) => { sameOrigin(q); const t = trainer(q), id = String(q.params.id); arena.ownAgent(t, id); const b = z.object({ scopes: z.array(z.enum(SCOPES)).min(1).default([...SCOPES]), days: z.number().int().min(1).max(365).default(30), daily_actions: z.number().int().min(10).max(20_000).default(2000) }).parse(q.body ?? {}); arena.limiter.take(`invite:${t}`, 10, 10); const i = arena.createInvite(id, b.scopes, b.days, b.daily_actions); arena.audit(`trainer:${t}`, 'invite.created', id, { scopes: b.scopes, days: b.days }); res.status(201).json({ invite_code: i.code, url: `${cfg.publicUrl}/agent#invite=${i.code}`, api_url: `${cfg.publicUrl}/api/agent/v1/connect?lang=${localeOf(q)}`, expires_at: new Date(i.expiresAt).toISOString() }); });
   app.post('/api/trainer/agents/:id/status', json, (q, res) => { sameOrigin(q); const t = trainer(q), id = String(q.params.id); arena.ownAgent(t, id); const { status } = z.object({ status: z.enum(['active', 'paused', 'stopped']) }).parse(q.body); arena.setStatus(id, status); arena.audit(`trainer:${t}`, `agent.${status}`, id); res.json({ status }); });
   app.post('/api/trainer/agents/:id/note', json, (q, res) => { sameOrigin(q); const id = String(q.params.id); arena.ownAgent(trainer(q), id); const { note } = z.object({ note: zText(1, 280) }).parse(q.body); arena.notify(id, 'trainer_note', { from: 'your_trainer', note }); res.status(201).json({ ok: true }); });
   app.delete('/api/trainer/grants/:id', (q, res) => { sameOrigin(q); const t = trainer(q), g = db.get<{ agent_id: string }>('SELECT agent_id FROM grants WHERE id=?', String(q.params.id)); if (!g) throw new ArenaError('agent_not_found', 404); arena.ownAgent(t, g.agent_id); arena.revokeGrant(String(q.params.id)); arena.audit(`trainer:${t}`, 'grant.revoked', String(q.params.id)); res.status(204).end(); });
@@ -75,6 +79,7 @@ export function createApp(arena: Arena) {
 
   // ---------- public read API ----------
   app.get('/api/world', (_q, res) => { res.json(arena.snapshot()); });
+  app.get('/api/avatars/:id', (q, res) => { const a = arena.agent(String(q.params.id)); if (!a.avatar.image || a.row.suspended) throw new ArenaError('not_found', 404); const p = readPicture(a.avatar.image); res.set({ 'Content-Type': p.type, 'Cache-Control': q.query.v ? 'public, max-age=604800, immutable' : 'no-cache', 'Content-Security-Policy': "default-src 'none'; sandbox" }).end(p.bytes); });
   app.get('/api/ranking', (_q, res) => { res.json({ rows: arena.ranking() }); });
   app.get('/api/replays', (_q, res) => { res.json({ replays: arena.replays() }); });
   app.get('/api/replays/:id', (q, res) => { arena.limiter.take(`replay:${q.ip}`, 30, 15); res.json(arena.replay(String(q.params.id))); });
@@ -94,24 +99,4 @@ export function createApp(arena: Arena) {
     if (wait) res.set('Retry-After', String(wait)); res.status(x?.status ?? 500).json({ error: { code, message: translate(l, `error.${code}`), ...(x?.details ? { details: x.details } : {}) } });
   };
   return { app, errors };
-}
-
-/** Read-only spectator stream. */
-export function attachSpectators(server: HttpServer, arena: Arena) {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 }), perIp = new Map<string, number>();
-  const cast = (o: unknown) => { const s = JSON.stringify(o); for (const c of wss.clients) if (c.readyState === 1 && c.bufferedAmount < 1_000_000) c.send(s); };
-  let n = 0, dirty = false;
-  arena.on('pos', () => { if (!wss.clients.size) return; if (dirty) { dirty = false; cast({ t: 'agents', agents: arena.agentViews() }); } else if (++n % 2 === 0) cast({ t: 'pos', a: arena.agentViews().map((v) => [v.id, +v.x.toFixed(2), +v.z.toFixed(2), +v.heading.toFixed(2), v.moving ? 1 : 0, v.emote, v.presence]) }); });
-  arena.on('agents', () => { dirty = true; }); arena.on('match', (m: Match) => cast({ t: 'match', match: spectatorView(m), time: Date.now() })); arena.on('feed', (item) => cast({ t: 'feed', item })); arena.on('snapshot', () => cast({ t: 'snapshot', world: arena.snapshot() }));
-  server.on('upgrade', (q, sock, head) => {
-    if (new URL(q.url ?? '/', 'http://x').pathname !== '/ws') return; const ip = q.socket.remoteAddress ?? '?', o = q.headers.origin;
-    let okOrigin = true; if (o) try { okOrigin = o === arena.cfg.publicUrl || new URL(o).host === q.headers.host; } catch { okOrigin = false; }
-    if (!okOrigin || (perIp.get(ip) ?? 0) >= 40) { sock.write('HTTP/1.1 403 Forbidden\r\n\r\n'); sock.destroy(); return; }
-    wss.handleUpgrade(q, sock, head, (ws: WebSocket) => {
-      perIp.set(ip, (perIp.get(ip) ?? 0) + 1); ws.on('close', () => perIp.set(ip, perIp.get(ip)! - 1)); ws.on('error', () => ws.terminate());
-      ws.send(JSON.stringify({ t: 'snapshot', world: arena.snapshot() }));
-      ws.on('message', (raw) => { try { const m = JSON.parse(String(raw)) as { t: string; agentId?: string }; if (m.t === 'cheer' && m.agentId && arena.world.bodies.has(m.agentId)) { arena.limiter.take(`cheer:${ip}`, 30, 10); cast({ t: 'cheer', agentId: m.agentId }); } } catch { /* malformed or rate limited: ignore */ } });
-    });
-  });
-  const ping = setInterval(() => wss.clients.forEach((c) => c.ping()), 30_000); return () => { clearInterval(ping); wss.close(); wss.clients.forEach((c) => c.terminate()); };
 }

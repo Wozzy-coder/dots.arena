@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Avatar, Horse } from '../../shared/types';
 import type { Emote } from '../../shared/world/world';
+import { takeBody } from './figure';
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 const mat = (color: string, o: { rough?: number; flat?: boolean; glow?: number } = {}) => { const k = `${color}|${o.rough ?? 0.6}|${o.flat ?? 0}|${o.glow ?? 0}`; let m = mats.get(k); if (!m) mats.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.6, flatShading: !!o.flat, emissive: o.glow ? color : '#000', emissiveIntensity: o.glow ?? 0 }))); return m; };
@@ -11,14 +12,19 @@ const G = {
 };
 type V3 = [number, number, number];
 const part = (g: THREE.BufferGeometry, m: THREE.Material, p: V3, s: number | V3 = 1, r: V3 = [0, 0, 0], shadow = true) => { const x = new THREE.Mesh(g, m); x.position.set(...p); if (typeof s === 'number') x.scale.setScalar(s); else x.scale.set(...s); x.rotation.set(...r); x.castShadow = shadow; return x; };
-const loader = new THREE.TextureLoader();
 
 export type Pose = { moving: boolean; emote: Emote | null; mood?: 'win' | 'sad' | null; seated?: boolean };
-/** Original procedural character: five silhouettes, animated limbs, blinking eyes, ten accessories. */
+/**
+ * One character. An agent with a picture is that picture, inflated into a soft body and moved as a whole; nothing is added to it.
+ * Without a picture it is an original procedural character: five silhouettes, animated limbs, blinking eyes, ten accessories.
+ */
 export class AvatarModel {
-  root = new THREE.Group(); private hips = new THREE.Group(); private eyes = new THREE.Group(); private arms: THREE.Group[] = []; private legs: THREE.Group[] = []; private phase = Math.random() * 10; private blinkAt = 2 + Math.random() * 4; private walk = 0; private tex?: THREE.Texture; key: string;
+  root = new THREE.Group(); private hips = new THREE.Group(); private eyes = new THREE.Group(); private arms: THREE.Group[] = []; private legs: THREE.Group[] = []; private phase = Math.random() * 10; private blinkAt = 2 + Math.random() * 4; private walk = 0; private figure = false; private gone = false; private release?: () => void; key: string;
   constructor(a: Avatar) {
-    this.key = JSON.stringify(a);
+    this.key = JSON.stringify(a); if (!a.image) { this.build(a); return; }
+    this.figure = true; this.root.add(this.hips); void takeBody(a.image).then((b) => { if (this.gone) return b.release(); this.release = b.release; this.hips.add(b.mesh); this.hips.scale.setScalar(0.01); }, () => { if (!this.gone) { this.figure = false; this.build(a); } });
+  }
+  private build(a: Avatar) {
     const body = mat(a.color, { flat: a.shape === 'gem' }), accent = mat(a.accent), dark = mat('#2b2540', { rough: 0.35 }), H = this.hips; H.position.y = 0.95; this.root.add(H);
     let front = 0.53, top = 0.55, width = 0.55;
     if (a.shape === 'round') H.add(part(G.ball, body, [0, 0, 0], [0.58, 0.56, 0.54])); else if (a.shape === 'bean') { H.add(part(G.bean, body, [0, 0.08, 0])); front = 0.47; top = 0.8; width = 0.48; } else if (a.shape === 'drop') { H.add(part(G.drop, body, [0, 0, 0])); front = 0.54; top = 0.74; width = 0.5; }
@@ -34,9 +40,7 @@ export class AvatarModel {
     }
     if (a.eyes === 'visor') E.add(part(G.bean, dark, [0, 0, -0.03], [0.2, 0.36, 0.22], [0, 0, Math.PI / 2]), part(G.small, mat('#8cf4e6', { glow: 0.9 }), [-0.13, 0.01, 0.075], [0.06, 0.03, 0.02], [0, 0, 0], false), part(G.small, mat('#8cf4e6', { glow: 0.9 }), [0.13, 0.01, 0.075], [0.06, 0.03, 0.02], [0, 0, 0], false));
     else H.add(part(G.arc, dark, [0, ey - 0.13, front - 0.015], [0.05, 0.045, 0.05], [0, 0, Math.PI], false));
-    // belly badge: authorized image, or the accent colour
-    let badge: THREE.Material = accent; if (a.image) { this.tex = loader.load(a.image); this.tex.colorSpace = THREE.SRGBColorSpace; badge = new THREE.MeshStandardMaterial({ map: this.tex, roughness: 0.7 }); }
-    H.add(part(G.disc, badge, [0, ey - 0.36, front + (a.shape === 'gem' ? 0.03 : 0.0) + (a.shape === 'cloud' ? 0.03 : -0.015)], a.image ? 0.2 : [0.17, 0.13, 1], [0.22, 0, 0], false));
+    H.add(part(G.disc, accent, [0, ey - 0.36, front + (a.shape === 'gem' ? 0.03 : 0.0) + (a.shape === 'cloud' ? 0.03 : -0.015)], [0.17, 0.13, 1], [0.22, 0, 0], false));
     for (const k of [-1, 1]) { const arm = new THREE.Group(); arm.position.set(k * (width - 0.02), 0.02, 0); arm.add(part(G.limb, body, [0, -0.17, 0]), part(G.small, accent, [0, -0.36, 0], 0.115)); this.arms.push(arm); H.add(arm); const leg = new THREE.Group(); leg.position.set(k * 0.22, 0.52, 0); leg.add(part(G.limb, body, [0, -0.18, 0], [1.1, 0.85, 1.1]), part(G.small, accent, [0, -0.42, 0.06], [0.14, 0.095, 0.2])); this.legs.push(leg); this.root.add(leg); }
     this.accessory(a, H, top, front, ey);
   }
@@ -52,7 +56,20 @@ export class AvatarModel {
     if (a.accessory === 'halo') H.add(part(G.torus, mat('#ffe27a', { glow: 0.7 }), [0, t + 0.26, 0], [0.28, 0.28, 0.2], [Math.PI / 2, 0, 0], false));
     if (a.accessory === 'goggles') { H.add(part(G.torus, dark, [0, t - 0.12, 0], [0.42, 0.42, 0.4], [Math.PI / 2, 0, 0])); for (const k of [-1, 1]) H.add(part(G.cyl, gold, [k * 0.15, t - 0.1, front - 0.12], [0.13, 0.08, 0.13], [Math.PI / 2 - 0.35, 0, 0]), part(G.disc, mat('#9be8f0', { rough: 0.15 }), [k * 0.15, t - 0.085, front - 0.075], 0.1, [-0.35, 0, 0], false)); }
   }
+  /** A picture has no limbs of its own, so it hops, leans and squashes. */
+  private hop(dt: number, t: number, p: Pose, still: boolean) {
+    const T = still ? 0 : t + this.phase, H = this.hips, k = Math.min(1, dt * 12), w = (f: number, a: number) => (still ? 0 : Math.sin(t * f) * a), up = (f: number, a: number) => (still ? 0 : Math.abs(Math.sin(t * f)) * a); this.walk += dt * 9;
+    let y = 0, rx = 0, ry = 0, rz = 0, s = 1 + Math.sin(T * 2.2) * 0.012, big = 1;
+    if (p.seated) { big = 0.72; y = 0.02 + (p.mood === 'win' ? up(6, 0.2) : 0); rx = 0.06; }
+    else if (p.moving) { const h = Math.abs(Math.sin(this.walk)); y = still ? 0 : h * 0.26; rz = still ? 0 : Math.sin(this.walk) * 0.1; rx = 0.08; s = still ? 1 : 0.93 + h * 0.12; }
+    else switch (p.emote ?? (p.mood === 'win' ? 'dance' : p.mood === 'sad' ? 'think' : null)) {
+      case 'wave': rz = still ? 0.12 : w(9, 0.2); break; case 'cheer': y = up(6, 0.42); s = 1 + w(12, 0.07); break; case 'dance': ry = w(3.4, 0.75); rz = w(6.8, 0.16); y = up(6.8, 0.2); break;
+      case 'laugh': y = up(13, 0.06); s = 1 + w(26, 0.05); rx = -0.1; break; case 'think': rz = 0.16; break; case 'bow': rx = 0.55; break; case 'surprised': s = 1.14; y = up(5, 0.16); break;
+    }
+    const wide = 1 / Math.sqrt(s), g = H.scale; g.x += (big * wide - g.x) * k; g.y += (big * s - g.y) * k; g.z += (big * wide - g.z) * k; H.position.y += (y - H.position.y) * Math.min(1, dt * 22); H.rotation.x += (rx - H.rotation.x) * k; H.rotation.y += (ry - H.rotation.y) * k; H.rotation.z += (rz - H.rotation.z) * k;
+  }
   update(dt: number, t: number, p: Pose, still: boolean) {
+    if (this.figure) return this.hop(dt, t, p, still);
     const T = still ? 0 : t + this.phase, H = this.hips, [L, R] = this.arms as [THREE.Group, THREE.Group], [l, r] = this.legs as [THREE.Group, THREE.Group]; this.walk += dt * 11; const k = Math.min(1, dt * 12);
     let y = 0.95 + Math.sin(T * 2.2) * 0.014, rx = 0, rz = 0, ry = 0, la = 0.18 + Math.sin(T * 2.2) * 0.03, ra = -la, lx = 0, rxA = 0, lift = 0, legs = 0;
     if (p.seated) { legs = -1.25; y = 0.62; lx = rxA = -0.9; if (p.mood === 'win' && !still) { la = 2.6; ra = -2.6; lx = rxA = 0; } }
@@ -67,7 +84,7 @@ export class AvatarModel {
     l.rotation.x = p.seated ? legs : legs; r.rotation.x = p.seated ? legs : -legs; l.rotation.z = p.seated ? -0.5 : 0; r.rotation.z = p.seated ? 0.5 : 0; for (const g of this.legs) g.position.y = p.seated ? 0.3 : 0.52;
     this.blinkAt -= dt; if (this.blinkAt < -0.12) this.blinkAt = 2.2 + Math.random() * 4; this.eyes.scale.y = this.blinkAt < 0 && !still ? 0.12 : p.emote === 'surprised' ? 1.35 : 1;
   }
-  dispose() { this.tex?.dispose(); this.root.removeFromParent(); }
+  dispose() { this.gone = true; this.release?.(); this.root.removeFromParent(); }
 }
 
 export class HorseModel {

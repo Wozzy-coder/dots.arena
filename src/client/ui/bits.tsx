@@ -10,7 +10,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   const ref = useRef<HTMLDialogElement>(null), { t } = useT(); useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); }, []);
   return <dialog ref={ref} className="modal" aria-label={title} onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}><div className="modal-in"><header><h2>{title}</h2><button type="button" className="round" aria-label={t('ui.close')} onClick={() => ref.current?.close()}><Icon n="close" /></button></header>{children}</div></dialog>;
 }
-export function Copy({ text }: { text: string }) { const { t } = useT(), [ok, set] = useState(false); return <button type="button" className="btn small" onClick={() => { const done = () => { set(true); setTimeout(() => set(false), 1800); }; navigator.clipboard?.writeText(text).then(done, () => undefined); }}>{t(ok ? 'ui.copied' : 'ui.copy')}</button>; }
+export function Copy({ text, big, label = 'ui.copy' }: { text: string; big?: boolean; label?: string }) { const { t } = useT(), [ok, set] = useState(false); return <button type="button" className={big ? 'btn primary' : 'btn small'} onClick={() => { const done = () => { set(true); setTimeout(() => set(false), 1800); }; navigator.clipboard?.writeText(text).then(done, () => undefined); }}>{t(ok ? 'ui.copied' : label)}</button>; }
 /** Two-step button for actions that cannot be undone. */
 export function Confirm({ label, question, yes, onYes, className = 'btn quiet' }: { label: string; question: string; yes: string; onYes: () => void; className?: string }) {
   const { t } = useT(), [open, set] = useState(false); if (!open) return <button type="button" className={className} onClick={() => set(true)}>{label}</button>;

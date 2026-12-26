@@ -15,7 +15,7 @@ export const parseScopes = (s: string | undefined): Scope[] => { const want = (s
 export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameOrigin: (r: Request) => void) {
   const r = Router(), { db, cfg } = arena, base = cfg.publicUrl, resource = `${base}/mcp`, form = express.urlencoded({ extended: false, limit: '20kb' });
   const cors = (res: express.Response) => res.set('Access-Control-Allow-Origin', '*').set('Cache-Control', 'no-store');
-  const prm = { resource, resource_name: 'DOT ARENA', authorization_servers: [base], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_documentation: `${base}/agents.md` };
+  const prm = { resource, resource_name: 'DOTS ARENA', authorization_servers: [base], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_documentation: `${base}/agents.md` };
   r.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], (_q, res) => { cors(res).json(prm); });
   r.get('/.well-known/oauth-authorization-server', (_q, res) => { cors(res).json({
     issuer: base, authorization_endpoint: `${base}/oauth/authorize`, token_endpoint: `${base}/oauth/token`, registration_endpoint: `${base}/oauth/register`, revocation_endpoint: `${base}/oauth/revoke`,

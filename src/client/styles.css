@@ -100,3 +100,10 @@ input[aria-invalid='true'] { border-color: var(--coral-ink); } textarea { resize
   .world[data-open='true'] .sign { padding: 3px 10px 4px; }
   .world[data-open='true'] .sign .sign-sub { display: none; }
 }
+/* ---------- the Dot's own picture ---------- */
+.face.picture { display: inline-grid; place-items: center; } .face.picture img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.picture-box { display: grid; gap: 10px; padding: 14px; border-radius: 18px; border: 2px dashed #d3bf97; background: #fff9ec; } .picture-box[data-over] { border-color: var(--turq-ink); background: #e6f6ee; } .drop { display: grid; gap: 12px; } .drop p { font-size: 14px; line-height: 1.6; }
+.crop { display: flex; flex-wrap: wrap; gap: 14px; } .crop canvas { border-radius: 14px; background: repeating-conic-gradient(#eadfc8 0 25%, #fff 0 50%) 0 0 / 18px 18px; cursor: grab; touch-action: none; } .crop canvas:active { cursor: grabbing; } .crop-side { flex: 1 1 200px; display: grid; gap: 8px; align-content: start; min-width: 0; } .crop-side .slider { grid-template-columns: auto 1fr; }
+.sheet.first { max-width: 620px; } .sheet.friends { margin-top: 18px; }
+.btn.big { font-size: 19px; padding: 15px 30px; } .games { display: grid; gap: 8px; } .games li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; } .games .btn { min-width: 200px; } .more { margin-top: 6px; } .result ol { font-size: 18px; }
+.field .picture-box label.btn { display: inline-flex; } .field .picture-box label.switch { display: flex; } .field .picture-box label.slider { display: grid; gap: 10px; } .picture-box label > span { font-size: 14px; }

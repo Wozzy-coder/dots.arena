@@ -2,15 +2,16 @@ import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { Arena } from '../src/server/arena';
-import { attachSpectators, createApp } from '../src/server/app';
+import { createApp } from '../src/server/app';
 import { loadConfig } from '../src/server/config';
-import { Db } from '../src/server/db';
+import { NodeDb } from '../src/server/db-node';
+import { attachSpectators } from '../src/server/ws';
 
 export const FAST = { ARENA_LOBBY_SECONDS: '0.3', ARENA_SUBMIT_SECONDS: '20', ARENA_VOTE_SECONDS: '20', ARENA_RUN_SECONDS: '20', ARENA_JUDGE_GRACE_SECONDS: '0.2', ARENA_SHOWCASE_MAX_SECONDS: '0.6', ARENA_MIN_JUDGES: '2', ARENA_RATE_PER_MINUTE: '6000', ARENA_ADMIN_TOKEN: 'admin-secret' };
 export async function boot(env: Record<string, string> = {}, dbPath = ':memory:', ipLimits = false) {
   const probe = createServer(); await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r)); const port = (probe.address() as AddressInfo).port; await new Promise((r) => probe.close(r));
   const cfg = loadConfig({ ...FAST, PORT: String(port), PUBLIC_URL: `http://127.0.0.1:${port}`, ...env }); cfg.dbPath = dbPath;
-  const arena = new Arena(new Db(dbPath), cfg); await arena.start();
+  const arena = new Arena(new NodeDb(dbPath), cfg); await arena.start();
   // Sign-up and connection limits are per address, and every test client shares one. Tests of the limits themselves keep them on.
   const take = arena.limiter.take.bind(arena.limiter); if (!ipLimits) arena.limiter.take = (k, per, burst) => { if (!/^(signup|login|connect|invite|reg|tok):/.test(k)) take(k, per, burst); };
   const { app, errors } = createApp(arena), server = createServer(app); app.use(errors); const detach = attachSpectators(server, arena);

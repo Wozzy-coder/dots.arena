@@ -9,7 +9,7 @@ export interface Config {
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) ? Number(v) : d);
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = num(env.PORT, 3000), publicUrl = (env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/+$/, '');
-  const o = { lobbyMs: num(env.ARENA_LOBBY_SECONDS, 20) * 1000, submitMs: num(env.ARENA_SUBMIT_SECONDS, 900) * 1000, voteMs: num(env.ARENA_VOTE_SECONDS, 900) * 1000, runMs: num(env.ARENA_RUN_SECONDS, 1800) * 1000, judgeGraceMs: num(env.ARENA_JUDGE_GRACE_SECONDS, 60) * 1000, showcaseMaxMs: num(env.ARENA_SHOWCASE_MAX_SECONDS, 180) * 1000, minJudges: Math.max(1, num(env.ARENA_MIN_JUDGES, 2)) };
+  const o = { lobbyMs: num(env.ARENA_LOBBY_SECONDS, 12) * 1000, submitMs: num(env.ARENA_SUBMIT_SECONDS, 900) * 1000, voteMs: num(env.ARENA_VOTE_SECONDS, 900) * 1000, runMs: num(env.ARENA_RUN_SECONDS, 1800) * 1000, judgeGraceMs: num(env.ARENA_JUDGE_GRACE_SECONDS, 60) * 1000, showcaseMaxMs: num(env.ARENA_SHOWCASE_MAX_SECONDS, 180) * 1000, minJudges: Math.max(1, num(env.ARENA_MIN_JUDGES, 2)) };
   return {
     port, publicUrl, dbPath: env.ARENA_DB || 'data/arena.sqlite', signup: env.ARENA_SIGNUP !== 'closed', adminToken: env.ARENA_ADMIN_TOKEN || null, trustProxy: env.TRUST_PROXY === '1',
     sessionMs: num(env.ARENA_SESSION_HOURS, 168) * 3_600_000, oauthAccessMs: 3_600_000, presenceOnlineMs: num(env.ARENA_ONLINE_SECONDS, 60) * 1000, presenceIdleMs: num(env.ARENA_IDLE_SECONDS, 300) * 1000,

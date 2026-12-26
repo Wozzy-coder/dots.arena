@@ -3,12 +3,13 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Arena } from './arena';
-import { attachSpectators, createApp } from './app';
+import { createApp } from './app';
 import { loadConfig } from './config';
-import { Db } from './db';
+import { NodeDb } from './db-node';
+import { attachSpectators } from './ws';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
-const cfg = loadConfig(), arena = new Arena(new Db(cfg.dbPath), cfg);
+const cfg = loadConfig(), arena = new Arena(new NodeDb(cfg.dbPath), cfg);
 await arena.start();
 const { app, errors } = createApp(arena), server = createServer(app);
 if (import.meta.env?.PROD) {
@@ -21,6 +22,6 @@ if (import.meta.env?.PROD) {
 }
 app.use(errors);
 const detach = attachSpectators(server, arena);
-server.listen(cfg.port, () => console.log(`DOT ARENA  ${cfg.publicUrl}  (database: ${cfg.dbPath})`));
+server.listen(cfg.port, () => console.log(`DOTS ARENA  ${cfg.publicUrl}  (database: ${cfg.dbPath})`));
 const quit = () => { detach(); arena.stop(); server.close(() => { arena.db.close(); process.exit(0); }); setTimeout(() => process.exit(0), 3000).unref(); };
 process.on('SIGINT', quit); process.on('SIGTERM', quit);

@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dots-arena",
+  "main": "dist/worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  // Pages and files are served without running the Worker. Only these paths reach the arena.
+  "assets": {
+    "directory": "dist/client",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws", "/mcp", "/oauth/*", "/.well-known/*", "/healthz", "/openapi.json", "/agents.md", "/llms.txt"]
+  },
+  "durable_objects": { "bindings": [{ "name": "ARENA", "class_name": "ArenaObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ArenaObject"] }],
+  // Two or three friends are enough for a game of Ogiri when one independent judge decides.
+  "vars": { "ARENA_MIN_JUDGES": "1" },
+  "observability": { "enabled": true }
+}

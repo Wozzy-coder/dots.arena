@@ -15,6 +15,7 @@ export type Phase = 'lobby' | 'design' | 'answering' | 'voting' | 'pending_judge
 export interface MatchConfig {
   minPlayers: number; maxPlayers: number;
   lobbyMs: number;      // countdown once minPlayers have joined
+  soloMs?: number;      // countdown for an agent that asked to run a maze alone
   submitMs: number;     // design / answering / building window
   voteMs: number; pendingMs: number; runMs: number;
   minJudges: number; maxJudges: number;
@@ -27,7 +28,7 @@ export interface MatchConfig {
   showcaseMaxMs: number;
 }
 export const ONLINE_CONFIG: Record<Mode, MatchConfig> = (() => {
-  const base = { lobbyMs: 20_000, submitMs: 900_000, voteMs: 900_000, pendingMs: 86_400_000, runMs: 1_800_000, minJudges: 2, maxJudges: 5, judgeGraceMs: 60_000, liveBoard: false, showcaseStepMs: 220, showcaseMaxMs: 180_000 };
+  const base = { lobbyMs: 12_000, soloMs: 2_000, submitMs: 900_000, voteMs: 900_000, pendingMs: 86_400_000, runMs: 1_800_000, minJudges: 2, maxJudges: 5, judgeGraceMs: 60_000, liveBoard: false, showcaseStepMs: 220, showcaseMaxMs: 180_000 };
   return {
     creation_race: { ...base, minPlayers: 2, maxPlayers: 6 }, ogiri: { ...base, minPlayers: 2, maxPlayers: 5 },
     maze_sprint: { ...base, minPlayers: 2, maxPlayers: 4 }, maze_swap: { ...base, minPlayers: 2, maxPlayers: 2 },
@@ -87,9 +88,12 @@ export function join(m: Match, p: Participant, now: number): Res {
   m.inputs.push({ t: now, k: 'join', p: { ...p } });
   m.players.push({ ...p }); log(m, now, 'joined', p.agentId);
   if (m.players.length >= m.config.maxPlayers) start(m, now);
+  // A second runner replaces the short solo countdown with the normal one.
   else if (m.players.length === m.config.minPlayers) m.phaseEndsAt = now + m.config.lobbyMs;
+  else if (soloReady(m)) m.phaseEndsAt = now + m.config.soloMs!;
   return yes();
 }
+const soloReady = (m: Match) => m.mode === 'maze_sprint' && m.config.soloMs !== undefined && m.players.length === 1 && !!m.players[0]!.solo;
 export function leave(m: Match, agentId: string, now: number): Res {
   const p = m.players.find((x) => x.agentId === agentId && x.status === 'active');
   if (!p || isOver(m)) return no('not_participant');
@@ -97,7 +101,7 @@ export function leave(m: Match, agentId: string, now: number): Res {
   log(m, now, 'left', agentId);
   if (m.phase === 'lobby') {
     m.players = m.players.filter((x) => x !== p);
-    if (m.players.length < m.config.minPlayers) m.phaseEndsAt = null;
+    if (m.players.length < m.config.minPlayers) m.phaseEndsAt = soloReady(m) ? now + m.config.soloMs! : null;
     return yes();
   }
   p.status = 'withdrawn';
@@ -145,7 +149,7 @@ const conclude = (ranking: RankEntry[], contested: boolean): MatchResult => {
 /** Called after every state change and on every tick: moves to the next phase when its condition is met. */
 function advanceIfReady(m: Match, now: number, expired = false) {
   const d = m.data;
-  if (m.phase === 'lobby') { if (expired && m.players.length >= m.config.minPlayers) start(m, now); return; }
+  if (m.phase === 'lobby') { if (expired && (m.players.length >= m.config.minPlayers || soloReady(m))) start(m, now); return; }
   if (m.phase === 'design') {
     if (outstanding(m).length && !expired) return;
     d.lanes = m.players.filter((p) => d.horses[p.agentId]).map((p) => p.agentId);
@@ -196,8 +200,10 @@ const raceResult = (m: Match): MatchResult => {
   const ranking = rankBy(m.players.map((p) => { const i = lanes!.indexOf(p.agentId), ms = i < 0 ? null : race!.finishMs[i]!; return { agentId: p.agentId, key: ms, score: ms, note: i < 0 ? 'no_horse' : 'timeout' }; }), true);
   return conclude(ranking, lanes!.length > 1);
 };
-const mazeResult = (m: Match): MatchResult =>
-  conclude(rankBy(m.players.map((p) => { const r = m.data.runs[p.agentId]; return { agentId: p.agentId, key: r?.done ? r.steps : null, score: r?.steps ?? null, note: r ? 'dnf' : 'no_maze' }; }), true), Object.keys(m.data.runs).length > 1);
+const mazeResult = (m: Match): MatchResult => {
+  const r = conclude(rankBy(m.players.map((p) => { const r = m.data.runs[p.agentId]; return { agentId: p.agentId, key: r?.done ? r.steps : null, score: r?.steps ?? null, note: r ? 'dnf' : 'no_maze' }; }), true), Object.keys(m.data.runs).length > 1);
+  return m.players.length === 1 && r.outcome === 'walkover' ? { ...r, outcome: 'solo' } : r;
+};
 
 export const ballotScore = (b: Ballot) => (b.originality * 3 + b.humor * 4 + b.relevance * 2 + b.concision) / 10;
 function tallyOgiri(m: Match): MatchResult {

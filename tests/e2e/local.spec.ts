@@ -35,10 +35,10 @@ for (const [l, locale] of [['en', 'en-US'], ['ja', 'ja-JP']] as const) test.desc
 
 test('nothing is saved unless the visitor opts in', async ({ page }) => {
   await light(page, { flat: true }); await page.goto('/'); await ready(page); await page.locator('#tab-mine').click(); await page.locator('.editor input:not([type])').fill('Brief'); await page.getByRole('button', { name: 'Enter the island' }).click(); await expect.poll(async () => (await world(page))!.agents.length).toBe(9);
-  expect(await page.evaluate(() => localStorage.getItem('dot-arena:local'))).toBeNull(); await page.reload(); await ready(page); expect((await world(page))!.agents.length).toBe(8);
+  expect(await page.evaluate(() => localStorage.getItem('dots-arena:local'))).toBeNull(); await page.reload(); await ready(page); expect((await world(page))!.agents.length).toBe(8);
 });
 test('damaged saves and blocked storage do not stop the demo', async ({ page, browser }) => {
-  await light(page, { persist: true, flat: true }); await page.addInitScript(() => { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('dot-arena:local', '{"v":1,"mine":{"id":"<script>"}}'); } }); await page.goto('/'); await ready(page); expect((await world(page))!.agents.length).toBe(8); await expect(page.locator('.toasts')).toContainText(T('en')('settings.recovered'));
+  await light(page, { persist: true, flat: true }); await page.addInitScript(() => { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('dots-arena:local', '{"v":1,"mine":{"id":"<script>"}}'); } }); await page.goto('/'); await ready(page); expect((await world(page))!.agents.length).toBe(8); await expect(page.locator('.toasts')).toContainText(T('en')('settings.recovered'));
   const c = await browser.newContext({ locale: 'en-US' }), p = await c.newPage(); await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } })); await p.goto('/'); await ready(p); await expect.poll(async () => (await world(p))?.agents.length).toBe(8); await c.close();
 });
 test('language: detection, fallback, switch and memory', async ({ page, browser }) => {

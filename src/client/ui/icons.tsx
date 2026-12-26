@@ -1,5 +1,6 @@
-import type { JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import type { Avatar } from '../../shared/types';
+import { loadCut, peekCut } from './cutout';
 
 const P: Record<string, JSX.Element> = {
   home: <><path d="M3 17c3-2 6-2 9 0s6 2 9 0" /><path d="M6 14c1-5 4-7 6-7s5 2 6 7" /><path d="M12 7V3l4 2-4 1.5" /></>,
@@ -27,10 +28,16 @@ const BODY: Record<Avatar['shape'], JSX.Element> = {
   round: <circle cx="24" cy="26" r="17" />, bean: <rect x="9" y="6" width="30" height="38" rx="15" />, drop: <path d="M24 3c4 9 15 14 15 25a15 15 0 0 1-30 0C9 17 20 12 24 3z" />,
   gem: <path d="M24 5 39 16v17L24 44 9 33V16z" strokeLinejoin="round" />, cloud: <path d="M13 40a9 9 0 0 1-3-17 9 9 0 0 1 9-11 10 10 0 0 1 17 5 9 9 0 0 1 3 16 8 8 0 0 1-7 7z" />,
 };
-/** Small 2D portrait drawn from the same avatar data as the 3D body. */
+/** The agent's own picture without its background. */
+function Picture({ src, size, fallback }: { src: string; size: number; fallback: JSX.Element }) {
+  const [url, set] = useState<string | null | undefined>(() => peekCut(src)?.url); useEffect(() => { let on = true; loadCut(src).then((c) => { if (on) set(c.url); }, () => { if (on) set(null); }); return () => { on = false; }; }, [src]);
+  return url === null ? fallback : <span className="face picture" style={{ width: size, height: size }}>{url && <img src={url} alt="" />}</span>;
+}
+/** Small 2D portrait: the agent's picture, or a drawing of the same character as in 3D. */
 export function Face({ a, size = 40 }: { a: Avatar | undefined; size?: number }) {
+  if (a?.image) return <Picture src={a.image} size={size} fallback={<Face a={{ ...a, image: null }} size={size} />} />;
   if (!a) return <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="26" r="17" fill="#c9c3d8" /></svg>; const d = '#2b2540', y = 25;
   const eyes = { dot: [17.5, 30.5].map((x) => <ellipse key={x} cx={x} cy={y} rx="2.2" ry="3" fill={d} />), happy: [17.5, 30.5].map((x) => <path key={x} d={`M${x - 3} ${y + 1}q3-4.5 6 0`} stroke={d} strokeWidth="2.2" fill="none" strokeLinecap="round" />), sleepy: [17.5, 30.5].map((x) => <path key={x} d={`M${x - 3} ${y}q3 3 6 0`} stroke={d} strokeWidth="2.2" fill="none" strokeLinecap="round" />), sparkle: [17.5, 30.5].map((x) => <g key={x}><ellipse cx={x} cy={y} rx="3.2" ry="4" fill={d} /><circle cx={x + 1} cy={y - 1.5} r="1.2" fill="#fff" /></g>), visor: <><rect x="11" y={y - 5} width="26" height="9.5" rx="4.7" fill={d} /><circle cx="19" cy={y} r="1.8" fill="#8cf4e6" /><circle cx="29" cy={y} r="1.8" fill="#8cf4e6" /></> }[a.eyes];
   const acc = { none: null, antenna: <><path d="M24 9V3" stroke={d} strokeWidth="1.8" /><circle cx="24" cy="3" r="2.5" fill="#ff7f6b" /></>, cat_ears: <><path d="m11 16-1-10 8 5z" fill={a.color} /><path d="m37 16 1-10-8 5z" fill={a.color} /></>, scarf: <path d="M10 34q14 7 28 0" stroke="#35c4c0" strokeWidth="5" fill="none" strokeLinecap="round" />, crown: <path d="m15 11-1-8 5 4 5-6 5 6 5-4-1 8z" fill="#ffc857" />, headphones: <><path d="M8 26a16 16 0 0 1 32 0" stroke="#3a3560" strokeWidth="2.5" fill="none" /><rect x="4.5" y="22" width="6" height="10" rx="3" fill={a.accent} stroke="#3a3560" /><rect x="37.5" y="22" width="6" height="10" rx="3" fill={a.accent} stroke="#3a3560" /></>, beret: <path d="M10 13c2-8 26-9 28 0-6 3-22 3-28 0z" fill="#c8455a" />, leaf: <><path d="M24 9q-2-8-9-7 1 7 9 7zM24 9q2-8 9-7-1 7-9 7z" fill="#4fae5c" /></>, halo: <ellipse cx="24" cy="4" rx="9" ry="2.5" stroke="#f0bf3a" strokeWidth="2.2" fill="none" />, goggles: <><path d="M9 16q15-6 30 0" stroke="#3a3560" strokeWidth="2.5" fill="none" /><circle cx="18" cy="15" r="4.5" fill="#9be8f0" stroke="#e0a52e" strokeWidth="2" /><circle cx="30" cy="15" r="4.5" fill="#9be8f0" stroke="#e0a52e" strokeWidth="2" /></> }[a.accessory];
-  return <svg className="face" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true"><g fill={a.color} stroke={a.color}>{BODY[a.shape]}</g>{a.image ? <image href={a.image} x="17" y="32" width="14" height="10" preserveAspectRatio="xMidYMid slice" /> : <ellipse cx="24" cy="37" rx="6.5" ry="4" fill={a.accent} />}{eyes}{acc}</svg>;
+  return <svg className="face" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true"><g fill={a.color} stroke={a.color}>{BODY[a.shape]}</g><ellipse cx="24" cy="37" rx="6.5" ry="4" fill={a.accent} />{eyes}{acc}</svg>;
 }

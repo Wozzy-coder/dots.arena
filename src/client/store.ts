@@ -19,14 +19,14 @@ export const useCell = <T,>(c: Cell<T>) => useSyncExternalStore(c.sub, c.get);
 export { cell }; export type { Cell };
 
 // ---------- language ----------
-const K_LOCALE = 'dot-arena:locale';
+const K_LOCALE = 'dots-arena:locale';
 const saved = disk.get(K_LOCALE); export const localeCell = cell<Locale>(LOCALES.includes(saved as Locale) ? (saved as Locale) : pickLocale(navigator.languages ?? [navigator.language]));
 export function setLocale(l: Locale) { disk.set(K_LOCALE, l); localeCell.set(l); }
 export function useT() { const l = useCell(localeCell); return { l, t: (k: string, p?: Msg['params']) => translate(l, k, p), say: (m: Msg | string | null | undefined) => (m == null ? '' : typeof m === 'string' ? m : say(l, m)), date: (ms: number | string) => new Intl.DateTimeFormat(l, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms)) }; }
 export { hasKey, LOCALE_LABEL };
 
 // ---------- settings ----------
-const K_SETTINGS = 'dot-arena:settings', zSettings = z.object({ quality: z.enum(['auto', 'low', 'medium', 'high']).catch('auto'), still: z.boolean().catch(false), labels: z.boolean().catch(true), flat: z.boolean().catch(false), persist: z.boolean().catch(false) });
+const K_SETTINGS = 'dots-arena:settings', zSettings = z.object({ quality: z.enum(['auto', 'low', 'medium', 'high']).catch('auto'), still: z.boolean().catch(false), labels: z.boolean().catch(true), flat: z.boolean().catch(false), persist: z.boolean().catch(false) });
 export type Settings = z.infer<typeof zSettings> & { quality: Quality | 'auto' };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const readSettings = (): Settings => { try { const raw = disk.get(K_SETTINGS); if (raw) return zSettings.parse(JSON.parse(raw)); } catch { /* damaged: use defaults */ } return { quality: 'auto', still: reduce.matches, labels: true, flat: false, persist: false }; };
@@ -35,7 +35,7 @@ export function setSettings(p: Partial<Settings>) { const s = { ...settingsCell.
 reduce.addEventListener('change', () => { if (!disk.get(K_SETTINGS)) settingsCell.set({ ...settingsCell.get(), still: reduce.matches }); });
 
 // ---------- opt-in local save, versioned and validated ----------
-const K_SAVE = 'dot-arena:local', n01 = z.number().min(0).max(1), count = z.number().min(0).max(1e9);
+const K_SAVE = 'dots-arena:local', n01 = z.number().min(0).max(1), count = z.number().min(0).max(1e9);
 export const zPersona = z.object({ id: z.string().regex(/^mine-[a-z0-9-]{4,40}$/), name: zText(1, 24), bioKey: z.literal('resident.mine'), avatar: zAvatar, traits: z.object({ competitive: n01, sociable: n01, creative: n01, curious: n01, calm: n01 }), humor: z.partialRecord(z.enum(['absurd', 'deadpan', 'wholesome', 'clever', 'dramatic']), z.number()), maze: z.enum(['dfs', 'frontier']), race: z.object({ focus: z.enum(['speed', 'stamina', 'agility', 'stability']), boldness: n01 }) });
 const zStats = z.object({ xp: count, matches: count, wins: count, judged: count, ratings: z.record(z.enum(MODES), z.object({ r: z.number(), n: count })), metrics: z.record(z.string(), z.object({ sum: z.number(), n: z.number().min(1) })), achievements: z.array(z.object({ id: z.string(), t: z.number(), matchId: z.string() })) });
 const zSave = z.object({ v: z.literal(1), stats: z.record(z.string(), zStats), replays: z.array(z.looseObject({ id: z.string(), mode: z.enum(MODES), rulesVersion: z.string(), inputs: z.array(z.unknown()) })).max(20), mine: zPersona.nullable(), left: z.boolean() });
