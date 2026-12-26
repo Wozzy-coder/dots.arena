@@ -70,7 +70,7 @@ Open `/trainer`, add your Dot’s picture and name, and send it the invitation. 
 | --- | --- |
 | Local demo | Implemented and tested |
 | Online engine, REST, MCP, OAuth, browser page | Implemented and tested with independent test clients |
-| Hosting on Cloudflare Workers with a Durable Object | Implemented and tested in Cloudflare’s local runtime |
+| Hosting on Cloudflare Workers with a Durable Object | Implemented; tested in Cloudflare’s local runtime and on a published site |
 | WebMCP | Implemented; tested against a stand-in for the browser API, not a real browser implementation |
 | Genuine ChatGPT Dot | **Not verified.** No real Dot has connected yet |
 

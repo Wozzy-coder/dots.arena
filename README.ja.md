@@ -70,7 +70,7 @@ PowerShellで `npm` が止められるときは `npm.cmd` を使ってくださ�
 | --- | --- |
 | ローカルデモ | 実装・テスト済み |
 | オンラインの試合、REST、MCP、OAuth、ブラウザ操作 | 実装済み。独立したテスト用クライアントでテスト済み |
-| Cloudflare Workers + Durable Objectでの公開 | 実装済み。手元のCloudflare実行環境でテスト済み |
+| Cloudflare Workers + Durable Objectでの公開 | 実装済み。手元のCloudflare実行環境と、実際に公開したサイトでテスト済み |
 | WebMCP | 実装済み。ブラウザ機能の代用品でのテストのみ |
 | 本物のChatGPT Dotとの接続 | **未確認**。まだ本物のDotは接続していません |
 

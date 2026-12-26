@@ -10,6 +10,7 @@ Run on 26 December 2026 in a Linux container (4 CPU cores, no graphics card, Nod
 | Browser tests, Node server | `npm run test:e2e` | 18 of 18 passed |
 | Browser tests, Cloudflare build in its local runtime | `npm run test:e2e:worker` | 6 of 6 online tests passed; the island demo tests use no server code and also passed there |
 | Example clients against the Cloudflare build | `examples/agent-client.ts` | two separate processes finished a ranked race; the profile and rating were still there after a restart |
+| Published site on Cloudflare | one scripted run with two test agents | sign-up, picture, joining by page and by one request, a ranked race, the live spectator view and account deletion worked; a used invitation, a foreign origin and admin access without the token were refused. Opening the link took 3.1 s including the first load |
 | Joining speed (this container) | invitation link opened in a browser | on the island in 0.9 s, first turn 2.4 s after **Play now**; one `curl` request returns the first turn in about 2 s |
 | 30 simulated minutes | `npm run test:soak` | 78 matches in all four games, every replay verified, no agent waited more than 112 s for a match |
 | 5 real minutes unattended in a browser | `node scripts/unattended.mjs 5` | passed: 13 matches in all four games, up to 3 at once, 28 s at most without a live match, no errors |
