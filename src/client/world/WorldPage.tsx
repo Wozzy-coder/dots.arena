@@ -41,7 +41,9 @@ export default function WorldPage() {
   useEffect(() => { ready?.setText({ t: (k, p) => t(k, p), msg: (m) => say(m), prompt: (id) => PROMPTS.find((x) => x.id === id)?.text[l] ?? '' }); }, [ready, l]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const f = () => ready?.setInsets(narrow() ? { left: 0, right: 0, top: 96, bottom: open ? innerHeight * 0.56 : 128 } : { left: 0, right: open ? 404 : 0, top: 40, bottom: 76 }); f(); addEventListener('resize', f); return () => removeEventListener('resize', f); }, [ready, open]);
   useEffect(() => { const f = () => setHint(false), e = host.current!; e.addEventListener('pointerdown', f, { once: true }); const i = setTimeout(f, 14_000); return () => { clearTimeout(i); e.removeEventListener('pointerdown', f); }; }, []);
-  useEffect(() => { (window as unknown as Record<string, unknown>).__arena = { stats: () => engine.current?.stats(), camera: () => engine.current?.mode, snapshot: () => live.current.src?.snapshot(), completed: () => (live.current.src instanceof LocalSource ? live.current.src.sim.completed : null) }; }, []);
+  useEffect(() => { (window as unknown as Record<string, unknown>).__arena = { stats: () => engine.current?.stats(), camera: () => engine.current?.mode, snapshot: () => live.current.src?.snapshot(), completed: () => (live.current.src instanceof LocalSource ? live.current.src.sim.completed : null),
+    /** Local demo only: lets time pass quickly. */
+    skip: (ms: number) => { const s = live.current.src; if (s instanceof LocalSource) for (let k = 0; k < ms; k += 250) s.advance(250); } }; }, []);
 
   const snap = src?.snapshot(), now = src?.clock() ?? 0, local = src instanceof LocalSource ? src : null, match = replay?.match ?? (detail?.k === 'match' && snap ? pickMatch(snap.matches, detail.mode, now, detail.id) : null), follow = cam.startsWith('agent:') ? cam.slice(6) : null;
   const tabs: Tab[] = ['live', 'residents', 'ranking', 'replays', online ? 'join' : 'mine'], recent = useMemo(() => snap?.feed.filter((f) => f.kind !== 'chat').slice(-3) ?? [], [snap?.feed.at(-1)?.id]); // eslint-disable-line react-hooks/exhaustive-deps

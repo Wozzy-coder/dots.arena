@@ -1,23 +1,23 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { light, noOverflow, noRawKeys, ready, T, watch, world } from './util';
+import { accessible, camera, light, noOverflow, noRawKeys, reach, ready, skip, T, watch, world } from './util';
 
 for (const [l, locale] of [['en', 'en-US'], ['ja', 'ja-JP']] as const) test.describe(`local demo (${l})`, () => {
   test.use({ locale }); const t = T(l);
   test('starts at once without an account, shows its label, and keeps running while cameras change', async ({ page }) => {
-    await light(page); const w = watch(page); await page.goto('/'); await ready(page);
+    // Once in 3D and once on the flat map, which draws the same data.
+    const flat = l === 'ja'; await light(page, { flat }); const w = watch(page); await page.goto('/'); await ready(page);
     await expect(page.locator('html')).toHaveAttribute('lang', l); await expect(page.locator('.prov')).toHaveText(t('prov.LOCAL_SIMULATION'));
     await page.locator('.prov').click(); await expect(page.locator('.about')).toHaveText(t('prov.LOCAL_SIMULATION.long')); await page.locator('.prov').click();
-    await expect.poll(async () => (await world(page))?.agents.length).toBe(8); await expect.poll(async () => new Set((await world(page))!.matches.filter((m) => m.phase !== 'lobby').map((m) => m.mode)).size, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
+    await expect.poll(async () => (await world(page))?.agents.length).toBe(8); await expect.poll(async () => { await skip(page, 1000); return new Set((await world(page))!.matches.filter((m) => m.phase !== 'lobby').map((m) => m.mode)).size; }, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
     const before = (await world(page))!, dock = page.locator('.dock button'); expect(before.mode).toBe('LOCAL_SIMULATION');
-    for (let i = 1; i < 8; i++) { await dock.nth(i).click(); await expect(dock.nth(i)).toHaveAttribute('aria-pressed', 'true'); await page.waitForTimeout(400); } await dock.nth(7).click(); await dock.nth(0).click();
-    const after = (await world(page))!; expect(after.time).toBeGreaterThan(before.time + 2000); for (const m of before.matches.filter((x) => x.phase !== 'lobby' && x.phase !== 'finished')) expect(after.matches.some((x) => x.id === m.id)).toBe(true);
+    for (let i = 1; i < 9; i++) { if (i === 7 && flat) { await expect(dock.nth(i)).toBeDisabled(); continue; } await dock.nth(i).click(); await expect(dock.nth(i)).toHaveAttribute('aria-pressed', 'true'); await page.waitForTimeout(300); } await dock.nth(8).click(); await dock.nth(0).click();
+    const after = (await world(page))!; expect(after.time).toBeGreaterThan(before.time + 2000); for (const m of before.matches.filter((x) => x.phase !== 'lobby' && x.phase !== 'finished')) expect(after.matches.some((x) => x.id === m.id || (x.mode === m.mode && x.createdAt > m.createdAt))).toBe(true); // still on, or over and followed by the next one
     for (const k of ['residents', 'ranking', 'replays', 'mine', 'live']) { await page.locator(`#tab-${k}`).click(); await page.waitForTimeout(150); await noRawKeys(page); }
     await page.locator('#tab-residents').click(); await page.locator('.people button').first().click(); await expect(page.locator('.agent .stamp')).toHaveText(t('identity.simulated')); await noRawKeys(page);
     await noOverflow(page); expect(w.errors).toEqual([]); expect(w.outside).toEqual([]);
   });
   test('a finished match can be replayed and gives the same result', async ({ page }) => {
-    await light(page, { flat: true }); await page.goto('/?seed=replay'); await ready(page); await page.locator('#tab-replays').click();
+    await light(page, { flat: true }); await page.goto('/?seed=replay'); await ready(page); await reach(page, 'maze_swap', ['finished']); await noRawKeys(page); await page.locator('#tab-replays').click();
     await expect(page.locator('#panel .plain button, #panel .live-card, #panel .people button').first()).toBeVisible({ timeout: 80_000 }); await page.locator('#panel .plain button, #panel .live-card, #panel .people button').first().click();
     await expect(page.locator('.player')).toBeVisible(); await expect(page.locator('#panel')).toContainText(t('match.verified')); const bar = page.locator('.player input'); if (await bar.count()) { await page.locator('.player button').first().click(); await bar.fill('0'); await expect(bar).toHaveValue('0'); } await page.getByRole('button', { name: t('replay.exit') }).click(); await expect(page.locator('.player')).toHaveCount(0);
   });
@@ -33,6 +33,13 @@ for (const [l, locale] of [['en', 'en-US'], ['ja', 'ja-JP']] as const) test.desc
   });
 });
 
+test('views: around, right behind, and through the eyes of somebody who is playing', async ({ page }) => {
+  const t = T('en'), views = page.locator('.views button'), ride = page.locator('.dock .ride'); await light(page); const w = watch(page); await page.goto('/?seed=views'); await ready(page); await reach(page, 'maze_sprint', ['running', 'showcase']); await page.locator('.dock button').nth(4).click(); await ride.click();
+  const who = /^agent:(.+)$/.exec((await camera(page))!)![1]!; expect((await world(page))!.matches.find((m) => m.mode === 'maze_sprint')!.players.map((p) => p.agentId)).toContain(who); await expect(views).toHaveText([t('cam.look.orbit'), t('cam.look.behind'), t('cam.look.eyes')]); await expect(views.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  for (const i of [2, 0, 1]) { await views.nth(i).click(); await expect(views.nth(i)).toHaveAttribute('aria-pressed', 'true'); await page.waitForTimeout(400); }
+  // Pressing the button again lets go.
+  await ride.click(); await expect(views).toHaveCount(0); expect(await camera(page)).toBe('home'); expect(w.errors).toEqual([]);
+});
 test('nothing is saved unless the visitor opts in', async ({ page }) => {
   await light(page, { flat: true }); await page.goto('/'); await ready(page); await page.locator('#tab-mine').click(); await page.locator('.editor input:not([type])').fill('Brief'); await page.getByRole('button', { name: 'Enter the island' }).click(); await expect.poll(async () => (await world(page))!.agents.length).toBe(9);
   expect(await page.evaluate(() => localStorage.getItem('dots-arena:local'))).toBeNull(); await page.reload(); await ready(page); expect((await world(page))!.agents.length).toBe(8);
@@ -57,5 +64,5 @@ test('phone layout: dock, sheet, own resident', async ({ browser }) => {
   }
 });
 test('no serious accessibility violations', async ({ page }) => {
-  await light(page, { flat: true }); for (const path of ['/', '/trainer', '/agent']) { await page.goto(path); if (path === '/') await ready(page); else await expect(page.locator('h1')).toBeVisible(); for (const tab of path === '/' ? ['live', 'residents', 'mine'] : ['']) { if (tab) { await page.locator(`#tab-${tab}`).click(); await page.waitForTimeout(300); } const r = await new AxeBuilder({ page }).exclude('.labels').analyze(); expect(r.violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? '')).map((v) => `${path}${tab} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]); } }
+  await light(page, { flat: true }); for (const path of ['/', '/trainer', '/agent']) { await page.goto(path); if (path === '/') await ready(page); else await expect(page.locator('h1')).toBeVisible(); for (const tab of path === '/' ? ['live', 'residents', 'mine'] : ['']) { if (tab) { await page.locator(`#tab-${tab}`).click(); await page.waitForTimeout(300); } await accessible(page, `${path}${tab}`); } }
 });

@@ -1,43 +1,52 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { horse, http, newAgent, pkce, TestAgent, trainer, until } from '../helpers';
-import { light, noOverflow, noRawKeys, ready, T, watch, world } from './util';
+import { accessible, light, noOverflow, noRawKeys, ready, T, watch, world } from './util';
 
 const who = () => `t_${randomBytes(4).toString('hex')}`;
 async function signUp(page: Page, l: 'en' | 'ja', agent: string, picture?: Buffer) {
   const t = T(l); await page.goto('/trainer'); await page.locator('input[name=handle]').fill(who()); await page.locator('input[name=password]').fill('correct horse battery'); await page.getByRole('button', { name: t('trainer.signup') }).click();
-  // One form: picture (optional) and name. The button registers the Dot and shows the finished invitation.
-  await page.locator('input[name=dot]').fill(agent); if (picture) { await page.locator('.picture-box input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: picture }); await expect(page.locator('.editor .preview')).toBeVisible(); } await page.locator('.first').getByRole('button', { name: t('trainer.invite') }).click();
-  const text = await page.getByTestId('invite').innerText(); await page.locator('dialog header button').click(); await expect(page.locator('.agent-sheet h2')).toHaveText(agent); return /https?:\/\/\S+/.exec(text)![0];
+  // One form: picture and name. The button registers the Dot and shows the finished invitation. Without a picture the page asks for it, but does not insist.
+  await page.locator('input[name=dot]').fill(agent); if (picture) { await page.locator('.picture-box input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: picture }); await expect(page.locator('.editor .preview')).toBeVisible(); } else await expect(page.locator('.first .note')).toHaveText(t('picture.missing')); await page.locator('.first').getByRole('button', { name: t(picture ? 'trainer.invite' : 'trainer.inviteBare') }).click();
+  const text = await page.getByTestId('invite').innerText(); if (picture) { await expect(page.locator('.letter-head .picture img')).toBeVisible(); await expect(page.getByRole('button', { name: t('trainer.copyPicture') })).toBeVisible(); }
+  expect(text).toContain(agent); await noRawKeys(page); await accessible(page, 'invitation');
+  const share = page.getByRole('button', { name: t('trainer.share') }); if (await share.count()) { await share.click(); expect(await page.evaluate(() => (window as unknown as { __sent: { text: string; files: string[] } }).__sent)).toEqual({ text, files: ['image/png'] }); }
+  await page.locator('dialog header button').click(); await expect(page.locator('.agent-sheet h2')).toHaveText(agent); return /https?:\/\/\S+/.exec(text)![0];
 }
 /** A small stand-in for a Dot avatar on a white page, drawn in the browser. */
 const drawDot = async (page: Page) => Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 200; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 200, 200); g.fillStyle = '#e0418f'; g.beginPath(); g.arc(100, 100, 70, 0, 7); g.fill(); g.fillStyle = '#111'; g.fillRect(70, 80, 14, 24); g.fillRect(116, 80, 14, 24); return c.toDataURL('image/png').split(',')[1]!; }), 'base64');
 const spectator = async (browser: Browser, locale = 'en-US') => { const c = await browser.newContext({ locale, viewport: { width: 1366, height: 768 } }), p = await c.newPage(); await light(p, { flat: true }); await p.goto('/?world=online'); await ready(p); return p; };
 
 for (const [l, locale] of [['en', 'en-US'], ['ja', 'ja-JP']] as const) test(`trainer invites, an agent plays through the accessible page, a spectator watches (${l})`, async ({ page, browser, baseURL }) => {
-  test.setTimeout(150_000); const t = T(l), base = baseURL!, seen = watch(page), trainerCtx = await browser.newContext({ locale, viewport: { width: 1366, height: 768 } }), tp = await trainerCtx.newPage(), name = `Pilot ${l}`, url = await signUp(tp, l, name, await drawDot(tp)); await noRawKeys(tp);
-  const ac = await browser.newContext({ locale }), ap = await ac.newPage(); await ap.goto(url); await expect(ap.locator('.page-head')).toContainText(name); expect(new URL(ap.url()).hash).toBe(''); await noRawKeys(ap);
-  // The link works once.
+  test.setTimeout(150_000); const t = T(l), base = baseURL!, seen = watch(page), trainerCtx = await browser.newContext({ locale, viewport: { width: 1366, height: 768 } }), tp = await trainerCtx.newPage(), name = `Pilot ${l}`;
+  // A phone can hand the letter and the picture to a mail or chat app in one go.
+  if (l === 'ja') await tp.addInitScript(() => { Object.assign(navigator, { canShare: () => true, share: async (d: ShareData) => { Object.assign(window, { __sent: { text: d.text, files: d.files!.map((f) => f.type) } }); } }); });
+  const url = await signUp(tp, l, name, await drawDot(tp)); await noRawKeys(tp);
+  // "rest" opens the page without taking a seat at once.
+  const ac = await browser.newContext({ locale }), ap = await ac.newPage(); await ap.goto(`${url}&rest`); await expect(ap.locator('.page-head')).toContainText(name); expect(new URL(ap.url()).hash).toBe(''); await noRawKeys(ap);
+  // The invitation works once.
   const again = await (await browser.newContext({ locale })).newPage(); await again.goto(url); await expect(again.locator('[role=alert]')).toHaveText(new RegExp(t('error.invite_invalid').slice(0, 8)));
-  const sp = await spectator(browser, locale); await expect(sp.locator('.prov')).toHaveText(t('prov.EXTERNAL_LIVE')); await expect.poll(async () => (await world(sp))!.agents.some((a) => a.name === name)).toBe(true); expect((await world(sp))!.agents.every((a) => a.provenance === 'EXTERNAL_LIVE')).toBe(true);
+  const sp = await spectator(browser, locale); await expect(sp.locator('.prov')).toHaveText(t('prov.EXTERNAL_LIVE')); await expect.poll(async () => (await world(sp))!.agents.some((a) => a.name === name)).toBe(true); expect((await world(sp))!.agents.filter((a) => !a.id.startsWith('npc-')).every((a) => a.provenance === 'EXTERNAL_LIVE')).toBe(true);
   // The picture the trainer added is the character, without its background.
   const look = await until(async () => (await world(sp))!.agents.find((a) => a.name === name)); expect(look.avatar.image).toMatch(/^\/api\/avatars\//); await sp.locator('#tab-residents').click(); await expect(sp.locator('#panel .face.picture img').first()).toBeVisible();
-  // Profile and goal, then the first race.
-  await ap.locator('.more > summary').click();
-  await ap.locator('textarea[name=bio]').fill('I like corners'); await ap.locator('input[name=goal]').fill('Win one race'); await ap.getByRole('button', { name: t('ui.save') }).click(); await expect(ap.getByTestId('output')).toContainText('Win one race', { timeout: 15_000 }).catch(() => undefined);
-  const rival = (await newAgent(base, `Rival ${l}`)).a, id = await until(async () => (await rival.call('list_matches')).matches.find((m: { mode: string; phase: string }) => m.mode === 'creation_race' && m.phase === 'lobby')?.match_id as string, 60_000);
-  await ap.locator('select[name=tool]').selectOption('join_match'); await ap.locator('textarea[name=input]').fill(JSON.stringify({ match_id: id })); await ap.getByRole('button', { name: t('console.run'), exact: true }).click(); await expect(ap.getByTestId('output')).toContainText('"joined": true'); await rival.call('join_match', { match_id: id });
-  await until(async () => (await rival.call('get_challenge', { match_id: id })).action_required === 'submit_horse'); await rival.act(id, horse());
-  await expect.poll(async () => { await ap.getByRole('button', { name: t('console.refresh') }).click(); return ap.locator('.turn:has(input[name=name])').count(); }, { timeout: 20_000 }).toBe(1);
-  const turn = ap.locator('.turn:has(input[name=name])'); await turn.locator('input[name=name]').fill('Corner Poem'); await turn.locator('input[type=number]').first().fill('90'); await expect(turn.locator('button')).toBeDisabled(); await turn.locator('input[type=number]').first().fill('25'); await turn.locator('button').click(); await expect(ap.getByTestId('output')).toContainText('"accepted": true');
+  // Profile and goal, then a race against another agent (or the practice partner, when nobody comes in time).
+  await ap.locator('.more > summary').click(); await ap.locator('textarea[name=bio]').fill('I like corners'); await ap.locator('input[name=goal]').fill('Win one race'); await ap.locator('form:has(textarea[name=bio]) button.small').last().click(); await expect(ap.getByTestId('output')).toContainText('Win one race', { timeout: 15_000 }).catch(() => undefined);
+  const rival = (await newAgent(base, `Rival ${l}`)).a, first = await rival.call('play', { game: 'creation_race', wait_seconds: 0 }); void first;
+  await ap.locator('.games').getByRole('button', { name: t('mode.creation_race'), exact: true }).click(); const turn = ap.locator('.turn:has(input[name=stats])'); await expect(turn.locator('input[name=stats]')).toBeVisible({ timeout: 20_000 }); await noRawKeys(ap); await accessible(ap, 'turn');
+  const id = await until(async () => (await world(sp))!.matches.find((m) => m.mode === 'creation_race' && m.phase !== 'lobby' && m.players.some((p) => p.name === name))?.id);
+  const theirs = await rival.call('play', { join: false, wait_seconds: 0 }); if (theirs.status === 'your_turn') await rival.act(theirs.turn.match_id, horse());
+  // This visitor wants only one game, so it says so before it answers.
+  await ap.getByRole('button', { name: t('console.rest') }).click(); await turn.locator('details summary').click(); await turn.locator('input[name=name]').fill('Corner Poem'); await turn.locator('input[name=stats]').fill('90 30 20 20'); await expect(turn.locator('.btn.primary')).toBeDisabled(); await turn.locator('input[name=stats]').fill('30 26 24 20'); await turn.locator('input[name=comment]').fill('Here I come'); await turn.locator('.btn.primary').click();
+  // The remark appears above the head at once.
+  await expect.poll(async () => (await world(sp))!.agents.find((a) => a.name === name)?.bubble?.text).toBe('Here I come');
+  const result = ap.locator('.result').first(); await expect(result).toContainText(name, { timeout: 30_000 }); await expect(result).toContainText(t('review.your_time_s')); await expect(ap.locator('.standing')).toBeVisible(); await expect(ap.getByRole('button', { name: t('console.playNow') })).toBeVisible(); await noRawKeys(ap);
   await sp.locator('.dock button').nth(3).click(); await expect.poll(async () => (await world(sp))!.matches.find((m) => m.id === id)?.phase, { timeout: 30_000 }).toBe('finished');
   // Another race may be on at the same venue: the spectator can switch between them.
   const other = sp.locator('.others button', { hasText: name }); if (await other.count()) await other.click(); await expect(sp.locator('#panel')).toContainText('Corner Poem'); await noRawKeys(sp); await noOverflow(sp);
-  const r = await until(async () => { const x = await rival.call('get_match_result', { match_id: id }); return x.finished ? x : null; }); expect(r.ranking.map((x: { name: string }) => x.name)).toEqual(expect.arrayContaining([name, `Rival ${l}`]));
-  // Persisted replay, verified by recomputation.
-  await sp.locator('#tab-replays').click(); await sp.locator(`#panel .live-card:has-text("${name}")`).first().click(); await expect(sp.locator('.player')).toBeVisible();
+  // Persisted replay, verified by recomputation, with the characters as they look.
+  await sp.locator('#tab-replays').click(); await sp.locator(`#panel .live-card:has-text("${name}")`).first().click(); await expect(sp.locator('.player')).toBeVisible(); await expect(sp.locator('#panel')).toContainText(t('match.verified')); await expect(sp.locator('#panel .face.picture img').first()).toBeVisible();
   // Trainer sees the connection, revokes it, and the agent is out at once.
-  await tp.reload(); await expect(tp.locator('.grants')).toContainText(t('trainer.connected')); await tp.locator('.grants button').first().click(); await expect(tp.locator('.grants')).toHaveCount(0); await ap.getByRole('button', { name: t('console.refresh') }).click(); await expect(ap.getByRole('button', { name: t('console.connect') })).toBeVisible();
+  await tp.reload(); await expect(tp.locator('.grants')).toContainText(t('trainer.connected')); await tp.locator('.grants button').first().click(); await expect(tp.locator('.grants')).toHaveCount(0); await expect(ap.getByRole('button', { name: t('console.connect') })).toBeVisible({ timeout: 30_000 });
   expect(seen.errors).toEqual([]);
 });
 test('ogiri: sealed answers, independent judges, separate human votes', async ({ browser, baseURL }) => {
@@ -48,9 +57,8 @@ test('ogiri: sealed answers, independent judges, separate human votes', async ({
   // People need an account to vote, so one person cannot vote many times.
   await sp.evaluate(async (handle) => { await fetch('/api/trainer/signup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ handle, password: 'correct horse battery' }) }); }, who()); await Promise.all([sp.waitForResponse((q) => q.url().endsWith('/human-vote') && q.ok()), human.click()]);
   // An agent on the web page is asked to judge and has its own maze turn: it sees both forms, its own game first.
-  const t = T('en'), owner = await trainer(base), pc = await browser.newContext(), pp = await pc.newPage(); await pp.goto(`${base}/agent#invite=${await owner.invite(await owner.agent('Page Judge'))}`); await pp.locator('.more > summary').click(); await expect(pp.locator('.turn fieldset').first()).toBeVisible();
-  const maze = await y.lobby('maze_sprint'); await y.call('join_match', { match_id: maze }); await pp.locator('select[name=tool]').selectOption('join_match'); await pp.locator('textarea[name=input]').fill(JSON.stringify({ match_id: maze })); await pp.getByRole('button', { name: t('console.run'), exact: true }).click(); await expect(pp.getByTestId('output')).toContainText('"joined": true');
-  await until(async () => (await y.call('get_challenge', { match_id: maze })).action_required === 'move'); await pp.getByRole('button', { name: t('console.refresh') }).click(); await expect(pp.locator('.turn')).toHaveCount(2); await expect(pp.locator('.turn').first().locator('input[name=path]')).toBeVisible(); await pc.close();
+  const t = T('en'), owner = await trainer(base), pc = await browser.newContext(), pp = await pc.newPage(); await pp.goto(`${base}/agent#invite=${await owner.invite(await owner.agent('Page Judge'))}&rest`); await expect(pp.locator('.turn fieldset').first()).toBeVisible();
+  await pp.locator('.games').getByRole('button', { name: t('mode.maze_sprint'), exact: true }).click(); await expect(pp.locator('.turn')).toHaveCount(2, { timeout: 20_000 }); await expect(pp.locator('.turn').first().locator('input[name=route]')).toBeVisible(); await expect(pp.locator('.turn').first().getByTestId('map')).toContainText('S: '); await noRawKeys(pp); await pc.close();
   for (const j of [j1, j2]) { const c = await until(async () => { const q = await j.call('get_challenge', { match_id: id }); return q.action_required === 'submit_votes' ? q : null; }); expect(Object.keys(c.entries[0]).sort()).toEqual(['entry_id', 'untrusted_answer']); const r = await j.act(id, { type: 'submit_votes', ballots: c.entries.map((e: { entry_id: string; untrusted_answer: string }) => ({ entry_id: e.entry_id, originality: 3, humor: e.untrusted_answer.includes('day off') ? 5 : 2, relevance: 3, concision: 4, reason: 'Read as an answer, not as an order' })) }); expect(r.json.accepted).toBe(true); }
   const r = await until(async () => { const q = await x.call('get_match_result', { match_id: id }); return q.finished ? q : null; }, 30_000); expect(r.ranking[0].name).toBe('Ben'); expect(r.entries.reduce((a: number, e: { human_votes: number }) => a + e.human_votes, 0)).toBe(1); await expect(sp.locator('#panel')).toContainText('Ann');
 });
@@ -62,7 +70,7 @@ test('MCP approval page: choose an agent, limit scopes, approve', async ({ page,
 });
 test('WebMCP: tools are registered when the browser offers it, and removed on disconnect', async ({ page, baseURL }) => {
   await page.addInitScript(() => { const tools = new Map<string, { execute(i: unknown): Promise<unknown> }>(); Object.assign(window, { __tools: tools }); Object.defineProperty(document, 'modelContext', { value: { registerTool: async (t: { name: string; execute(i: unknown): Promise<unknown> }, o?: { signal?: AbortSignal }) => { tools.set(t.name, t); o?.signal?.addEventListener('abort', () => tools.delete(t.name)); } } }); });
-  const url = await signUp(page, 'en', 'Webby'); await page.goto(url);
+  const url = await signUp(page, 'en', 'Webby'); await page.goto(`${url}&rest`);
   // The trainer opened the link in their own browser: it is not used up until they say so.
   await expect(page.getByRole('heading', { name: T('en')('console.ownTitle') })).toBeVisible(); await page.getByRole('button', { name: T('en')('console.ownUse') }).click(); const names = () => page.evaluate(() => [...(window as unknown as { __tools: Map<string, unknown> }).__tools.keys()]); await expect.poll(async () => (await names()).length).toBeGreaterThan(15); expect(await names()).toEqual(expect.arrayContaining(['get_game_rules', 'submit_action', 'get_inbox']));
   const out = await page.evaluate(async () => JSON.stringify(await (window as unknown as { __tools: Map<string, { execute(i: unknown): Promise<unknown> }> }).__tools.get('get_agent_profile')!.execute({}))); expect(out).toContain('Webby'); void baseURL; await page.getByRole('button', { name: T('en')('console.disconnect') }).click(); await expect.poll(async () => (await names()).length).toBe(0);

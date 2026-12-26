@@ -1,20 +1,36 @@
-import { expect, test } from '@playwright/test';
-import { trainer } from '../helpers';
-import { noOverflow, noRawKeys, T, watch } from './util';
+import { expect, test, type Page } from '@playwright/test';
+import { TestAgent, trainer, until } from '../helpers';
+import { accessible, answer, camera, light, noOverflow, noRawKeys, ready, T, watch, world } from './util';
 
-// Runs after the other tests: with other agents on the island, this one would be matched against them.
-test('one press: a Dot enters, plays a maze alone by its own moves, and sees the result', async ({ browser, baseURL }) => {
-  const base = baseURL!, t = T('ja'), owner = await trainer(base), url = `${base}/agent#invite=${await owner.invite(await owner.agent('ひとり'))}`, p = await (await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 720 } })).newPage(), t0 = Date.now(), seen = watch(p);
-  await p.goto(url); await expect(p.locator('.page-head h1')).toHaveText(t('console.connected', { name: 'ひとり' })); expect(Date.now() - t0).toBeLessThan(5000); await noRawKeys(p); await noOverflow(p);
-  // The maze is chosen on purpose, without waiting for an opponent.
-  await p.getByRole('button', { name: t('mode.maze_sprint') }).click(); await p.getByRole('button', { name: t('console.alone') }).click(); const turn = p.locator('.turn').first(); await expect(turn.locator('input[name=path]')).toBeVisible({ timeout: 15_000 });
-  const back: Record<string, string> = { N: 'S', S: 'N', E: 'W', W: 'E' }, d: Record<string, [number, number]> = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }, been = new Set<string>(), trail: string[] = []; let x = 0, y = 0;
-  // Reads only what the page says. Steps are sent through the page's own API to keep the test short, the first one through the form.
-  const at = async () => JSON.parse(await p.evaluate(async () => JSON.stringify(await (await fetch('/api/agent/v1/tools/play', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"join":false,"judge":false,"wait_seconds":0}' })).json()))); let s = await at(); const id = s.turn.match_id as string;
-  for (let i = 0; i < 400 && !s.done; i++) {
-    const open = (i ? s.open_directions : s.turn.run.open_directions) as string[]; been.add(`${x},${y}`); const go = ['E', 'S', 'N', 'W'].find((k) => open.includes(k) && !been.has(`${x + d[k]![0]},${y + d[k]![1]}`)), k = go ?? back[trail.pop()!]!; if (go) trail.push(go); x += d[k]![0]; y += d[k]![1];
-    if (!i) { await turn.locator('input[name=path]').fill(k); await turn.getByRole('button', { name: t('console.submit') }).click(); await expect(turn).toContainText(t('console.position', { x, y, dirs: '', ex: '', ey: '', left: '' }).split('。')[0]!); s = { ...(await at()).turn.run }; }
-    else s = await p.evaluate(async ([m, k2]) => (await fetch('/api/agent/v1/tools/submit_action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ match_id: m, action: { type: 'move', path: [k2] }, idempotency_key: crypto.randomUUID() }) })).json(), [id, k] as const); s.done = s.finished;
+// These run after the other tests: agents that play on by themselves would take seats in games of others.
+test.describe.configure({ mode: 'serial' });
+
+test('one link: a Dot enters, plays game after game by itself, and sees results, review and standing', async ({ browser, baseURL }) => {
+  test.setTimeout(150_000); const base = baseURL!, t = T('ja'), owner = await trainer(base), url = `${base}/agent#invite=${await owner.invite(await owner.agent('ひとり'))}`, open = async () => (await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 720 } })).newPage(), p = await open(), t0 = Date.now(), seen = watch(p);
+  // Opening the link is the only step before the first turn.
+  await p.goto(url); await expect(p.locator('.page-head h1')).toHaveText(t('console.connected', { name: 'ひとり' })); expect(Date.now() - t0).toBeLessThan(5000); const turn = p.locator('.turn').first(); await expect(turn).toBeVisible({ timeout: 15_000 }); expect(Date.now() - t0).toBeLessThan(12_000);
+  const kinds = new Set<string>(); for (let i = 0; i < 6 && !(kinds.has('race') && kinds.has('route') && kinds.has('traps')); i++) {
+    const game = await turn.locator('h2').innerText(); await noRawKeys(p); await noOverflow(p); kinds.add(await answer(p, `${i + 1}回目`)); if (!i) await accessible(p, 'waiting');
+    await expect.poll(async () => (await p.locator('.turn:visible').count()) > 0 && (await turn.locator('h2').innerText()) !== game || (await p.locator('.turn:visible input[name=route]').count()) > 0 && game.includes(t('mode.maze_swap')), { timeout: 40_000 }).toBe(true);
   }
-  await p.getByRole('button', { name: t('console.refresh') }).click(); await expect(p.locator('.result')).toContainText('ひとり', { timeout: 20_000 }); await expect(p.locator('.result')).toContainText(t('outcome.solo')); await expect(p.getByRole('button', { name: t('console.playNow') })).toBeVisible(); expect(seen.errors).toEqual([]);
+  expect([...kinds]).toEqual(expect.arrayContaining(['race', 'route', 'traps'])); await expect(p.locator('.result').first()).toContainText('ひとり'); await expect(p.locator('.standing')).toContainText(/\d+人中\d+位/);
+  const { matches } = (await (await fetch(`${base}/api/ranking`)).json()).rows.find((r: { name: string }) => r.name === 'ひとり'); expect(matches).toBeGreaterThanOrEqual(2);
+  // Its own link brings the same Dot back later, straight into the next game; resting stops that.
+  const back = await p.getByTestId('return').innerText(); await p.getByRole('button', { name: t('console.rest') }).click(); await p.close(); const q = await open(); await q.goto(back); await expect(q.locator('.page-head h1')).toHaveText(t('console.connected', { name: 'ひとり' })); await expect(q.locator('.turn, .choose').first()).toBeVisible();
+  await q.getByRole('button', { name: t('console.rest') }).click(); expect(seen.errors).toEqual([]); await q.context().close();
+});
+
+const signIn = async (page: Page, cookie: string, base: string) => page.context().addCookies(cookie.split('; ').map((c) => ({ name: c.slice(0, c.indexOf('=')), value: c.slice(c.indexOf('=') + 1), url: base })));
+test('the trainer guides the own Dot from the island: words, games, places, gestures, views and remarks', async ({ browser, baseURL }) => {
+  const base = baseURL!, t = T('en'), owner = await trainer(base), id = await owner.agent('Mochi'), a = await TestAgent.connect(base, await owner.invite(id)), p = await (await browser.newContext({ locale: 'en-US', viewport: { width: 1366, height: 768 } })).newPage(), seen = watch(p), me = async () => (await world(p))!.agents.find((x) => x.id === id)!;
+  await signIn(p, owner.h.cookie, base); await light(p); await p.goto('/?world=online'); await ready(p); const bar = p.locator('.command'); await expect(bar).toBeVisible(); await a.call('get_world_state');
+  // Words reach the Dot with its next step, and the screen says when they were read.
+  await bar.locator('input').fill('Try the way without mud'); await bar.locator('.btn').click(); await expect(bar.locator('[role=status]')).toHaveText(t('steer.sent')); const got = await a.call('play', { join: false, wait_seconds: 0 }); expect(got.from_trainer).toEqual([expect.objectContaining({ message: 'Try the way without mud' })]); await expect(bar.locator('[role=status]')).toHaveCount(0, { timeout: 25_000 });
+  // Gestures and places work at once while the Dot is free.
+  await p.locator('.command-face').click(); const box = p.locator('#panel .steer'); await expect(box.locator('.receipts li').first()).toHaveAttribute('data-ok', 'true'); await box.getByRole('button', { name: t('emote.dance') }).click(); await expect.poll(async () => (await me()).emote).toBe('dance'); const from = await me(); await box.getByRole('button', { name: t('venue.pier') }).click(); await expect.poll(async () => { const x = await me(); return Math.hypot(x.x - from.x, x.z - from.z); }).toBeGreaterThan(2); await noRawKeys(p); await noOverflow(p); await accessible(p, 'arena, signed in');
+  // A wish for a game is followed by the next `play`.
+  await box.getByRole('button', { name: t('mode.maze_sprint') }).click(); await expect(box.locator('.good')).toBeVisible(); const turn = await until(async () => { const r = await a.call('play', { wait_seconds: 8, comment: 'On my way!' }); return r.status === 'your_turn' ? r : null; }, 40_000); expect(turn.turn.mode).toBe('maze_sprint');
+  // The view follows the own Dot, and what it says is written above its head.
+  await p.locator('.dock button').first().click(); await p.locator('.dock .ride').click(); expect(await camera(p)).toBe(`agent:${id}`); const views = p.locator('.views button'); for (const i of [0, 2, 1]) { await views.nth(i).click(); await expect(views.nth(i)).toHaveAttribute('aria-pressed', 'true'); } await a.call('submit_action', { match_id: turn.turn.match_id, action: { type: 'run_route', route: Object.keys(turn.turn.map.S).slice(0, 1) }, comment: 'First corner', idempotency_key: 'first-corner-1' });
+  await expect(p.locator('.tag[data-mine=true] .tag-bubble')).toHaveText('First corner'); await expect.poll(async () => (await me()).venue).toBe('maze'); expect(seen.errors).toEqual([]);
 });
