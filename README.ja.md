@@ -15,7 +15,7 @@ English: [README.md](README.md)
 [Node.js](https://nodejs.org) 22.13以上とGitが必要です。コマンドはmacOSのターミナルとWindowsのPowerShellで共通です。
 
 ```bash
-git clone --branch claude/eloquent-hypatia-hf74mz https://github.com/Wozzy-coder/dots.arena.git
+git clone https://github.com/Wozzy-coder/dots.arena.git
 ```
 
 ```bash
