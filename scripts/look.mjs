@@ -1,7 +1,7 @@
 /**
  * Pictures of the local demo from any island, place, moment and side, straight from the sources (own Vite server, no build needed).
  *   node scripts/look.mjs <folder> '<json>' ['<json>' …]
- * Each json is one page: { "name", "island": "battle", "at": "arena" | "home" | "agent", "size": [1280, 800], "lang": "ja" | "en", "quality": "high" | "medium" | "low",
+ * Each json is one page: { "name", "island": "battle" (or "home:sim-miso"), "at": "arena" | "home" | "agent", "size": [1280, 800], "lang": "ja" | "en", "quality": "high" | "medium" | "low",
  *   "until": "shootout:playing"  wait for a game in that phase (at that place, if there is a choice),  "skip": ms to let pass before,  "after": ms to let pass afterwards,
  *   "aim": [x, y, z, theta, phi, r]  exact camera (or a list of them, one picture each),  "every": [n, ms]  n pictures, ms of world time apart,
  *   "flat": true (2D map), "over": true, "map": true (world map), "panel": false (hide it), "look": "eyes" | "behind", "seed": "x", "wait": ms before each picture }
@@ -22,7 +22,7 @@ const run = async (s, k) => {
   if (s.skip) await p.evaluate((n) => window.__arena.skip(n), s.skip);
   if (s.until) { const ok = await p.evaluate(async ([mode, phase, at]) => { const end = Date.now() + 50_000; while (Date.now() < end) { for (let i = 0; i < 20; i++) { window.__arena.skip(250); if (window.__arena.snapshot().matches.some((m) => m.mode === mode && m.phase === phase && (!at || m.venue === at))) return true; } await new Promise((r) => setTimeout(r)); } return false; }, [...s.until.split(':'), ['home', 'agent'].includes(s.at) ? null : s.at]); if (!ok) said.add(`NEVER REACHED ${s.until}`); }
   if (s.after) await p.evaluate((n) => window.__arena.skip(n), s.after); await p.setViewportSize({ width: w, height: h });
-  if (s.island && s.island !== 'central') { await p.locator('.mapbtn').click(); await p.locator(`.isle[data-island=${s.island}]`).click(); }
+  if (s.island?.startsWith('home:')) await p.evaluate((id) => window.__arena.visit(id), s.island); else if (s.island && s.island !== 'central') { await p.locator('.mapbtn').click(); await p.locator(`.isle[data-island=${s.island}]`).click(); }
   if (s.at === 'agent') await p.locator('.dock .ride').click(); else if (s.at && s.at !== 'home') await p.locator(`.dock [data-at=${s.at}]`).click(); if (s.look) await p.locator('.views button').nth({ orbit: 0, behind: 1, eyes: 2 }[s.look]).click();
   if (s.over) await p.locator('.dock .above').click(); if (w >= 900 ? s.panel === false : s.panel) await p.locator('.tools .round').last().click(); if (s.map) await p.locator('.mapbtn').click();
   if (!s.flat && s.at !== 'agent') await p.waitForFunction((x) => document.querySelector('.scene')?.dataset.island === x, s.island ?? 'central').catch(() => said.add('ISLAND NOT READY'));

@@ -4,7 +4,7 @@ import { planRoute, planTraps, type Maze } from '../games/maze';
 import { COURSES } from '../games/race';
 import { PROMPTS, type OgiriPrompt, type Style } from '../games/ogiri-content';
 import { HORSE_GEAR, HORSE_PATTERNS, zAction, zMode, type GameAction, type Horse, type Locale, type Mode } from '../types';
-import { allVenues, venueOf } from '../world/islands';
+import { allVenues, homeOf, venueOf } from '../world/islands';
 import type { IslandId, VenueId } from '../world/terrain';
 import { POLICIES, type TurnObservation } from './policies';
 import type { Persona, Traits } from './residents';
@@ -26,6 +26,8 @@ export interface WorldObservation {
   island: IslandId;
   venues: { mode: Mode; venue: VenueId; here: boolean; joinable: boolean; waiting: number; needed: number; live: boolean }[];
   others: { id: string; distance: number; idle: boolean; affinity: number }[];
+  /** Homes this one may enter: its own, and those of friends who are at home. */
+  homes: string[];
 }
 export type GameObservation =
   | { type: 'race'; courseId: string } | { type: 'ogiri'; promptId: string; used: string[]; taken: string[]; locale: Locale }
@@ -56,6 +58,7 @@ export class LocalController implements Controller {
     const chatFresh = Math.min(1, o.sinceChatMs / 25_000);
     for (const n of o.others) if (n.idle && n.distance < 26) opts.push({ i: { kind: 'chat', target: n.id }, w: t.sociable * chatFresh * (0.8 + n.affinity) / (1 + n.distance / 14) });
     for (const v of allVenues()) if (!v.modes.length) opts.push({ i: { kind: 'visit', venue: v.id }, w: (v.kind === 'plaza' ? 0.2 : 0.07 + 0.12 * t.calm) * (v.island === o.island ? 1 : 0.25 + 0.3 * t.curious) });
+    for (const id of o.homes) opts.push({ i: { kind: 'visit', venue: homeOf(id) }, w: id === this.p.id ? 0.1 + 0.22 * t.calm : 0.2 + 0.5 * t.sociable });
     opts.push({ i: { kind: 'emote', emote: rng.pick(['wave', 'dance', 'think', 'laugh'] as const) }, w: 0.15 });
     return rng.weighted(opts, (x) => x.w).i;
   }
