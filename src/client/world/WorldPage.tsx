@@ -25,7 +25,7 @@ export default function WorldPage() {
 
   useEffect(() => { const s: WorldSource = online ? new OnlineSource(() => poke((x) => x + 1)) : new LocalSource(params.get('seed') ?? crypto.randomUUID?.() ?? String(Math.random())); s.onCheer = (id) => engine.current?.cheer(id); setSrc(s); if (s instanceof LocalSource && s.damaged) setMsg('settings.recovered'); return () => s.dispose(); }, [online]);
   const onAgent = useCallback((id: string) => { setDetail({ k: 'agent', id }); setCam(`agent:${id}`); setOpen(true); }, []);
-  const go = useCallback((v: VenueId | 'home') => { setCam(v); const mode = v === 'home' ? null : VENUES[v].mode; if (mode && !live.current.replay) { const s = live.current.src, m = s && pickMatch(s.snapshot().matches, mode, s.clock()); if (m) { setTab('live'); setDetail({ k: 'match', id: m.id, mode: m.mode }); } } else if (!live.current.replay) setDetail(null); }, []);
+  const go = useCallback((v: VenueId | 'home') => { setCam(v); const mode = v === 'home' ? null : VENUES[v].mode; if (mode && !live.current.replay) { const s = live.current.src, m = s && pickMatch(s.snapshot().matches, mode, s.clock()); setTab('live'); setDetail({ k: 'match', id: m?.id ?? '', mode }); } else if (!live.current.replay) setDetail(null); }, []);
   const acts = useRef({ onAgent, go }); acts.current = { onAgent, go };
 
   // one engine, one loop: advances the source, then draws it
@@ -42,7 +42,7 @@ export default function WorldPage() {
   useEffect(() => { const f = () => setHint(false), e = host.current!; e.addEventListener('pointerdown', f, { once: true }); const i = setTimeout(f, 14_000); return () => { clearTimeout(i); e.removeEventListener('pointerdown', f); }; }, []);
   useEffect(() => { (window as unknown as Record<string, unknown>).__arena = { stats: () => engine.current?.stats(), camera: () => engine.current?.mode, snapshot: () => live.current.src?.snapshot(), completed: () => (live.current.src instanceof LocalSource ? live.current.src.sim.completed : null) }; }, []);
 
-  const snap = src?.snapshot(), now = src?.clock() ?? 0, local = src instanceof LocalSource ? src : null, match = replay?.match ?? (detail?.k === 'match' && snap ? snap.matches.find((m) => m.id === detail.id) ?? pickMatch(snap.matches, detail.mode, now) : null), follow = cam.startsWith('agent:') ? cam.slice(6) : null;
+  const snap = src?.snapshot(), now = src?.clock() ?? 0, local = src instanceof LocalSource ? src : null, match = replay?.match ?? (detail?.k === 'match' && snap ? pickMatch(snap.matches, detail.mode, now, detail.id) : null), follow = cam.startsWith('agent:') ? cam.slice(6) : null;
   const tabs: Tab[] = ['live', 'residents', 'ranking', 'replays', online ? 'join' : 'mine'], recent = useMemo(() => snap?.feed.filter((f) => f.kind !== 'chat').slice(-3) ?? [], [snap?.feed.at(-1)?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const play = async (id: string) => { try { const r = await src!.replay(id); setMsg(''); setDetail(null); watch({ ...r, t: 0, playing: true, length: replayLength(r.match) }); setCam(venueForMode(r.match.mode).id); } catch (e) { setMsg(errorKey(e)); } }, stop = () => { watch(null); setTab('replays'); };
   const swap = (o: boolean) => { if (o === online) return; watch(null); setDetail(null); setCam('home'); setTab('live'); setMsg(''); setOnline(o); history.replaceState(null, '', o ? '/?world=online' : '/'); }, prov = online ? 'EXTERNAL_LIVE' : 'LOCAL_SIMULATION';

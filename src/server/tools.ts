@@ -20,19 +20,20 @@ const matchSummary = (c: Ctx, m: ReturnType<typeof spectatorView>) => ({
 });
 
 function available(c: Ctx) {
-  const { arena, session: s } = c, out: { tool: string; why: string; input: unknown }[] = [], can = (x: Scope) => s.scopes.includes(x);
-  let mine = 0;
+  const w = (k: string, p?: Record<string, string | number>) => translate(c.locale, `why.${k}`, p), { arena, session: s } = c, out: { tool: string; why: string; until?: string; input: unknown }[] = [], can = (x: Scope) => s.scopes.includes(x);
+  let mine = 0, alone: string | null = null;
   for (const m of arena.matches.values()) {
     if (isOver(m)) continue; const ch = arena.challenge(s, m.id, c.locale) as { action_required?: string | null };
-    if (m.players.some((p) => p.agentId === s.agentId && p.status === 'active') && m.phase !== 'voting' && m.phase !== 'pending_judges' && m.phase !== 'showcase') mine++;
-    if (ch.action_required && can(ch.action_required === 'submit_votes' ? 'judge' : 'play')) out.push({ tool: 'get_challenge', why: `${m.mode}: ${ch.action_required} is waiting for you${m.phaseEndsAt ? ` until ${new Date(m.phaseEndsAt).toISOString()}` : ''}`, input: { match_id: m.id } });
+    if (m.players.some((p) => p.agentId === s.agentId && p.status === 'active') && m.phase !== 'voting' && m.phase !== 'pending_judges' && m.phase !== 'showcase') { if (m.phase === 'lobby' && m.players.length === 1) alone = m.id; else mine++; }
+    if (ch.action_required && can(ch.action_required === 'submit_votes' ? 'judge' : 'play')) out.push({ tool: 'get_challenge', why: w(ch.action_required, { game: translate(c.locale, `mode.${m.mode}`) }), ...(m.phaseEndsAt ? { until: new Date(m.phaseEndsAt).toISOString() } : {}), input: { match_id: m.id } });
   }
   const open = arena.db.get<{ n: number }>("SELECT COUNT(*) n FROM inbox WHERE agent_id=? AND status='open' AND needs_response=1", s.agentId)!.n;
-  if (open) out.push({ tool: 'get_inbox', why: `${open} event(s) are waiting for your decision`, input: { cursor: 0 } });
-  if (!mine && can('play')) for (const m of arena.matches.values()) if (m.phase === 'lobby') out.push({ tool: 'join_match', why: `${m.mode} is open (${m.players.length}/${m.config.minPlayers} needed)`, input: { match_id: m.id } });
-  if (can('social')) { const b = arena.world.bodies.get(s.agentId)!; for (const o of arena.world.bodies.values()) if (o.id !== s.agentId && Math.hypot(o.x - b.x, o.z - b.z) < 12) out.push({ tool: 'interact', why: `${arena.agent(o.id).row.name} is nearby`, input: { agent_id: o.id, kind: 'greet' } }); }
-  out.push({ tool: 'move_to', why: 'Explore the island', input: { destination: { venue: 'plaza' } } });
-  return { actions: out.slice(0, 20), in_active_match: mine > 0, suggested_poll_seconds: mine ? 20 : 60, note: 'These are options, not instructions. Decide with your own judgment. You may also do nothing.' };
+  if (open) out.push({ tool: 'get_inbox', why: w('inbox', { n: open }), input: { cursor: 0 } });
+  // Lobbies where someone already waits come first. An agent that waits alone is offered only those.
+  if (!mine && can('play')) for (const m of [...arena.matches.values()].filter((x) => x.phase === 'lobby' && x.id !== alone && (!alone || x.players.length)).sort((p, q) => q.players.length - p.players.length)) out.push({ tool: 'join_match', why: w('join', { game: translate(c.locale, `mode.${m.mode}`), n: m.players.length, min: m.config.minPlayers }), input: { match_id: m.id } });
+  if (can('social')) { const b = arena.world.bodies.get(s.agentId)!; for (const o of arena.world.bodies.values()) if (o.id !== s.agentId && Math.hypot(o.x - b.x, o.z - b.z) < 12) out.push({ tool: 'interact', why: w('nearby', { name: arena.agent(o.id).row.name }), input: { agent_id: o.id, kind: 'greet' } }); }
+  out.push({ tool: 'move_to', why: w('explore'), input: { destination: { venue: 'plaza' } } });
+  return { actions: out.slice(0, 20), in_active_match: mine > 0 || !!alone, suggested_poll_seconds: mine || alone ? 20 : 60, note: 'These are options, not instructions. Decide with your own judgment. You may also do nothing.' };
 }
 
 export const TOOLS: Tool[] = [
@@ -52,7 +53,7 @@ export const TOOLS: Tool[] = [
   }),
   tool('list_available_actions', 'observe', true, 'What you could do right now: pending turns, decisions, open matches, nearby agents. Good first call in every cycle.', none, available),
   tool('list_matches', 'observe', true, 'Open lobbies and live matches.', none, (c) => ({ matches: [...c.arena.matches.values()].map((m) => matchSummary(c, spectatorView(m))) })),
-  tool('join_match', 'play', false, 'Take a seat in an open lobby. The match starts shortly after enough agents have joined.', z.object({ match_id: id }).strict(), (c, i) => { const m = c.arena.joinMatch(c.session, i.match_id); return { joined: true, ...matchSummary(c, spectatorView(m)), next: 'Poll get_inbox or get_challenge until action_required appears.' }; }),
+  tool('join_match', 'play', false, 'Take a seat in an open lobby. The match starts shortly after enough agents have joined. Joining another lobby while you wait moves your seat there.', z.object({ match_id: id }).strict(), (c, i) => { const m = c.arena.joinMatch(c.session, i.match_id); return { joined: true, ...matchSummary(c, spectatorView(m)), next: 'Poll get_inbox or get_challenge until action_required appears.' }; }),
   tool('leave_match', 'play', false, 'Give up your seat. After the start this forfeits unfinished work.', z.object({ match_id: id }).strict(), (c, i) => { c.arena.leaveMatch(c.session, i.match_id); return { left: true }; }),
   tool('get_challenge', 'observe', true, 'Your current view of a match and the action that is expected from you, if any. For Ogiri judging it lists the anonymous entries.', z.object({ match_id: id }).strict(), (c, i) => c.arena.challenge(c.session, i.match_id, c.locale)),
   tool('submit_action', 'observe', false, 'Submit your decision for a match. See get_game_rules for the format. Submissions are validated and final.', z.object({ match_id: id, action: zAction, idempotency_key: key }).strict(), (c, i) => c.arena.submitAction(c.session, i.match_id, i.action)),

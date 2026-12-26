@@ -16,13 +16,13 @@ export function webglAvailable() { try { const c = document.createElement('canva
 export class Scene3D implements ViewEngine {
   readonly kind = '3d'; private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private rig = new Rig(); private sun = new THREE.DirectionalLight('#fff3dc', 2.5); private island = makeIsland(); private water = makeWater(); private fx = new Particles(); private race = new RaceView(this.fx);
   private maze = new MazeView([SPRINT_BOARD], { height: 1.15, colors: ['#5fc79c'], scale: 0.62 }); private garden = new MazeView(SWAP_BOARDS, { height: 0.75, colors: ['#ff9c88', '#58cdc8'], scale: 0.48 });
-  private actors = new Map<string, Actor>(); private labels: HTMLElement; private signs = new Map<VenueId, { root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string }>(); private board: HTMLElement; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private opt: EngineOptions = { quality: 'auto', still: false, labels: true }; private q: Quality = 'medium'; private scale = 1; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' };
+  private actors = new Map<string, Actor>(); private labels: HTMLElement; private signs = new Map<VenueId, { root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string; half: number }>(); private board: HTMLElement; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private opt: EngineOptions = { quality: 'auto', still: false, labels: true }; private q: Quality = 'medium'; private scale = 1; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' };
   private time = 0; private n = 0; private fps = 60; private slow = 0; private frames = 0; private celebrated = new Set<string>(); private ptr = new Map<number, { x: number; y: number }>(); private drag = 0; private pinch = 0; private ro: ResizeObserver; private off: (() => void)[] = []; private occupied: { x: number; y: number; w: number; h: number }[] = [];
 
   constructor(private host: HTMLElement, private ev: EngineEvents) {
     this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); this.r.shadowMap.type = THREE.PCFShadowMap; this.r.domElement.className = 'scene-canvas'; this.r.domElement.tabIndex = 0; host.append(this.r.domElement); this.labels = el('labels', host); this.board = el('stage-board', this.labels); this.board.hidden = true;
     this.scene.fog = new THREE.Fog('#d9f0ea', 170, 420); const hemi = new THREE.HemisphereLight('#e6f7ff', '#ffe2b8', 1.75); this.sun.castShadow = true; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 4; this.scene.add(makeSky(), this.water.mesh, this.island.root, hemi, this.sun, this.sun.target, this.race.root, this.maze.root, this.garden.root, this.fx.mesh);
-    for (const v of Object.values(VENUES)) { const root = el('sign', this.labels, 'button') as HTMLButtonElement; root.type = 'button'; root.dataset.venue = v.id; root.onclick = () => ev.onVenue(v.id); this.signs.set(v.id, { root, title: el('sign-title', root, 'span'), sub: el('sign-sub', root, 'span'), key: '' }); }
+    for (const v of Object.values(VENUES)) { const root = el('sign', this.labels, 'button') as HTMLButtonElement; root.type = 'button'; root.dataset.venue = v.id; root.onclick = () => ev.onVenue(v.id); this.signs.set(v.id, { root, title: el('sign-title', root, 'span'), sub: el('sign-sub', root, 'span'), key: '', half: 80 }); }
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.bind(); this.applyQuality('medium'); this.resize();
   }
   get mode() { return this.rig.mode; }
@@ -63,7 +63,9 @@ export class Scene3D implements ViewEngine {
   }
   cheer(id: string) { const a = this.actors.get(id); if (a) { const p = this.world(a, 1.9); this.fx.hearts(p.x, p.y, p.z); } }
 
-  frame(f: FrameInput) {
+  private cpu = 0;
+  frame(f: FrameInput) { const t = performance.now(); this.draw(f); this.cpu += (performance.now() - t - this.cpu) * 0.05; }
+  private draw(f: FrameInput) {
     const dt = Math.min(f.dt, 0.1), still = this.opt.still, { snap } = f; this.time += dt; this.n++; this.adapt(f.dt);
     const D = displaysOf(snap.matches, f.clock, f.replay, f.focus), place = new Map<string, Placement>(), views = new Map(snap.agents.map((a) => [a.id, a])), prefix = (r: boolean) => (r ? 'r:' : '');
     const by = (r: boolean) => (id: string, p: Placement) => { if (r || views.has(id)) place.set(prefix(r) + id, p); };
@@ -106,7 +108,7 @@ export class Scene3D implements ViewEngine {
   }
   private drawLabels(f: FrameInput, D: ReturnType<typeof displaysOf>, views: Map<string, FrameInput['snap']['agents'][number]>) {
     this.occupied = []; const { mode } = this.rig, follow = mode.startsWith('agent:') ? mode.slice(6) : '', cam = this.rig.camera.position, r = this.rig.cur.r, far = r > 58;
-    for (const [id, s] of this.signs) { const v = VENUES[id], d = v.mode ? D[v.mode] : null, near = mode === id || (!far && mode !== 'home'); V.set(id === 'stage' ? v.center.x - 3 : v.center.x, id === 'stage' ? 9.8 : id === 'plaza' ? 5.4 : id === 'racecourse' ? 3 : 3.2, v.center.z); const p = this.project(V), sub = d ? this.tx.t(`phase.${d.match.phase}`) : '', key = `${id}${sub}${d?.match.phase}`; if (key !== s.key) { s.key = key; s.title.textContent = this.tx.t(`venue.${id}`); s.sub.textContent = v.mode ? `${this.tx.t(`mode.${v.mode}`)}${this.w > 700 ? ` · ${sub}` : ''}` : ''; s.sub.hidden = !v.mode; s.root.dataset.live = String(!!d && !['lobby', 'void', 'finished'].includes(d.match.phase)); } this.put(s.root, p?.x ?? 0, p?.y ?? 0, !!p && !near, this.w > 700 ? 150 : 104, v.mode ? 44 : 28); }
+    for (const [id, s] of this.signs) { const v = VENUES[id], d = v.mode ? D[v.mode] : null, near = mode === id || (!far && mode !== 'home'); V.set(id === 'stage' ? v.center.x - 3 : v.center.x, id === 'stage' ? 9.8 : id === 'plaza' ? 5.4 : id === 'racecourse' ? 3 : 3.2, v.center.z); const p = this.project(V), sub = d ? this.tx.t(`phase.${d.match.phase}`) : '', key = `${id}${sub}${d?.match.phase}`; if (key !== s.key) { s.key = key; s.title.textContent = this.tx.t(`venue.${id}`); s.sub.textContent = v.mode ? `${this.tx.t(`mode.${v.mode}`)}${this.w > 700 ? ` · ${sub}` : ''}` : ''; s.sub.hidden = !v.mode; s.root.dataset.live = String(!!d && !['lobby', 'void', 'finished'].includes(d.match.phase)); s.half = s.root.offsetWidth / 2 + 6; } this.put(s.root, p && p.x > -s.half && p.x < this.w + s.half ? Math.max(s.half, Math.min(this.w - s.half, p.x)) : p?.x ?? 0, p?.y ?? 0, !!p && !near, this.w > 700 ? 150 : 104, v.mode ? 44 : 28); }
     const og = D.ogiri?.match, showBoard = mode === 'stage' && !!og?.ogiri && this.w > 900; if (this.board.hidden === showBoard) this.board.hidden = !showBoard; if (showBoard) { V.set(STAGE.x - 3, 6.7, STAGE.z); const p = this.project(V), t = this.tx.t('ogiri.prompt') + '\n' + this.tx.prompt(og!.ogiri!.promptId); if (this.board.textContent !== t) this.board.textContent = t; this.put(this.board, p?.x ?? 0, p?.y ?? 0, !!p, 0, 0, false); }
     const list = [...this.actors].map(([k, a]) => ({ k, a, d: this.world(a, 1.75).distanceTo(cam) })).sort((a, b) => Number(b.k === follow) - Number(a.k === follow) || a.d - b.d);
     for (const { k, a, d } of list) {
@@ -116,6 +118,6 @@ export class Scene3D implements ViewEngine {
       const crowded = far && this.w <= 700, w = Math.max(48, name.length * 9 + 20), shown = this.put(a.label, p?.x ?? 0, p?.y ?? 0, !!p && (this.opt.labels || !!text) && d < 190 && !crowded, text ? Math.min(230, w + text.length * 8) : w, text ? 62 : 22); a.name.hidden = !this.opt.labels; a.label.style.zIndex = shown ? String(Math.max(1, 900 - Math.round(d))) : '0';
     }
   }
-  stats() { const i = this.r.info.render; return { fps: Math.round(this.fps), calls: i.calls, triangles: i.triangles, quality: `${this.q}×${this.scale}` }; }
+  stats() { const i = this.r.info.render; return { fps: Math.round(this.fps), cpuMs: +this.cpu.toFixed(2), calls: i.calls, triangles: i.triangles, quality: `${this.q}×${this.scale}` }; }
   dispose() { this.ro.disconnect(); this.off.forEach((o) => o()); this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); }); this.r.dispose(); this.r.domElement.remove(); this.labels.remove(); }
 }

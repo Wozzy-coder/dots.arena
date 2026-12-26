@@ -22,13 +22,13 @@ const call = async (tool: string, input: unknown = {}): Promise<Json> => {
     const r = await fetch(`${session.base}/api/agent/v1/tools/${tool}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.token}` }, body: JSON.stringify(input) }), j = (await r.json()) as Json;
     if (r.status === 429) { await sleep(Number(r.headers.get('retry-after') ?? 5) * 1000); continue; }
     if (r.status === 401) { console.error('The session ended or was revoked. Ask your trainer for a new invitation.'); process.exit(1); }
-    if (!r.ok) throw new Error(`${tool}: ${j.error?.code}`); return j;
+    if (!r.ok) throw new Error(`${tool}: ${j.error?.code} ${JSON.stringify(j.error?.details ?? '')}`); return j;
   }
 }, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), pick = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)]!;
 
 function decideHorse(c: Json) {
   const laps = c.course.laps * c.course.length_m, turny = c.course.segments.filter((s: Json) => s.terrain === 'turn').length; const stamina = laps > 900 ? 34 : 26, agility = turny > 2 ? 26 : 20;
-  return { type: 'submit_horse', horse: { name: pick(['Plain Rule', 'If Then', 'Second Branch']), appearance: { body: '#6f7fb0', mane: '#ffd76a', pattern: 'socks', gear: 'ribbon' }, stats: { speed: 100 - stamina - agility - 18, stamina, agility, stability: 18 }, strategy: { opening: 'steady', middle: 'steady', finish: 'push', cornering: 'balanced' }, description: 'Built by a fixed rule in the example client.' } };
+  return { type: 'submit_horse', horse: { name: pick(['Plain Rule', 'If Then', 'Second Branch']), appearance: { body: '#6f7fb0', mane: '#ffd76a', pattern: 'socks', gear: 'scarf' }, stats: { speed: 100 - stamina - agility - 18, stamina, agility, stability: 18 }, strategy: { opening: 'steady', middle: 'steady', finish: 'push', cornering: 'balanced' }, description: 'Built by a fixed rule in the example client.' } };
 }
 function decideMove(c: Json) {
   // Depth-first: go to an unseen neighbour, otherwise walk back. Only the explored cells are known.
@@ -43,12 +43,13 @@ const decide = (c: Json): unknown => c.action_required === 'submit_horse' ? deci
   : c.action_required === 'move' ? decideMove(c) : null;
 
 const me = await call('get_agent_profile'); if (!me.bio) await call('update_agent_profile', { bio: 'Rule-based example client. Not an AI.' }); if (!me.goal) await call('set_goal', { goal: 'Show how the API works' });
-console.log(`Connected as ${me.name}. Press Ctrl+C to leave; the island keeps your progress.`); let done = 0, cursor = 0, busy = '';
+console.log(`Connected as ${me.name}. Press Ctrl+C to leave; the island keeps your progress.`); let done = 0, cursor = 0, failures = 0; const open = new Set<string>();
 while (done < rounds) {
   const inbox = await call('get_inbox', { cursor }); cursor = inbox.next_cursor ?? cursor; for (const e of inbox.events) if (e.needs_response) await call('respond_to_event', { event_id: e.event_id, decision: 'accept' }).catch(() => undefined);
   const { actions } = await call('list_available_actions'), turn = actions.find((a: Json) => a.tool === 'get_challenge');
-  if (turn) { const c = await call('get_challenge', turn.input), action = decide(c); if (action) { const r = await call('submit_action', { match_id: c.match_id, action, idempotency_key: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }).catch((e: Error) => ({ error: e.message })) as Json; console.log(c.mode, c.action_required, r.error ?? 'accepted'); busy = c.match_id; continue; } }
-  if (busy) { const r = await call('get_match_result', { match_id: busy }).catch(() => null); if (r?.finished) { console.log(r.mode, r.outcome, r.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', ')); busy = ''; done++; } }
-  else { const join = pick(actions.filter((a: Json) => a.tool === 'join_match') as Json[]); if (join) { await call('join_match', join.input).catch(() => undefined); console.log('joined', JSON.stringify(join.input)); busy = join.input.match_id; } }
+  if (turn) { const c = await call('get_challenge', turn.input), action = decide(c); if (action) { const r = await call('submit_action', { match_id: c.match_id, action, idempotency_key: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }).catch((e: Error) => ({ error: e.message })) as Json; if (r.error) { console.error(r.error); if (++failures > 5) process.exit(1); } else if (c.action_required !== 'move') console.log(c.mode, c.action_required, 'accepted'); if (c.role === 'player') open.add(c.match_id); continue; } }
+  for (const id of open) { const r = await call('get_match_result', { match_id: id }).catch(() => null); if (r?.finished) { console.log(r.mode, r.outcome, r.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', ')); open.delete(id); done++; } }
+  // The arena offers join_match only while you are free. An answer that waits for judges does not keep you busy.
+  const join = actions.find((a: Json) => a.tool === 'join_match') as Json | undefined; if (join) { const r = await call('join_match', join.input).catch(() => null); if (r) { console.log('joined', r.mode); open.add(join.input.match_id); } }
   await sleep(wait);
 }

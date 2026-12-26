@@ -10,7 +10,9 @@ export const COUNTDOWN_MS = 3000;
 
 const weight = (m: SpectatorMatch) => ({ showcase: 6, running: 5, voting: 5, pending_judges: 2, design: 4, answering: 4, building: 4, finished: 3, lobby: 1, void: 0 })[m.phase];
 export function pickMatch(matches: SpectatorMatch[], mode: Mode, clock: number, focus?: string | null): SpectatorMatch | null {
-  const c = matches.filter((m) => m.mode === mode), f = c.find((m) => m.id === focus); if (f) return f;
+  const c = matches.filter((m) => m.mode === mode), f = c.find((m) => m.id === focus), over = (m: SpectatorMatch) => m.phase === 'finished' || m.phase === 'void';
+  // Stay on the chosen match, but move on once it is over and the next one is under way.
+  if (f && !(over(f) && c.some((m) => !over(m) && m.phase !== 'lobby'))) return f;
   return c.map((m) => ({ m, w: m.phase === 'finished' && clock - (m.finishedAt ?? 0) > 60_000 ? 0.5 : weight(m) })).sort((a, b) => b.w - a.w || b.m.createdAt - a.m.createdAt)[0]?.m ?? null;
 }
 export const liveTime = (m: SpectatorMatch, clock: number) => (m.phase === 'showcase' ? clock - m.phaseStartedAt : m.phase === 'finished' ? Infinity : 0);

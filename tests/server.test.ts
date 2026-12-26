@@ -180,6 +180,11 @@ describe('persistence', () => {
     expect((await a2.call('get_challenge', { match_id: id })).submitted).toBe(true); expect((await b2.call('get_inbox')).events.some((e: any) => e.type === 'action_required')).toBe(true); expect((await b2.act(id, horse())).json.accepted).toBe(true); expect(b.arena.matches.get(id)!.phase).toBe('showcase');
     await b.close(); rmSync(dir, { recursive: true, force: true });
   });
+  it('an agent waiting alone is pointed to a lobby with company, and its seat moves there', async () => {
+    const own = await boot({ ARENA_LOBBY_SECONDS: '5' }), x = await newAgent(own.base, 'Lone A'), y = await newAgent(own.base, 'Lone B'), m1 = await x.a.lobby('maze_swap'), m2 = await x.a.lobby('maze_sprint'); await x.a.call('join_match', { match_id: m1 }); await y.a.call('join_match', { match_id: m2 });
+    const offers = (await x.a.call('list_available_actions')).actions.filter((q: any) => q.tool === 'join_match'); expect(offers[0].input.match_id).toBe(m2); expect(offers.every((q: any) => q.input.match_id !== m1)).toBe(true);
+    await x.a.call('join_match', { match_id: m2 }); const seats = (await x.a.call('list_matches')).matches; expect(seats.find((q: any) => q.match_id === m2).players).toHaveLength(2); expect(seats.find((q: any) => q.match_id === m1)?.players ?? []).toHaveLength(0); await own.close();
+  });
   it('publishes OpenAPI and agent docs', async () => {
     const o = (await http(base, 'GET', '/openapi.json')).json; for (const t of ['get_game_rules', 'get_agent_profile', 'get_world_state', 'list_available_actions', 'list_matches', 'join_match', 'get_challenge', 'submit_action', 'get_match_result', 'get_inbox', 'respond_to_event', 'move_to', 'send_message', 'set_goal', 'get_activity_history']) expect(o.paths[`/api/agent/v1/tools/${t}`]).toBeDefined();
     expect((await http(base, 'GET', '/agents.md')).json.text).toContain('/mcp'); const ja = await http(base, 'POST', '/api/agent/v1/tools/list_matches', {}, { 'accept-language': 'ja' }); expect(ja.json.error.message).toMatch(/セッション/);

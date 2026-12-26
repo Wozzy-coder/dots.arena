@@ -131,7 +131,7 @@ export class Arena extends EventEmitter {
     const l = this.agent(id).row; if (l.status === 'paused') return 'paused';
     const age = Date.now() - (l.last_seen_at ?? 0);
     if (l.status === 'stopped' || age > this.cfg.presenceIdleMs) return 'offline';
-    for (const m of this.matches.values()) if (!isOver(m) && m.players.some((p) => p.agentId === id && p.status === 'active')) return m.phase === 'lobby' ? 'waiting' : 'in_match';
+    const mine = [...this.matches.values()].filter((m) => !isOver(m) && m.players.some((p) => p.agentId === id && p.status === 'active')).map((m) => m.phase); if (mine.some((p) => p !== 'lobby' && p !== 'voting' && p !== 'pending_judges')) return 'in_match'; if (mine.length) return 'waiting';
     return age > this.cfg.presenceOnlineMs ? 'idle' : this.world.isMoving(id) ? 'active' : 'online';
   }
   private stepWorld(ms: number) {
@@ -219,9 +219,11 @@ export class Arena extends EventEmitter {
   joinMatch(s: Session, matchId: string) {
     const m = this.matches.get(matchId); if (!m) throw new ArenaError('match_not_found', 404);
     const busy = [...this.matches.values()].find((x) => x !== m && !isOver(x) && x.phase !== 'showcase' && x.phase !== 'voting' && x.phase !== 'pending_judges' && x.players.some((p) => p.agentId === s.agentId && p.status === 'active'));
-    if (busy) throw new ArenaError('already_in_match', 409, { match_id: busy.id });
+    if (busy && busy.phase !== 'lobby') throw new ArenaError('already_in_match', 409, { match_id: busy.id });
     const a = this.agent(s.agentId), r = join(m, { agentId: s.agentId, name: a.row.name, ownerId: s.trainerId, provenance: 'EXTERNAL_LIVE', status: 'active' }, Date.now());
     if (!r.ok) throw new ArenaError(r.code, 409);
+    // Taking a seat elsewhere gives up a seat in a lobby that has not started.
+    if (busy) { leave(busy, s.agentId, Date.now()); this.afterChange(busy); }
     if (this.world.bodies.has(s.agentId)) this.world.goToVenue(s.agentId, venueForMode(m.mode).id);
     this.afterChange(m); return m;
   }

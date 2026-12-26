@@ -124,3 +124,5 @@ export const venueAt = (p: Vec): VenueId | null => {
   for (const id of VENUE_IDS) { const v = VENUES[id], d = Math.min(Math.hypot(p.x - v.center.x, p.z - v.center.z) - v.radius, Math.hypot(p.x - v.entry.x, p.z - v.entry.z) - 6); if (d < 0 && d < bd) { bd = d; best = id; } }
   return best;
 };
+/** Paths between venues for drawing: from, to, and how much the curve bends. */
+export const PATHS = [[{ x: -11, z: 1 }, VENUES.stage.entry, 0.12], [{ x: 11, z: 1 }, VENUES.maze.entry, -0.14], [{ x: 5, z: 11 }, VENUES.garden.entry, 0.18], [{ x: 0, z: -11 }, VENUES.racecourse.entry, 0.12], [{ x: -6, z: 10 }, VENUES.pier.entry, -0.16], [VENUES.pier.entry, { x: -22, z: 45 }, 0.1], [VENUES.stage.entry, { x: -20, z: 24 }, -0.18]] as const;

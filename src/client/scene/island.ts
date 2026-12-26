@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createRng } from '../../shared/rng';
-import { OBSTACLES, SPRINT_BOARD, STAGE, SWAP_BOARDS, TRACK, trackPoint, VENUES } from '../../shared/world/map';
+import { OBSTACLES, PATHS, SPRINT_BOARD, STAGE, SWAP_BOARDS, TRACK, trackPoint, VENUES } from '../../shared/world/map';
 import { Batch, ribbon } from './batch';
 
 export const C = { cream: '#fff1d8', creamDark: '#f3dcb4', coral: '#ff7f6b', coralDark: '#e2614f', mint: '#8adfbd', mintDark: '#4fb893', turq: '#35c4c0', ink: '#2b2d4f', gold: '#ffc857', sand: '#f8e4b8', grass: '#a5d88a', grassDark: '#86c776', wood: '#c08a5a', white: '#fffdf7', pink: '#ffb3c1' };
@@ -50,8 +50,7 @@ export function makeIsland() {
   const root = new THREE.Group(), flat = new Batch(), props = new Batch(), rng = createRng('props');
   root.add(ground());
   // --- paths
-  const V = VENUES;
-  for (const [a, b, k] of [[{ x: -11, z: 1 }, V.stage.entry, 0.12], [{ x: 11, z: 1 }, V.maze.entry, -0.14], [{ x: 5, z: 11 }, V.garden.entry, 0.18], [{ x: 0, z: -11 }, V.racecourse.entry, 0.12], [{ x: -6, z: 10 }, V.pier.entry, -0.16], [V.pier.entry, { x: -22, z: 45 }, 0.1], [V.stage.entry, { x: -20, z: 24 }, -0.18]] as const) { const p = curve(a, b, k); flat.add(ribbon(p, 3.9, 0.02), C.creamDark, 0, 0, 0, { shade: 0 }).add(ribbon(p, 3.2, 0.035), C.cream, 0, 0, 0, { shade: 0 }); for (const e of [p[0]!, p.at(-1)!]) flat.add(new THREE.CircleGeometry(1.95, 24), C.creamDark, e.x, 0.02, e.z, { rx: -Math.PI / 2, shade: 0 }).add(new THREE.CircleGeometry(1.6, 24), C.cream, e.x, 0.036, e.z, { rx: -Math.PI / 2, shade: 0 }); }
+  for (const [a, b, k] of PATHS) { const p = curve(a, b, k); flat.add(ribbon(p, 3.9, 0.02), C.creamDark, 0, 0, 0, { shade: 0 }).add(ribbon(p, 3.2, 0.035), C.cream, 0, 0, 0, { shade: 0 }); for (const e of [p[0]!, p.at(-1)!]) flat.add(new THREE.CircleGeometry(1.95, 24), C.creamDark, e.x, 0.02, e.z, { rx: -Math.PI / 2, shade: 0 }).add(new THREE.CircleGeometry(1.6, 24), C.cream, e.x, 0.036, e.z, { rx: -Math.PI / 2, shade: 0 }); }
   // --- plaza
   const disc = (r: number, y: number, c: string, x = 0, z = 0) => flat.add(new THREE.CircleGeometry(r, 64), c, x, y, z, { rx: -Math.PI / 2, shade: 0 });
   disc(14.2, 0.04, C.creamDark); disc(13.6, 0.05, C.cream); disc(9.3, 0.06, C.coral); disc(8.9, 0.07, C.cream); disc(5.6, 0.08, C.mint); disc(5.2, 0.09, C.cream);
