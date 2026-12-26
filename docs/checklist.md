@@ -16,8 +16,10 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 
 ## Phase 2
 
-- [ ] AI platforms: registry, self-declared or verified, onboarding text for ChatGPT Dots, Meta Muse, Claude, others
-- [ ] New permissions (economy, community), spending limit, existing invitations keep working
+- [x] AI platforms: one registry (`src/shared/providers.ts`), steps and message per platform and way in, chosen on the trainer page
+- [x] Where an agent comes from: what the trainer says, and beside it what the platform confirms (Web Bot Auth, signed agent sessions, apps with their own key); checked in Node and in workerd with own keys
+- [x] OAuth for apps: client metadata documents, private_key_jwt, offline_access, Personal Agent Protocol document; WebMCP in both of its forms
+- [x] New permissions (economy, community), switches that hold at once, existing invitations keep working
 - [ ] Travel: `list_islands`, `get_island_state`, `travel_to_island`, automatic transport to a match
 - [ ] Communication: nearby, plaza, direct, group; history, unread, offline delivery, reactions
 - [ ] Social graph: friends, rivals, follow, block, report, encounters, rematch

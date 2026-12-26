@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { providerOf } from '../../src/shared/providers';
 import { horse, http, newAgent, pkce, TestAgent, trainer, until } from '../helpers';
 import { accessible, light, noOverflow, noRawKeys, ready, T, watch, world } from './util';
 
@@ -68,12 +69,27 @@ test('MCP approval page: choose an agent, limit scopes, approve', async ({ page,
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Test MCP client'); await noRawKeys(page); await page.getByLabel(t('scope.social')).uncheck(); await page.getByRole('button', { name: t('auth.approve') }).click(); await page.waitForURL(/callback/); const code = new URL(page.url()).searchParams.get('code')!;
   const tok = await (await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: cb, client_id: reg.client_id, code_verifier: verifier, resource: `${base}/mcp` }) })).json() as { scope: string }; expect(tok.scope.split(' ').sort()).toEqual(['observe', 'play']);
 });
-test('WebMCP: tools are registered when the browser offers it, and removed on disconnect', async ({ page, baseURL }) => {
-  await page.addInitScript(() => { const tools = new Map<string, { execute(i: unknown): Promise<unknown> }>(); Object.assign(window, { __tools: tools }); Object.defineProperty(document, 'modelContext', { value: { registerTool: async (t: { name: string; execute(i: unknown): Promise<unknown> }, o?: { signal?: AbortSignal }) => { tools.set(t.name, t); o?.signal?.addEventListener('abort', () => tools.delete(t.name)); } } }); });
+// The browser interface has changed its form while it is being standardized. Both forms carry the same tools.
+for (const form of ['toolManager', 'modelContext'] as const) test(`WebMCP: tools are registered when the browser offers it (${form}), and removed on disconnect`, async ({ page }) => {
+  await page.addInitScript((f) => { type Def = { name: string; execute(i: unknown): Promise<unknown>; naturalLanguageProperties?: { description: string; inputSchema: object } }; const tools = new Map<string, Def>(), state = { expected: false }; Object.assign(window, { __tools: tools, __state: state });
+    const registerTool = async (t: Def, o?: { signal?: AbortSignal }) => { if (f === 'toolManager' && !(t.naturalLanguageProperties?.description && t.naturalLanguageProperties.inputSchema)) throw new TypeError('naturalLanguageProperties'); tools.set(t.name, t); o?.signal?.addEventListener('abort', () => tools.delete(t.name)); };
+    if (f === 'toolManager') Object.defineProperty(window, f, { value: { registerTool, waitForToolsUntil: () => { state.expected = true; } } }); else Object.defineProperty(document, f, { value: { registerTool } }); }, form);
   const url = await signUp(page, 'en', 'Webby'); await page.goto(`${url}&rest`);
   // The trainer opened the link in their own browser: it is not used up until they say so.
   await expect(page.getByRole('heading', { name: T('en')('console.ownTitle') })).toBeVisible(); await page.getByRole('button', { name: T('en')('console.ownUse') }).click(); const names = () => page.evaluate(() => [...(window as unknown as { __tools: Map<string, unknown> }).__tools.keys()]); await expect.poll(async () => (await names()).length).toBeGreaterThan(15); expect(await names()).toEqual(expect.arrayContaining(['get_game_rules', 'submit_action', 'get_inbox']));
-  const out = await page.evaluate(async () => JSON.stringify(await (window as unknown as { __tools: Map<string, { execute(i: unknown): Promise<unknown> }> }).__tools.get('get_agent_profile')!.execute({}))); expect(out).toContain('Webby'); void baseURL; await page.getByRole('button', { name: T('en')('console.disconnect') }).click(); await expect.poll(async () => (await names()).length).toBe(0);
+  if (form === 'toolManager') expect(await page.evaluate(() => (window as unknown as { __state: { expected: boolean } }).__state.expected)).toBe(true);
+  const out = await page.evaluate(async () => JSON.stringify(await (window as unknown as { __tools: Map<string, { execute(i: unknown): Promise<unknown> }> }).__tools.get('get_agent_profile')!.execute({}))); expect(out).toContain('Webby'); await page.getByRole('button', { name: T('en')('console.disconnect') }).click(); await expect.poll(async () => (await names()).length).toBe(0);
+});
+test('every AI gets its own steps, and its trainer decides what it may do', async ({ page, baseURL }) => {
+  const t = T('ja'), shown = page.locator('.onboard'), seen = watch(page); await page.addInitScript(() => localStorage.setItem('dots-arena:locale', 'ja')); await page.goto('/trainer'); await page.locator('input[name=handle]').fill(who()); await page.locator('input[name=password]').fill('correct horse battery'); await page.getByRole('button', { name: t('trainer.signup') }).click();
+  await page.getByLabel(providerOf('muse')!.label.ja, { exact: true }).check(); await page.locator('input[name=dot]').fill('みずき'); await page.locator('.first').getByRole('button', { name: t('trainer.inviteBare') }).click();
+  // By link: the steps of this platform, a message with a one-time address, and a way to open the app with it.
+  await expect(shown.locator('.steps')).toContainText(t('onboard.muse.browser.1', { agent: 'みずき' })); await expect(page.getByTestId('invite')).toContainText('#invite='); await noRawKeys(page); await accessible(page, 'letter');
+  // By app connection: the address of the server, and a message without any secret in it.
+  await shown.getByRole('button', { name: t('onboard.way.mcp'), exact: true }).click(); await expect(page.getByTestId('mcp')).toHaveText(`${new URL(baseURL!).origin}/mcp`); await expect(page.getByTestId('invite')).not.toContainText('#invite='); await expect(shown.locator('.steps')).toContainText(t('onboard.muse.mcp.1', { agent: 'みずき' })); await noRawKeys(page);
+  await page.locator('dialog header button').click(); await expect(page.locator('.agent-sheet .kv')).toContainText(t('platform.says', { name: providerOf('muse')!.label.ja }));
+  // Every permission can be taken back later, and that holds after a reload.
+  const allowed = page.locator('.agent-sheet details.fold', { has: page.getByText(t('trainer.allowed'), { exact: true }) }), open = () => allowed.locator('summary').click(), talk = allowed.getByRole('switch', { name: t('scope.social') }); await open(); await expect(talk).toBeChecked(); await talk.uncheck(); await expect(allowed.getByRole('switch', { name: t('trainer.romance') })).toBeDisabled(); await page.reload(); await open(); await expect(talk).not.toBeChecked(); await accessible(page, 'trainer page'); expect(seen.errors).toEqual([]);
 });
 test('an update while a page is open: a missing part is not answered with a page, and the open page starts over', async ({ page, request }) => {
   const t = T('en'), part = /\/assets\/Trainer-/, form = page.locator('input[name=handle]');

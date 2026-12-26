@@ -42,7 +42,9 @@ export function Letter({ id, name, avatar, provider, limits, made: ready }: { id
 }
 /** What the agent may do from now on, whatever its invitations say. */
 export function Allowed({ a, reload }: { a: MyAgent; reload: () => void }) {
-  const { t } = useT(), { off, romance } = a.settings, [err, setErr] = useState(''), change = (x: { off?: string[]; romance?: boolean }) => { setErr(''); api('POST', `/api/trainer/agents/${a.id}/settings`, x).then(reload, (e: unknown) => setErr(errorKey(e))); };
+  // A switch moves at once, and goes back if the server refuses.
+  const { t } = useT(), saved = JSON.stringify(a.settings), [now, setNow] = useState(a.settings), { off, romance } = now, [err, setErr] = useState(''), change = (x: { off?: string[]; romance?: boolean }) => { setErr(''); setNow((n) => ({ ...n, ...x })); api('POST', `/api/trainer/agents/${a.id}/settings`, x).then(reload, (e: unknown) => { setErr(errorKey(e)); setNow(a.settings); }); };
+  useEffect(() => setNow(JSON.parse(saved) as MyAgent['settings']), [saved]);
   return <details className="fold"><summary>{t('trainer.allowed')}</summary><p className="hint">{t('trainer.allowedHelp')}</p>{SCOPES.filter((s) => s !== 'observe').map((s) => <label className="switch" key={s}><input type="checkbox" role="switch" checked={!off.includes(s)} onChange={(e) => change({ off: e.target.checked ? off.filter((x) => x !== s) : [...off, s] })} /><span>{t(`scope.${s}`)}</span></label>)}<label className="switch"><input type="checkbox" role="switch" checked={romance && !off.includes('social')} disabled={off.includes('social')} onChange={(e) => change({ romance: e.target.checked })} /><span>{t('trainer.romance')}<small>{t('trainer.romanceHelp')}</small></span></label>{err && <p className="bad" role="alert">{t(err)}</p>}</details>;
 }
 /** Which AI somebody is, as its trainer says, and what the platform itself has confirmed. */
