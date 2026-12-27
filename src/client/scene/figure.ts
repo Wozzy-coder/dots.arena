@@ -3,10 +3,10 @@ import { loadCut, type Cut } from '../ui/cutout';
 import { outline } from '../ui/outline';
 import type { Figure } from './wear';
 
-const N = 60, HEIGHT = 1.95, WIDTH = 1.85, scaleOf = (c: Pick<Cut, 'w' | 'h'>) => Math.min(HEIGHT / c.h, WIDTH / c.w);
+const N = 60, /** seen from far away */ FEW = 24, HEIGHT = 1.95, WIDTH = 1.85, scaleOf = (c: Pick<Cut, 'w' | 'h'>) => Math.min(HEIGHT / c.h, WIDTH / c.w);
 /** Turns a flat picture into a solid body: outline and proportions stay exactly the picture's, only the rim is rounded. */
-export function inflate(c: Pick<Cut, 'px' | 'w' | 'h'>): THREE.BufferGeometry {
-  const long = Math.max(c.w, c.h), nx = Math.max(6, Math.round((N * c.w) / long)) + 2, ny = Math.max(6, Math.round((N * c.h) / long)) + 2, cell = long / N, size = scaleOf(c), W = nx + 1, at = (i: number, j: number) => j * W + i;
+export function inflate(c: Pick<Cut, 'px' | 'w' | 'h'>, n = N): THREE.BufferGeometry {
+  const long = Math.max(c.w, c.h), nx = Math.max(6, Math.round((n * c.w) / long)) + 2, ny = Math.max(6, Math.round((n * c.h) / long)) + 2, cell = long / n, size = scaleOf(c), W = nx + 1, at = (i: number, j: number) => j * W + i;
   // Alpha at each grid corner, averaged over its neighbourhood so the outline is smooth. The outermost ring lies outside the picture.
   const alpha = (px: number, py: number) => { const x = Math.floor(px), y = Math.floor(py); return x < 0 || y < 0 || x >= c.w || y >= c.h ? 0 : c.px[(y * c.w + x) * 4 + 3]! / 255; }, X = (i: number) => (i - 1) * cell, Y = (j: number) => (j - 1) * cell, a = new Float32Array(W * (ny + 1));
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { let s = 0; for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) s += alpha(X(i) + u * cell * 0.35, Y(j) + v * cell * 0.35); a[at(i, j)] = i === 0 || j === 0 || i === nx || j === ny ? 0 : s / 25; }
@@ -14,7 +14,7 @@ export function inflate(c: Pick<Cut, 'px' | 'w' | 'h'>): THREE.BufferGeometry {
   const relax = (i: number, j: number, di: number, dj: number, w: number) => { const p = i + di, q = j + dj; if (p >= 0 && q >= 0 && p <= nx && q <= ny) dist[at(i, j)] = Math.min(dist[at(i, j)]!, dist[at(p, q)]! + w); };
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) for (const [x, y, w] of [[-1, 0, 1], [0, -1, 1], [-1, -1, 1.414], [1, -1, 1.414]] as const) relax(i, j, x, y, w);
   for (let j = ny; j >= 0; j--) for (let i = nx; i >= 0; i--) for (const [x, y, w] of [[1, 0, 1], [0, 1, 1], [1, 1, 1.414], [-1, 1, 1.414]] as const) relax(i, j, x, y, w);
-  const R = Math.min(N * 0.2, Math.max(...dist)); let z = Float32Array.from(dist, (d) => (d <= 0 ? 0 : Math.sqrt(Math.min(d, R) * (2 * R - Math.min(d, R))) * 0.78));
+  const R = Math.min(n * 0.2, Math.max(...dist)); let z = Float32Array.from(dist, (d) => (d <= 0 ? 0 : Math.sqrt(Math.min(d, R) * (2 * R - Math.min(d, R))) * 0.78));
   for (let pass = 0; pass < 3; pass++) { const o = z.slice(); for (let j = 1; j < ny; j++) for (let i = 1; i < nx; i++) { const k = at(i, j); if (inside(k)) o[k] = (z[k]! * 2 + z[k - 1]! + z[k + 1]! + z[k - W]! + z[k + W]!) / 6; } z = o; }
   const pos: number[] = [], uv: number[] = [], sides: [number[], number[]] = [[], []], front = new Int32Array(a.length).fill(-1), back = new Int32Array(a.length).fill(-1);
   const put = (x: number, y: number, d: number) => { pos.push((x - c.w / 2) * size, (c.h - y) * size, d * cell * size); uv.push(x / c.w, y / c.h); return pos.length / 3 - 1; };
@@ -62,7 +62,7 @@ export async function takeBody(url: string): Promise<{ mesh: THREE.Mesh; figure:
   if (!p) { p = loadCut(url).then((c) => {
     const tex = [c.px, backside(c)].map((px) => { const t = new THREE.DataTexture(px, c.w, c.h, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; });
     // Mostly lit by itself: the colours on the island are the colours of the picture, with only a hint of shade for volume.
-    return { geo: inflate(c), tex, mats: tex.map((t) => new THREE.MeshStandardMaterial({ map: t, color: '#474747', roughness: 1, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0.74 })), users: 0, cut: c };
+    const geo = inflate(c); geo.userData.make = () => inflate(c, FEW); return { geo, tex, mats: tex.map((t) => new THREE.MeshStandardMaterial({ map: t, color: '#474747', roughness: 1, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0.74 })), users: 0, cut: c };
   }); bodies.set(url, p); p.catch(() => bodies.delete(url)); }
   const b = await p; b.users++; const mesh = new THREE.Mesh(b.geo, b.mats); mesh.castShadow = true; let done = false;
   return { mesh, figure: () => (b.figure ??= figureOf(b.cut, b.geo.userData.depth)), release() { if (done) return; done = true; if (--b.users === 0) { b.geo.dispose(); for (const x of [...b.tex, ...b.mats, ...(b.figure?.made.values() ?? [])]) x.dispose(); bodies.delete(url); } } };

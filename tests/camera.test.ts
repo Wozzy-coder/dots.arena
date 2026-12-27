@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { swapView } from '../src/client/scene/games/maze';
 import { Hands, type Grip } from '../src/client/scene/hands';
 import { defaultShots, Rig } from '../src/client/scene/rig';
-import { islandDef } from '../src/shared/world/islands';
+import type { ViewKit } from '../src/client/scene/view';
+import { islandDef, venueOf } from '../src/shared/world/islands';
 
 const W = 1200, H = 800;
 function rig() { const r = new Rig(), def = islandDef('central')!; r.shots = defaultShots(def); r.reach = def.walkR; r.still = true; r.camera.aspect = r.aspect = W / H; r.camera.updateProjectionMatrix(); r.update(0.02, null); return r; }
@@ -49,5 +51,12 @@ describe('fingers, mouse and keyboard', () => {
   it('arrow keys turn, with Shift they move; the flat map always moves; the browser keeps its own keys', () => {
     const { did, send } = hold(), key = (k: string, more = {}) => send('keydown', 0, 0, { key: k, ...more }); key('ArrowLeft'); key('ArrowLeft', { shiftKey: true }); key('+'); expect(did).toEqual(['turn 20 0', 'slide 96 0', 'zoom in']); expect(key('+', { ctrlKey: true }).defaultPrevented).toBe(false); expect(key('Tab').defaultPrevented).toBe(false); expect(did.length).toBe(3);
     const map = hold(true); map.send('keydown', 0, 0, { key: 'ArrowUp' }); map.send('pointerdown', 0, 0); map.send('pointermove', 30, 0); expect(map.did).toEqual(['slide 0 96', 'slide 30 0 held']);
+  });
+  it('two boards lie side by side on a wide screen and one above the other on an upright one, larger than before and all in the picture', () => {
+    const venue = venueOf('garden')!, view = swapView({ venue, tint: { wall: ['#fff', '#fff'], trim: '#fff' } } as unknown as ViewKit), boards = venue.ground?.kind === 'boards' ? venue.ground.boards : [];
+    const seen = (wide: number) => { const c = new THREE.PerspectiveCamera(34, wide); (view.root.children[0] as THREE.InstancedMesh).onBeforeRender(null!, null!, c, null!, null!, null!); const rig = new Rig(), s = view.shot() as { theta: number; r: number }; rig.fixed = s; rig.update(1, null); rig.camera.aspect = wide; rig.camera.updateProjectionMatrix(); rig.camera.updateMatrixWorld();
+      return { ...s, at: boards.map((b) => [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => new THREE.Vector3(b.x + i! * b.size * b.cell, 0, b.z + j! * b.size * b.cell).project(rig.camera))) }; };
+    const pc = seen(1.6), phone = seen(0.63); for (const s of [pc, phone]) for (const p of s.at.flat()) expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(1); const lowest = (p: THREE.Vector3[]) => Math.min(...p.map((q) => q.y)), highest = (p: THREE.Vector3[]) => Math.max(...p.map((q) => q.y));
+    expect(pc.theta).toBe(0); expect(phone.theta).toBeCloseTo(Math.PI / 2); expect(phone.r).toBeLessThan(55); expect(lowest(phone.at[0]!)).toBeGreaterThan(highest(phone.at[1]!)); expect(Math.max(...pc.at[0]!.map((p) => p.x))).toBeLessThan(Math.min(...pc.at[1]!.map((p) => p.x)));
   });
 });

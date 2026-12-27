@@ -22,7 +22,7 @@ export function land(o: { coast?: Coast; seed: string; a: string; b: string; san
     col.push(c.r, c.g, c.b);
   }
   const w = segs + 1; for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) { const a = i * w + j; idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); g.userData.thin = null; // Its colours are painted corner by corner, so it keeps them all.
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })); m.receiveShadow = true; return m;
 }
 const vec = (c: string) => { const x = new THREE.Color(c); return `vec3(${x.r.toFixed(3)},${x.g.toFixed(3)},${x.b.toFixed(3)})`; };

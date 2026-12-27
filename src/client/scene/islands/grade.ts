@@ -12,8 +12,8 @@ export class Graded extends Batch {
   /** A small piece of something big, e.g. of a trunk: it always stays. */
   whole(...a: Parameters<Batch['add']>) { return super.add(...a); }
 }
-/** Small pieces throw shadows only from near; on weak devices `fine` is only drawn from near, and `deco` never. `ground` = something of the island that is always in the picture. */
+/** Small pieces throw shadows only from near; on weak devices `fine` is only drawn from near, and `deco` never. It is there as soon as the camera sets out for a place that is near, so nothing pops up on the way. `ground` = something of the island that is always in the picture. */
 export function nearby(ground: THREE.Object3D, fine: THREE.Object3D, deco?: THREE.Object3D, reach = 105) {
-  let q: Quality = 'high', far = true; const apply = () => { fine.visible = q !== 'low' || !far; fine.castShadow = !far; if (deco) { deco.visible = q !== 'low'; deco.castShadow = !far; } };
-  ground.onBeforeRender = (_r, _s, camera) => { const was = far; far = camera.position.length() > reach; if (far !== was) apply(); }; return (now: Quality) => { q = now; apply(); };
+  let q: Quality = 'high', far = true, away = true; const apply = () => { fine.visible = q !== 'low' || !away; fine.castShadow = !far; if (deco) { deco.visible = q !== 'low'; deco.castShadow = !far; } };
+  ground.onBeforeRender = (_r, _s, camera) => { const was = far, were = away; far = camera.position.length() > reach; away = far && ((camera.userData.goal as THREE.Vector3 | undefined)?.length() ?? Infinity) > reach; if (far !== was || away !== were) apply(); }; return (now: Quality) => { q = now; apply(); };
 }

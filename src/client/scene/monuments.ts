@@ -3,6 +3,7 @@ import type { IslandId } from '../../shared/world/terrain';
 import type { StandingMonument } from '../../shared/view';
 import { band, facet, glowing, lathe, leaf, mix, Movers, Parts, plate, rod, soft, star, tone } from './furniture';
 import { ball, box, cone, cyl } from './kit';
+import { slim } from './thin';
 
 /** Monuments that agents have built together. Everybody who watches an island sees them, each on its plot. */
 let list: readonly StandingMonument[] = [], text = '[]', version = 0;
@@ -64,16 +65,18 @@ const site: Make = (p, c) => {
 
 /** The monuments of the island on the screen. It is rebuilt when one is added or finished. */
 export class Monuments {
-  root = new THREE.Group(); names: { id: string; name: string; x: number; y: number; z: number }[] = []; private seen = -1; private movers: Movers | null = null;
+  root = new THREE.Group(); names: { id: string; name: string; x: number; y: number; z: number }[] = []; private seen = -1; private movers: Movers | null = null; private few = false;
   constructor(private island: IslandId, private free: (o: THREE.Object3D) => void) {}
   update(time: number, still: boolean) {
     if (this.seen !== version) { this.seen = version; this.build(); } if (!still) this.movers?.update(time);
   }
+  /** From far away they are drawn with fewer triangles. */
+  simple(on: boolean) { if (on !== this.few) slim(this.root, (this.few = on)); }
   private build() {
     for (const o of [...this.root.children]) this.free(o); this.movers = null; const here = list.filter((m) => m.plot.island === this.island), c = STUFF[this.island] ?? STUFF.central!, p = new Parts();
     this.names = here.filter((m) => m.name).map((m) => ({ id: m.id, name: m.name, x: m.plot.x, y: (m.built ? FORMS[m.form].tall : 2.7) + 0.5, z: m.plot.z })); if (!here.length) return;
     // Each one faces the middle of its island.
     for (const m of here) { let n = 0; const r = (max: number) => { n = (n * 7 + 3 + m.id.length) % 97; return (n / 97) * max; }; p.to(m.plot.x, 0, m.plot.z, Math.atan2(-m.plot.x, -m.plot.z)); (m.built ? FORMS[m.form].make : site)(p, c, r); }
-    this.root.add(p.solid.mesh()); if (p.has('glow')) this.root.add(new THREE.Mesh(p.glow.mesh().geometry, glowing())); if (p.movers.length || p.wheels.length) { this.movers = new Movers(p); this.root.add(this.movers.root); }
+    this.root.add(p.solid.mesh()); if (p.has('glow')) this.root.add(new THREE.Mesh(p.glow.mesh().geometry, glowing())); if (p.movers.length || p.wheels.length) { this.movers = new Movers(p); this.root.add(this.movers.root); } if (this.few) slim(this.root, true);
   }
 }

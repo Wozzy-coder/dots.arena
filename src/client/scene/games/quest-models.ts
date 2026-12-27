@@ -228,12 +228,12 @@ const MODELS: Record<string, Model> = {
 };
 
 // ---------- from recipes to shapes ----------
-const EDGE = 1.18, RINGS = 18, SEGS = 54;
+const EDGE = 1.18;
 /** The land as a round slice: height and colour come from the model, the side shows the earth below. */
-function relief({ h, paint }: Model) {
-  const pos: number[] = [], col: number[] = [], c = new THREE.Color(), at = (i: number, j: number): P3 => { const r = EDGE * (i / RINGS) ** 0.85, a = (j / SEGS) * PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r; return [x, h(x, z), z]; };
+function relief({ h, paint }: Model, rings = 18, segs = 54) {
+  const pos: number[] = [], col: number[] = [], c = new THREE.Color(), at = (i: number, j: number): P3 => { const r = EDGE * (i / rings) ** 0.85, a = (j / segs) * PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r; return [x, h(x, z), z]; };
   const face = (color: string, ...p: P3[]) => { c.set(color); for (const v of p) { pos.push(...v); col.push(c.r, c.g, c.b); } }, tri = (a: P3, b: P3, d: P3) => face(paint((a[0] + b[0] + d[0]) / 3, (a[2] + b[2] + d[2]) / 3, (a[1] + b[1] + d[1]) / 3), a, b, d);
-  for (let j = 0; j < SEGS; j++) { for (let i = 0; i < RINGS; i++) { const a = at(i, j), b = at(i + 1, j), d = at(i + 1, j + 1), e = at(i, j + 1); tri(a, d, b); if (i) tri(a, e, d); } const a = at(RINGS, j), b = at(RINGS, j + 1), low = (p: P3): P3 => [p[0], -0.05, p[2]]; face('#b48a62', a, b, low(b)); face('#a87f59', a, low(b), low(a)); }
+  for (let j = 0; j < segs; j++) { for (let i = 0; i < rings; i++) { const a = at(i, j), b = at(i + 1, j), d = at(i + 1, j + 1), e = at(i, j + 1); tri(a, d, b); if (i) tri(a, e, d); } const a = at(rings, j), b = at(rings, j + 1), low = (p: P3): P3 => [p[0], -0.05, p[2]]; face('#b48a62', a, b, low(b)); face('#a87f59', a, low(b), low(a)); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
 }
 export interface Built {
@@ -253,7 +253,7 @@ export function build(id: string): Built {
     for (const { g, moves, late } of s.list) { const v = g.attributes.position!, d = new Float32Array(v.count * 3); for (let k = 0; k < v.count; k++) { d[k * 3] = i; d[k * 3 + 1] = late ? 1.5 : (v.getY(k) - low) / (high - low); d[k * 3 + 2] = moves ? 1 : 0; } g.setAttribute('data', new THREE.BufferAttribute(d, 3)); all.push(g); }
     foot.push(new THREE.Vector3(p.at[0], y, p.at[1])); tag.push(p.tag ? new THREE.Vector3(p.at[0] + p.tag[0], y + p.tag[1], p.at[1] + p.tag[2]) : new THREE.Vector3(p.at[0], high + 0.13, p.at[1]));
   });
-  const parts = mergeGeometries(all)!, ground = relief(m), things = set.bake(), land = mergeGeometries([ground, things])!; for (const g of [...all, ground, things]) g.dispose(); return { land, parts, foot, tag, move: m.move ?? ((_t, x) => x.identity()) };
+  const parts = mergeGeometries(all)!, ground = relief(m), things = set.bake(), land = mergeGeometries([ground, things])!; /* it is painted face by face, so from far away it is made anew with larger ones */ land.userData.make = () => mergeGeometries([relief(m, 9, 27), things])!; for (const g of [...all, ground]) g.dispose(); return { land, parts, foot, tag, move: m.move ?? ((_t, x) => x.identity()) };
 }
 
 // ---------- signs of the events and of the ending ----------

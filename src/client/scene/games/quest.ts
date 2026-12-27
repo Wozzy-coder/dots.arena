@@ -6,11 +6,12 @@ import type { QuestRole } from '../../../shared/types';
 import { beatOf, type Display } from '../display';
 import type { EngineText } from '../engine';
 import { ball, Batch, box, cone, cyl } from '../kit';
+import { full, slim } from '../thin';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
 import { RUN_COLORS } from './maze';
 import { build, sign, Spot, type Built } from './quest-models';
 
-const UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color('#fff'), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color(), TASKS = 7, ORBS = 30, TABLE = 0.9;
+const UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color('#fff'), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color(), TASKS = 7, ORBS = 30, TABLE = 0.9, /** how far apart the corners are from far away */ FAR = 0.25;
 /** Work flies with a short tail: how far behind, and how big. */
 const TAIL = [[0, 1], [0.05, 0.7], [0.1, 0.45]] as const;
 /** One colour for each kind of work, in the picture and in the panel. A sign or a word always says the same. */
@@ -60,7 +61,7 @@ class QuestView implements VenueView {
   root = new THREE.Group(); private table = new THREE.Group(); private mid: { x: number; z: number }; private front: number; /** how far a camera on a narrow screen goes round, so that the four seats stand in the corners of the picture */ private slant: number; private size: number; private ring: number;
   private level = { value: new Array<number>(TASKS).fill(-1) }; private open = { value: new Array<number>(TASKS).fill(0) }; private alive = { value: new THREE.Matrix4() };
   private land: THREE.Mesh; private parts: THREE.Mesh; private ghost: THREE.Mesh; private badges: THREE.Mesh; private orbs: THREE.InstancedMesh; private coins: THREE.InstancedMesh[]; private sign: THREE.Mesh; private at: THREE.InstancedBufferAttribute; private look: THREE.InstancedBufferAttribute;
-  private model: Built | null = null; private shown = ''; private said = ''; private madeAt = -1; private pop = new Float32Array(TASKS); private grown = 0; private eye = new THREE.Vector3(0, 6, 40); private wide = 1.6; private done = new Set<string>(); private match = ''; private due = 0;
+  private model: Built | null = null; private built = new Map<string, Built>(); private signs = new Map<string, THREE.BufferGeometry>(); private shown = ''; private few = false; private said = ''; private madeAt = -1; private pop = new Float32Array(TASKS); private grown = 0; private eye = new THREE.Vector3(0, 6, 40); private wide = 1.6; private done = new Set<string>(); private match = ''; private due = 0;
   constructor(private kit: ViewKit) {
     const { venue: v, tint } = kit, n = v.players.length || 1, mean = (k: 'x' | 'z') => v.players.reduce((s, p) => s + p[k], 0) / n; this.mid = v.players.length ? { x: mean('x'), z: mean('z') } : v.center; this.front = Math.atan2(v.entry.x - this.mid.x, v.entry.z - this.mid.z);
     const [first] = v.players, quarter = Math.PI / 2, turned = first ? Math.atan2(first.x - this.mid.x, first.z - this.mid.z) - this.front : quarter / 2; this.slant = turned - Math.floor(turned / quarter) * quarter - quarter / 2;
@@ -83,10 +84,11 @@ class QuestView implements VenueView {
     const all = this.kit.venue.players, side = (i: number) => { const p = all[i % all.length]!; return Math.cos(Math.atan2(p.x - this.mid.x, p.z - this.mid.z) - this.front); }, half = Math.floor(all.length / 2), order = all.map((_, i) => i), first = side(order.reduce((a, b) => (side(b) > side(a) ? b : a)));
     const use = n >= all.length ? order : n === 2 ? [0, 1].map((i) => [i, i + half]).sort((a, b) => Math.max(...a.map(side)) - Math.max(...b.map(side)))[0]! : order.filter((i) => side(i) < first).slice(0, n); return use.map((i) => all[i]!);
   }
+  /** What was built once is kept for the next time; only what is on the table takes room on the graphics card. */
   private show(id: string) {
-    if (id === this.shown) return; this.shown = id; this.madeAt = -1; const old = [this.land.geometry, this.parts.geometry]; this.model = build(id); this.land.geometry = this.model.land; this.parts.geometry = this.ghost.geometry = this.model.parts; old.forEach((g) => g.dispose());
+    if (id === this.shown) return; this.shown = id; this.madeAt = -1; full(this.land.geometry).dispose(); full(this.parts.geometry).dispose(); let b = this.built.get(id); if (!b) this.built.set(id, (b = build(id))); this.model = b; this.land.geometry = b.land; this.parts.geometry = this.ghost.geometry = b.parts; if (this.few) slim(this.table, true, FAR);
   }
-  private symbol(key: string) { if (key === this.said) return; this.said = key; this.sign.visible = !!key; if (key) { this.sign.geometry.dispose(); this.sign.geometry = sign(key); this.grown = 0; } }
+  private symbol(key: string) { if (key === this.said) return; this.said = key; this.sign.visible = !!key; if (!key) return; this.sign.geometry.dispose(); let g = this.signs.get(key); if (!g) this.signs.set(key, (g = sign(key))); this.sign.geometry = g; this.grown = 0; }
   private world(v: THREE.Vector3, up = 0) { return P.set(v.x, v.y + up, v.z).multiplyScalar(this.size).applyAxisAngle(UP, this.front).add(this.table.position); }
   private once(key: string, f: () => void) { if (!this.done.has(key)) { this.done.add(key); f(); } }
 
@@ -97,6 +99,7 @@ class QuestView implements VenueView {
       const [have, need] = x?.state[i] ?? [0, 1], full = !!g && have >= need - 1e-6, ready = !!g && g.tasks[i]!.after.every((a) => { const l = x!.state[a - 1]!; return l[0] >= l[1] - 1e-6; }), share = g ? Math.min(1, have / need) : 0; if (full && this.level.value[i]! < 1.5 && !still) this.pop[i] = 1; this.pop[i] = Math.max(0, this.pop[i]! - f.dt * 1.6);
       this.level.value[i] = full ? 2 : share > 0.001 ? 0.06 + share * 0.9 : -1; this.open.value[i]! += ((g ? (ready ? 0.42 : 0.2) : 0.26) - this.open.value[i]!) * ease; const t = b.tag[i]!, p = this.pop[i]!; this.at.setXYZW(i, t.x, t.y + 0.05, t.z, g ? (ready || full ? 0.155 : 0.11) * (1 + p * 0.7) : 0); this.look.setXYZW(i, share, ready || full ? 1 : 0, full ? 1 : 0, p);
     }
+    if (!!f.far !== this.few) slim(this.table, (this.few = !this.few), FAR); this.parts.visible = this.level.value.some((x) => x > 0);
     this.at.needsUpdate = this.look.needsUpdate = true; const goal = !!g && this.level.value[MAIN - 1] === 2; if (goal && this.madeAt < 0) this.madeAt = time; if (!goal) this.madeAt = -1; b.move(goal && !still ? time - this.madeAt : 0, this.alive.value);
     const key = x?.end ? (x.end.ok ? `end.${x.end.stars.map(Number).join('')}` : 'fail') : x?.event ? `${x.event.event.e}.${x.event.event.look}` : '', mood = MOOD[key] ?? {}, news = !!x && (x.beat?.k === 'event' || !!x.end) && x.k < 1; this.symbol(key); this.light(x?.end && !x.end.ok ? '#a9b1c8' : mood.light ?? '#ffffff', ease);
     if (key) { const big = news ? 2.2 : 1.3, back = news ? 0 : 0.95; this.grown += (big - this.grown) * (still ? 1 : 1 - Math.exp(-f.dt * 5)); const s = this.sign, up = news ? 2.1 : 2.2; s.position.set(this.mid.x - Math.sin(this.front) * back, up + this.size * 0.15 + (still ? 0 : Math.sin(time * 1.6) * 0.05), this.mid.z - Math.cos(this.front) * back); s.rotation.y = Math.atan2(this.eye.x - s.position.x, this.eye.z - s.position.z); s.scale.setScalar(Math.max(0.01, this.grown)); }

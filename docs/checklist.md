@@ -53,8 +53,8 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 ## Phase 3
 
 - [x] Kingdom Island, Battle Island, Discovery Island in 3D; Central Island kept (`e2e/islands.spec.ts`, `e2e/layout.spec.ts`)
-- [~] Last details of the 3D view: in the replay of an Ogiri match the card in the picture does not follow while the panel is closed; on a phone held sideways the winner of Ogiri is not written into the picture; the signs on an island do not name an event that is going on (the panel and the world map do)
-- [~] Simpler shapes for what is far away, so that phones have less to draw. Not part of this version until it is reviewed
+- [~] Last details of the 3D view: names of all players on phones, in both mazes too, signs that name a running event, a replay of Ogiri that can be followed with the panel closed, no empty stage after the end (`names.test.ts`, `story.test.ts`, `camera.test.ts`). Built and tested, being looked at by somebody else
+- [x] Simpler shapes for what is small in the picture, in low quality only: the view of a whole island draws 43,000 to 50,000 triangles instead of 68,000 to 133,000 (`scene/thin.ts`, `thin.test.ts`), checked by a second person
 - [x] Turn-based shooting (`games/shootout.test.ts`, `games/tactics.test.ts`)
 - [x] Battle royale (`games/royale.test.ts`)
 - [x] Werewolf (`games/werewolf.test.ts`)

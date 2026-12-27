@@ -7,7 +7,7 @@ export type Quality = 'low' | 'medium' | 'high';
 export interface Insets { left: number; right: number; top: number; bottom: number }
 export interface EngineOptions { quality: Quality | 'auto'; still: boolean; labels: boolean }
 /** `island` = the one the visitor looks at. Changing it loads another scene and nothing else. */
-export interface FrameInput { island: IslandId; snap: WorldSnapshot; clock: number; dt: number; replay: Replay | null; focus: string | null; star: string | null }
+export interface FrameInput { island: IslandId; snap: WorldSnapshot; clock: number; dt: number; replay: Replay | null; focus: string | null; star: string | null; /** what goes on at a place besides the games */ events?: { venue: VenueId; title: string; endsAt: number }[] }
 export interface EngineText { t: (key: string, params?: Msg['params']) => string; msg: (m: Msg) => string; prompt: (id: string) => string }
 export interface EngineEvents { onAgent: (id: string) => void; onVenue: (v: VenueId) => void; /** the island is on the screen now */ onReady?: (id: IslandId) => void }
 /** Both renderers (3D and flat map) implement this. They only read snapshots, so neither can influence the world. */

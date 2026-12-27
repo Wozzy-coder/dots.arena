@@ -5,6 +5,7 @@ import type { Display } from '../display';
 import type { EngineText } from '../engine';
 import { ball, Batch, box, cyl } from '../kit';
 import type { Shot } from '../rig';
+import { slim } from '../thin';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
 import { leanOf, momentOf, pieceAt, pieces, SIDES, type Moment } from './debate-moment';
 
@@ -66,7 +67,7 @@ class Cloths {
 
 /** Two desks on the round stage and a big scale between them. Speeches are put on the scale one by one; it stays level until the verdict is announced. */
 class DebateView implements VenueView {
-  root = new THREE.Group(); private cloths = new Cloths(); private beam: THREE.Mesh; private pans: THREE.InstancedMesh; private rolls: THREE.InstancedMesh; private glow: THREE.Mesh; private flight = new Float32Array(6); private key = ''; private settled = true; private said = { text: '', list: [] as string[] };
+  root = new THREE.Group(); private cloths = new Cloths(); private beam: THREE.Mesh; private pans: THREE.InstancedMesh; private rolls: THREE.InstancedMesh; private glow: THREE.Mesh; private flight = new Float32Array(6); private key = ''; private few = false; private settled = true; private said = { text: '', list: [] as string[] };
   /** Where the speakers stand, and which way their desks look. */
   private spots: { x: number; y: number; z: number; h: number }[]; private hub: THREE.Vector3;
   constructor(private kit: ViewKit) {
@@ -96,16 +97,16 @@ class DebateView implements VenueView {
     this.pans.instanceMatrix.needsUpdate = this.rolls.instanceMatrix.needsUpdate = true;
   }
   update(d: Display | null, f: ViewFrame) {
-    const m = d && d.match.phase !== 'lobby' && d.match.phase !== 'void' ? momentOf(d) : null, id = m ? `${d!.match.id}${d!.replay}` : '', fresh = id !== this.key; this.key = id;
+    const m = d && d.match.phase !== 'lobby' && d.match.phase !== 'void' ? momentOf(d) : null, id = m ? `${d!.match.id}${d!.replay}` : '', fresh = id !== this.key; this.key = id; if (!!f.far !== this.few) slim(this.root, (this.few = !this.few), 0.4);
     this.cloths.write(m ? [f.tx.t('{x}', { x: m.game.sides[0]!.label }), f.tx.t('{x}', { x: m.game.sides[1]!.label })] : ['', '']); this.weigh(m ? leanOf(m, f.still) : 0, m, f.dt, fresh || f.still);
-    const by = m?.speech?.by; this.glow.visible = by !== undefined; if (by !== undefined) { const s = this.spots[by]!, c = (this.glow.material as THREE.MeshBasicMaterial).color; this.glow.position.set(s.x, s.y, s.z); c.set(SIDES[by].light).multiplyScalar(f.still ? 0.22 : 0.22 + Math.sin(f.time * 4) * 0.04); }
+    const by = m?.speech?.by; this.glow.visible = by !== undefined && m!.game.sides[by]!.id !== f.eyes; if (by !== undefined) { const s = this.spots[by]!, c = (this.glow.material as THREE.MeshBasicMaterial).color; this.glow.position.set(s.x, s.y, s.z); c.set(SIDES[by].light).multiplyScalar(f.still ? 0.22 : 0.22 + Math.sin(f.time * 4) * 0.04); }
     if (!m) { this.settled = true; return; } const { match, replay } = d!, winners = m.settled ? match.result?.winners ?? [] : [], over = m.heard.length === m.game.beats.filter((b) => b.k === 'speech').length && !m.speech;
     m.game.sides.forEach((side, i) => {
       const s = this.spots[i]!, p = match.players.find((x) => x.agentId === side.id), speaks = by === i, other = i ? -1 : 1, won = winners.includes(side.id); if (won && !this.settled && !fresh && !f.still) this.kit.fx.burst(s.x, s.y + 1.6, s.z, 46);
       // Whoever left is gone, but what was said before that is still heard.
       if (p?.status === 'withdrawn' && !m.speech && (over || !replay)) return;
       const emote: Emote | null = m.settled ? (won ? 'dance' : 'bow') : m.speech || replay || match.phase !== 'playing' || !p || p.submitted || p.free ? null : 'think', beat = speaks && !f.still ? Math.abs(Math.sin(f.time * 6.5)) * 0.07 : 0;
-      f.place(side.id, { x: s.x, y: s.y + beat, z: s.z, heading: speaks ? s.h + (f.still ? 0 : Math.sin(f.time * 1.3) * 0.22) : s.h + (by === undefined ? 0 : other * 0.75), scale: 1.18, stage: true, glide: true, pose: { moving: false, emote }, ...(speaks ? { says: m.speech!.text === null ? '…' : this.piece(m.speech!.text, m.k) } : {}) });
+      f.place(side.id, { x: s.x, y: s.y + beat, z: s.z, heading: speaks ? s.h + (f.still ? 0 : Math.sin(f.time * 1.3) * 0.22) : s.h + (by === undefined ? 0 : other * 0.75), scale: 1.18, stage: true, glide: true, desk: true, pose: { moving: false, emote }, ...(speaks ? { says: m.speech!.text === null ? '…' : this.piece(m.speech!.text, m.k) } : {}) });
     });
     this.settled = m.settled;
   }

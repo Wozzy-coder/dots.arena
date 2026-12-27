@@ -66,32 +66,36 @@ class WerewolfView implements VenueView {
   }
   /** With fewer players the places in front of the viewer stay free, so that every face can be seen. */
   private places(n: number) { const near = (s: Seat) => s.ux * Math.sin(this.front) + s.uz * Math.cos(this.front); const free = [...this.seats].sort((a, b) => near(b) - near(a) || a.x + a.z - b.x - b.z).slice(0, Math.max(0, this.seats.length - n)); return this.seats.filter((s) => !free.includes(s)); }
+  /** Where the post of a seat stands. For whoever sits in the circle that is next to its owner as seen from there, on the side of the fire. */
+  private beside(s: Seat, mine?: Seat) {
+    if (!mine || mine === s) return { x: s.px, z: s.pz }; const dx = s.x - mine.x, dz = s.z - mine.z, l = Math.hypot(dx, dz), x = dz / l, z = -dx / l, k = (this.hub.x - s.x) * x + (this.hub.z - s.z) * z < 0 ? -SIDE : SIDE; return { x: s.x + x * k, z: s.z + z * k };
+  }
   /** How far to the right of the fire, as the viewer sees it. */
   private across(s: Seat) { return (s.x - this.hub.x) * Math.cos(this.front) - (s.z - this.hub.z) * Math.sin(this.front); }
   private once(key: string, f: () => void) { if (!this.done.has(key)) { this.done.add(key); f(); } }
 
   update(d: Display | null, f: ViewFrame) {
     const m = d && d.match.phase !== 'lobby' && d.match.phase !== 'void' ? momentOf(d) : null, { still, time } = f, key = m ? `${d!.match.id}${d!.replay}` : '', fresh = key !== this.key; if (fresh) { this.key = key; this.done.clear(); this.said.clear(); }
-    const night = m?.night ? 1 : 0; this.dark.value = still || fresh ? night * 0.6 : this.dark.value + (night * 0.6 - this.dark.value) * (1 - Math.exp(-f.dt * 3.2)); const dusk = this.dark.value / 0.6; this.sky.visible = this.glow.visible = dusk > 0.02; (this.glow.material as THREE.MeshBasicMaterial).color.setScalar(dusk * (still ? 0.55 : 0.55 + Math.sin(time * 9) * 0.03 + Math.sin(time * 5.3) * 0.04)); if (!still) this.glow.scale.y = 1 + Math.sin(time * 8.3) * 0.08 + Math.sin(time * 13.7) * 0.06;
+    const night = m?.night ? 1 : 0; this.dark.value = still || fresh ? night * 0.6 : this.dark.value + (night * 0.6 - this.dark.value) * (1 - Math.exp(-f.dt * 3.2)); const dusk = this.dark.value / 0.6; this.sky.visible = this.glow.visible = dusk > 0.02; (this.glow.material as THREE.MeshBasicMaterial).color.setScalar(dusk * (/* from inside, no darkness lies in front of it */ f.eyes ? 0.45 : 1) * (still ? 0.55 : 0.55 + Math.sin(time * 9) * 0.03 + Math.sin(time * 5.3) * 0.04)); if (!still) this.glow.scale.y = 1 + Math.sin(time * 8.3) * 0.08 + Math.sin(time * 13.7) * 0.06;
     const moon = Math.max(0.001, ease(dusk)), side = this.front - 1.95; this.at.setXYZW(SEATS, this.hub.x + Math.sin(side) * 6.6, 2.2 + moon * 2.7, this.hub.z + Math.cos(side) * 6.6, dusk > 0.02 ? 1.5 * moon : 0); this.look.setXYZW(SEATS, 5, 1, 1, 0);
-    const list = d?.match.players ?? [], places = m ? this.places(list.length) : this.seats, seat = new Map(list.map((p, i) => [p.agentId, places[i % places.length]!])), arcs: Arc[] = []; if (m) this.lines(m, seat, arcs); this.draw(arcs, still, time);
+    const list = d?.match.players ?? [], places = m ? this.places(list.length) : this.seats, seat = new Map(list.map((p, i) => [p.agentId, places[i % places.length]!])), mine = f.eyes ? seat.get(f.eyes) : undefined, arcs: Arc[] = []; if (m) this.lines(m, seat, arcs); this.draw(arcs, still, time, !!mine);
     for (let i = 0; i < SEATS; i++) {
-      const s = places[i], p = m ? list[i] : undefined, there = !!s && (!m || !!p), role = p && m ? m.roles.get(p.agentId) : undefined, want = role ? CELLS.indexOf(role) : 0, out = !!p && !!m?.gone.has(p.agentId);
-      M.compose(P.set(s?.px ?? 0, there ? 0 : -9, s?.pz ?? 0), Q.identity(), S.set(1, 1, 1)); this.posts.setMatrixAt(i, M);
+      const s = places[i], q = s && this.beside(s, mine), p = m ? list[i] : undefined, there = !!s && (!m || !!p), role = p && m ? m.roles.get(p.agentId) : undefined, want = role ? CELLS.indexOf(role) : 0, out = !!p && !!m?.gone.has(p.agentId), own = !!p && s === mine;
+      M.compose(P.set(q?.x ?? 0, there && !own ? 0 : -9, q?.z ?? 0), Q.identity(), S.set(1, 1, 1)); this.posts.setMatrixAt(i, M);
       // A card is turned over: it gets narrow, changes its face and gets wide again.
       if (fresh || still) { this.face[i] = want; this.turned[i] = 1; } else if (this.face[i] !== want) { this.turned[i]! -= f.dt * 4.5; if (this.turned[i]! <= 0) { this.turned[i] = 0; this.face[i] = want; } } else this.turned[i] = Math.min(1, this.turned[i]! + f.dt * 4.5);
-      this.at.setXYZW(i, s?.px ?? 0, CARD, s?.pz ?? 0, there && m ? SIZE : 0); this.look.setXYZW(i, this.face[i]!, this.turned[i]!, out ? 0.72 : 1 - dusk * 0.25, 0);
-      const l = this.lantern(m, p?.agentId, i, s, seat, time, still); M.compose(P.set(l.x, there ? l.y : -9, l.z), Q.setFromAxisAngle(UP, l.turn), S.setScalar(l.big)); this.lamps.setMatrixAt(i, M); this.lamps.setColorAt(i, C.set(out ? OUT : LIT).multiplyScalar(out ? 0.6 : m ? (still ? 1 : 0.96 + Math.sin(time * 7 + i * 2.1) * 0.05) : 0.9));
+      this.at.setXYZW(i, q?.x ?? 0, CARD, q?.z ?? 0, there && m && !own ? SIZE : 0); this.look.setXYZW(i, this.face[i]!, this.turned[i]!, out ? 0.72 : 1 - dusk * 0.25, 0);
+      const l = this.lantern(m, p?.agentId, i, q, seat, time, still); M.compose(P.set(l.x, there ? l.y : -9, l.z), Q.setFromAxisAngle(UP, l.turn), S.setScalar(own ? l.big * l.away : l.big)); this.lamps.setMatrixAt(i, M); this.lamps.setColorAt(i, C.set(out ? OUT : LIT).multiplyScalar(out ? 0.6 : m ? (still ? 1 : 0.96 + Math.sin(time * 7 + i * 2.1) * 0.05) : 0.9));
     }
     this.at.needsUpdate = this.look.needsUpdate = this.posts.instanceMatrix.needsUpdate = this.lamps.instanceMatrix.needsUpdate = this.lamps.instanceColor!.needsUpdate = true;
     if (m) this.people(d!, m, seat, f, fresh);
   }
   /** On its post, or on the way to the one its owner votes for, where it stays until the result is told. */
-  private lantern(m: Moment | null, id: string | undefined, i: number, s: Seat | undefined, seat: Map<string, Seat>, time: number, still: boolean) {
-    const home = { x: s?.px ?? 0, y: LAMP, z: s?.pz ?? 0, turn: 0, big: 1 }, poll = m?.scene?.kind === 'vote' ? m.scene : m?.scene?.kind === 'verdict' && m.k < LEAVES ? m.past.at(-1) : null; if (!id || poll?.kind !== 'vote') return home;
+  private lantern(m: Moment | null, id: string | undefined, i: number, q: { x: number; z: number } | undefined, seat: Map<string, Seat>, time: number, still: boolean) {
+    const home = { x: q?.x ?? 0, y: LAMP, z: q?.z ?? 0, turn: 0, big: 1, away: 0 }, poll = m?.scene?.kind === 'vote' ? m.scene : m?.scene?.kind === 'verdict' && m.k < LEAVES ? m.past.at(-1) : null; if (!id || poll?.kind !== 'vote') return home;
     const n = poll.votes.findIndex((v) => v.by === id), v = poll.votes[n], to = v?.target ? seat.get(v.target) : undefined; if (!to) return home;
     const k = m!.scene!.kind === 'vote' ? ease(still ? 1 : flight(n, poll.votes.length, m!.k)) : 1 - ease(m!.k / LEAVES), same = poll.votes.filter((x) => x.target === v!.target), j = same.indexOf(v!), a = this.front + (j - (same.length - 1) / 2) * 0.78 + (still ? 0 : Math.sin(time * 0.9 + i) * 0.03), x = to.x + Math.sin(a) * 0.95, z = to.z + Math.cos(a) * 0.95, y = 0.42 + (still ? 0 : Math.sin(time * 2.2 + i) * 0.03);
-    return { x: home.x + (x - home.x) * k, y: home.y + (y - home.y) * k + Math.sin(k * PI) * 1.7, z: home.z + (z - home.z) * k, turn: k * PI * 2, big: 1 + k * 0.25 };
+    return { x: home.x + (x - home.x) * k, y: home.y + (y - home.y) * k + Math.sin(k * PI) * 1.7, z: home.z + (z - home.z) * k, turn: k * PI * 2, big: 1 + k * 0.25, away: Math.min(1, k * 3) };
   }
   /** Who points at whom: suspicions while somebody speaks, votes, and the ways of the night once they may be known. */
   private lines(m: Moment, seat: Map<string, Seat>, out: Arc[]) {
@@ -100,8 +104,8 @@ class WerewolfView implements VenueView {
     if (s?.kind === 'vote') s.votes.forEach((v, i) => { if (v.target) line(v.by, v.target, flight(i, s.votes.length, m.k), '#ffc24d', 1.6, 0.9); });
     if (s?.kind === 'night' && m.open && s.picks) for (const p of s.picks) line(p.by, p.target, m.k / 0.6, p.role === 'villager' ? '#8fa27a' : ROLES[p.role].light, p.role === 'villager' ? 0.5 : p.role === 'wolf' ? 0.9 : 1.7, p.role === 'wolf' ? 0.5 : 1);
   }
-  private draw(arcs: Arc[], still: boolean, time: number) {
-    let n = 0; for (const a of arcs) { const L = a.from.distanceTo(a.to), dots = Math.min(BEADS, Math.max(8, Math.round(L * 2.4))); for (let i = 1; i < dots; i++) { const u = i / dots; if (u > (still ? 1 : a.k) || n >= SEATS * BEADS) break; const r = 0.05 + u * 0.05 + (still ? 0 : Math.max(0, Math.sin((u - time * 0.8) * 14)) * 0.022); M.compose(P.lerpVectors(a.from, a.to, u).setY(a.from.y + Math.sin(u * PI) * a.high), Q.identity(), S.setScalar(r)); this.beads.setMatrixAt(n, M); this.beads.setColorAt(n++, C.set(a.color)); } }
+  private draw(arcs: Arc[], still: boolean, time: number, eyes: boolean) {
+    let n = 0; for (const a of arcs) { const L = a.from.distanceTo(a.to), dots = Math.min(BEADS, Math.max(8, Math.round(L * 2.4))); for (let i = 1; i < dots; i++) { const u = i / dots; if (u > (still ? 1 : a.k) || n >= SEATS * BEADS) break; P.lerpVectors(a.from, a.to, u).setY(a.from.y + Math.sin(u * PI) * a.high); if (eyes && P.distanceTo(this.eye) < 1.2) continue; const r = 0.05 + u * 0.05 + (still ? 0 : Math.max(0, Math.sin((u - time * 0.8) * 14)) * 0.022); M.compose(P, Q.identity(), S.setScalar(r)); this.beads.setMatrixAt(n, M); this.beads.setColorAt(n++, C.set(a.color)); } }
     this.beads.count = n; if (n) { this.beads.instanceMatrix.needsUpdate = true; this.beads.instanceColor!.needsUpdate = true; }
   }
   private people(d: Display, m: Moment, seat: Map<string, Seat>, f: ViewFrame, fresh: boolean) {

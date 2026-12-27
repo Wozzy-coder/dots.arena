@@ -3,10 +3,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Avatar, Horse } from '../../shared/types';
 import type { Emote } from '../../shared/world/world';
 import { takeBody } from './figure';
+import { full, slim } from './thin';
 import { BUILT, Outfit } from './wear';
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
-const mat = (color: string, o: { rough?: number; flat?: boolean; glow?: number } = {}) => { const k = `${color}|${o.rough ?? 0.6}|${o.flat ?? 0}|${o.glow ?? 0}`; let m = mats.get(k); if (!m) mats.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.6, flatShading: !!o.flat, emissive: o.glow ? color : '#000', emissiveIntensity: o.glow ?? 0 }))); m.userData.shared = true; return m; };
+/** Only a note of how a part looks until it is pressed. Every race brings horses in new colours, so what was noted long ago goes. */
+const mat = (color: string, o: { rough?: number; flat?: boolean; glow?: number } = {}) => { const k = `${color}|${o.rough ?? 0.6}|${o.flat ?? 0}|${o.glow ?? 0}`; let m = mats.get(k); if (!m) { if (mats.size > 300) mats.clear(); mats.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.6, flatShading: !!o.flat, emissive: o.glow ? color : '#000', emissiveIntensity: o.glow ?? 0 }))); } m.userData.shared = true; return m; };
 const G = {
   ball: new THREE.SphereGeometry(1, 24, 18), small: new THREE.SphereGeometry(1, 12, 10), tiny: new THREE.SphereGeometry(1, 8, 6), puff: new THREE.SphereGeometry(1, 18, 13), limb: new THREE.CapsuleGeometry(0.09, 0.26, 4, 10), bean: new THREE.CapsuleGeometry(0.47, 0.5, 8, 22), gem: new THREE.IcosahedronGeometry(1, 1),
   drop: new THREE.LatheGeometry([[0, -0.56], [0.3, -0.52], [0.5, -0.32], [0.56, -0.05], [0.47, 0.25], [0.27, 0.52], [0.1, 0.72], [0, 0.82]].map(([x, y]) => new THREE.Vector2(x, y)), 26),
@@ -28,9 +30,11 @@ function press(root: THREE.Object3D, middle: number, radius: number) {
     const m = x.material as THREE.MeshStandardMaterial, g = m.flatShading && x.geometry.index ? x.geometry.toNonIndexed() : x.geometry.clone(), n = g.attributes.position!.count, k = bones.indexOf(x.parent!), bone = k < 0 ? bones.push(x.parent!) - 1 : k; if (m.flatShading) g.computeVertexNormals(); if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i)); g.deleteAttribute('uv'); x.updateMatrix(); g.applyMatrix4(x.matrix);
     const fill = (name: string, v: number[]) => g.setAttribute(name, new THREE.Float32BufferAttribute(Array.from({ length: n * v.length }, (_, i) => v[i % v.length]!), v.length)); fill('color', m.color.toArray()); fill('feel', [m.roughness, m.emissiveIntensity]); fill('skinIndex', [bone, 0, 0, 0]); fill('skinWeight', [1, 0, 0, 0]); x.removeFromParent(); return g;
   });
-  const mesh = new THREE.SkinnedMesh(mergeGeometries(all)!, skin); for (const g of all) g.dispose(); mesh.castShadow = true; mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, middle, 0), radius); mesh.bind(new THREE.Skeleton(bones as THREE.Bone[], bones.map(() => new THREE.Matrix4())), new THREE.Matrix4()); root.add(mesh); return { dispose() { mesh.geometry.dispose(); mesh.skeleton.dispose(); } };
+  const mesh = new THREE.SkinnedMesh(mergeGeometries(all)!, skin); for (const g of all) g.dispose(); mesh.castShadow = true; mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, middle, 0), radius); mesh.bind(new THREE.Skeleton(bones as THREE.Bone[], bones.map(() => new THREE.Matrix4())), new THREE.Matrix4()); root.add(mesh); return { mesh, dispose() { full(mesh.geometry).dispose(); mesh.skeleton.dispose(); } };
 }
 
+/** How far apart the corners of a character are when it is seen from far away, in metres. */
+const APART = 0.24;
 export type Pose = { moving: boolean; emote: Emote | null; mood?: 'win' | 'sad' | null; seated?: boolean };
 const NOTHING: readonly string[] = [];
 /**
@@ -38,10 +42,10 @@ const NOTHING: readonly string[] = [];
  * Without a picture it is an original procedural character: five silhouettes, animated limbs, blinking eyes, ten accessories.
  */
 export class AvatarModel {
-  root = new THREE.Group(); private hips = new THREE.Group(); private eyes = new THREE.Group(); private arms: THREE.Group[] = []; private legs: THREE.Group[] = []; private phase = Math.random() * 10; private blinkAt = 2 + Math.random() * 4; private walk = 0; /** A picture, not a built character */ figure = false; private gone = false; private release?: () => void; private pressed?: { dispose(): void }; key: string; private outfit?: Outfit; private ids = NOTHING; /** The accessory it was built with; a worn thing in the same place replaces it */ private own = new THREE.Group(); private ownSlot: 'head' | 'neck' = 'head'; private hand: V3 = [0, 0, 0];
+  root = new THREE.Group(); private hips = new THREE.Group(); private eyes = new THREE.Group(); private arms: THREE.Group[] = []; private legs: THREE.Group[] = []; private phase = Math.random() * 10; private blinkAt = 2 + Math.random() * 4; private walk = 0; /** A picture, not a built character */ figure = false; /** Its picture could not be loaded, so it was built instead. */ lost = false; private gone = false; private release?: () => void; private pressed?: { dispose(): void }; /** Drawn with fewer triangles */ few = false; key: string; private outfit?: Outfit; private ids = NOTHING; /** The accessory it was built with; a worn thing in the same place replaces it */ private own = new THREE.Group(); private ownSlot: 'head' | 'neck' = 'head'; private hand: V3 = [0, 0, 0];
   constructor(private avatar: Avatar) {
     const a = avatar; this.key = JSON.stringify(a); if (!a.image) { this.build(a); return; }
-    this.figure = true; this.root.add(this.hips); void takeBody(a.image).then((b) => { if (this.gone) return b.release(); this.release = b.release; this.hips.add(b.mesh); this.hips.scale.setScalar(0.01); this.outfit = new Outfit(b.figure, this.hips, this.root); this.wear(this.ids); }, () => { if (!this.gone) { this.figure = false; this.build(a); } });
+    this.figure = true; this.root.add(this.hips); void takeBody(a.image).then((b) => { if (this.gone) return b.release(); this.release = b.release; this.hips.add(b.mesh); this.hips.scale.setScalar(0.01); this.outfit = new Outfit(b.figure, this.hips, this.root); this.dress(); }, () => { if (!this.gone) { this.figure = false; this.lost = true; this.build(a); } });
   }
   private build(a: Avatar) {
     const body = mat(a.color, { flat: a.shape === 'gem' }), accent = mat(a.accent), dark = mat('#2b2540', { rough: 0.35 }), H = this.hips; H.position.y = 0.95; this.root.add(H);
@@ -61,12 +65,15 @@ export class AvatarModel {
     else H.add(part(G.arc, dark, [0, ey - 0.13, front + 0.012], [0.05, 0.045, 0.05], [0, 0, Math.PI]));
     H.add(part(G.disc, accent, [0, ey - 0.36, front + (a.shape === 'gem' ? 0.03 : 0.0) + (a.shape === 'cloud' ? 0.03 : a.shape === 'bean' ? 0.008 : -0.015)], [0.17, 0.13, 1], [a.shape === 'bean' ? 0 : 0.22, 0, 0]));
     for (const k of [-1, 1]) { const arm = new THREE.Group(); arm.position.set(k * (width - 0.02), 0.02, 0); arm.add(part(G.limb, body, [0, -0.17, 0]), part(G.small, accent, [0, -0.36, 0], 0.115)); this.arms.push(arm); H.add(arm); const leg = new THREE.Group(); leg.position.set(k * 0.22, 0.52, 0); leg.add(part(G.limb, body, [0, -0.18, 0], [1.1, 0.85, 1.1]), part(G.small, accent, [0, -0.42, 0.06], [0.14, 0.095, 0.2])); this.legs.push(leg); this.root.add(leg); }
-    H.add(this.own); if (a.accessory === 'scarf') this.ownSlot = 'neck'; this.accessory(a, this.own, top, front, ey); this.pressed = press(this.root, 1.1, 1.7); this.outfit = new Outfit(() => BUILT[a.shape], H, this.root); this.wear(this.ids);
+    H.add(this.own); if (a.accessory === 'scarf') this.ownSlot = 'neck'; this.accessory(a, this.own, top, front, ey); this.pressed = press(this.root, 1.1, 1.7); this.outfit = new Outfit(() => BUILT[a.shape], H, this.root); this.dress();
   }
   /** Is this still how it looks? Cheap for the same object, because a picture is a long text. */
   is(a: Avatar) { if (a !== this.avatar && JSON.stringify(a) === this.key) this.avatar = a; return a === this.avatar; }
+  /** For whoever is small in the picture. */
+  thin(on: boolean) { if (on !== this.few) slim(this.root, (this.few = on), APART); }
+  private dress() { this.wear(this.ids); if (this.few) slim(this.root, true, APART); }
   /** What it wears now, as ids of items.ts. May be called every frame. */
-  wear(ids = NOTHING) { this.ids = ids; if (!this.outfit) return; this.outfit.set(ids); this.own.scale.setScalar(this.outfit.has(this.ownSlot) ? 1e-4 : 1); }
+  wear(ids = NOTHING) { this.ids = ids; if (!this.outfit) return; if (this.outfit.set(ids) && this.few) slim(this.root, true, APART); this.own.scale.setScalar(this.outfit.has(this.ownSlot) ? 1e-4 : 1); }
   /** How much higher than usual a name has to float above a tall hat. */
   get tall() { return Math.max(0, (this.outfit?.top ?? 0) + (this.figure ? 0 : 0.95) - 1.9); }
   private accessory(a: Avatar, H: THREE.Group, top: number, front: number, ey: number) {
@@ -116,7 +123,7 @@ export class AvatarModel {
 }
 
 export class HorseModel {
-  root = new THREE.Group(); saddle = new THREE.Group(); private body = new THREE.Group(); private legs: THREE.Group[] = []; private head = new THREE.Group(); private tail = new THREE.Group(); private gait = Math.random() * 6; private pressed: { dispose(): void };
+  root = new THREE.Group(); saddle = new THREE.Group(); private body = new THREE.Group(); private legs: THREE.Group[] = []; private head = new THREE.Group(); private tail = new THREE.Group(); private gait = Math.random() * 6; private pressed: { mesh: THREE.Mesh; dispose(): void }; private few = false;
   constructor(h: Horse) {
     const b = mat(h.appearance.body), m = mat(h.appearance.mane, { rough: 0.8 }), hoof = mat('#4a3b4f'), sock = h.appearance.pattern === 'socks' ? mat('#fffaf0') : b, B = this.body; this.root.add(B); B.position.y = 1.18;
     B.add(part(G.torso, b, [0, 0, 0], [0.95, 1, 0.95], [Math.PI / 2, 0, 0]), part(G.ball, b, [0, 0.04, -0.52], [0.45, 0.46, 0.45]));
@@ -133,5 +140,6 @@ export class HorseModel {
     const v = Math.min(1, speed / 15); this.gait += dt * (5 + speed * 0.72) * (speed > 0.3 ? 1 : 0); const g = this.gait, a = 0.95 * v; [0, 0.55, Math.PI, Math.PI + 0.55].forEach((o, i) => { this.legs[i]!.rotation.x = Math.sin(g + o) * a; });
     this.body.position.y = 1.18 + (still ? 0 : Math.abs(Math.sin(g)) * 0.17 * v); this.body.rotation.x = Math.sin(g + 0.6) * 0.075 * v; this.head.rotation.x = 0.18 * v + Math.sin(g + 1) * 0.13 * v; this.tail.rotation.x = 0.7 * v + Math.sin(g * 0.9) * 0.16;
   }
+  thin(on: boolean) { if (on !== this.few) slim(this.pressed.mesh, (this.few = on), 0.3); }
   dispose() { this.pressed.dispose(); this.root.removeFromParent(); }
 }

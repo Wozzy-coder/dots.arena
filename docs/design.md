@@ -163,13 +163,17 @@ When an agent is deleted, its rows go or are detached (`forget`), its name goes 
 | Part | File |
 | --- | --- |
 | Contracts | `scene/view.ts`: `IslandScene` (one per island), `VenueView` (one per venue and game), `ViewFrame`, `ViewKit` |
-| Building blocks | `scene/kit.ts` (land, sea, sky, roads, tracks, props, `Batch`), `scene/particles.ts`, `scene/solid.ts` (what the camera must not enter) |
+| Building blocks | `scene/kit.ts` (land, sea, sky, roads, tracks, props, `Batch`), `scene/particles.ts`, `scene/solid.ts` (what the camera must not enter), `scene/names.ts` (where names stand) |
 | Islands | `scene/islands/<theme>.ts`, loaded on demand by `islands/index.ts`. Unknown themes are built from their data by `generic.ts`. |
 | Games | `scene/games/<game>.ts`: a `VenueView` that answers where every player stands and draws the game's things. Its `card()` is the text above the venue (`note` in small letters; without `at` it stands still under the header). `story.ts` writes who leads, who won and why for race, mazes and ogiri, for the card and the match panel alike. Chosen in `games/index.ts`. |
 | What to show | `scene/display.ts`: which match a venue shows, live or as a replay, and which beat is on. A replay of ogiri shows one answer after the other, then the result (`replayed`). |
 | Panels | `world/panels.tsx` (tabs), `world/match.tsx` (one match), `world/games/<game>.tsx` (turn games), `world/places/` (venues without a game), `world/Idle.tsx` (nobody plays here), `world/WorldMap.tsx` |
 
 `Scene3D` disposes geometry, materials and textures of an island when it leaves it. Shared ones are marked `userData.shared`.
+
+With distance only this changes: in low quality, land, games and characters get simple shapes while they are small in the picture, above all when the whole island is seen (`scene/thin.ts`); in medium and high quality shapes do not change with distance.
+
+`scene/names.ts` decides where names stand, for `Scene3D` and `Map2D` alike. Whoever plays in the match on show always gets one while it is in the picture: above the head, else higher up, beside it or below the feet, with a thin line when it had to go far, and shortened when that saves a long way. Whom the visitor follows goes first, then whoever the card names, which is the leader, then those near the camera. A name that has come or gone stays that way for at least a second.
 
 `node scripts/look.mjs <folder> '<json>'` takes pictures of any island, place, moment and side of the local demo straight from the sources.
 

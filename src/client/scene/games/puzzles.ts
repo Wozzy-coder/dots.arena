@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Emote } from '../../../shared/world/world';
 import type { Display } from '../display';
 import type { EngineText } from '../engine';
 import { ball, Batch, box, cyl } from '../kit';
 import type { Shot } from '../rig';
+import { slim } from '../thin';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
 import { answerOf, leaders, momentOf, SIGNS, toldOf, type Moment, type Solver } from './puzzles-moment';
 
@@ -18,9 +20,9 @@ const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3
 const clamp = (k: number) => Math.max(0, Math.min(1, k)), ease = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); }, pop = (k: number) => (k >= 1 ? 1 : ease(k) + Math.sin(clamp(k) * PI) * 0.45);
 const shape = (b: Batch) => { const m = b.mesh(); (m.material as THREE.Material).dispose(); return m.geometry; };
 
-function board() {
+function board(n = 22) {
   const mid = LOW + ((LAMPS - 1) * GAP) / 2, high = (LAMPS - 1) * GAP, b = new Batch().add(cyl(0.34, 0.4, 0.1, 16), '#ffffff', 0, 0.09, 0, { shade: 0.1 }).add(cyl(0.07, 0.09, LOW, 8), '#c98456', 0, LOW / 2, 0);
-  for (const [w, d, color] of [[0.3, 0.12, '#c98456'], [0.255, 0.17, '#26324f']] as const) { b.add(box(w * 2, high, d), color, 0, mid, 0, { shade: 0 }); for (const y of [LOW, LOW + high]) b.add(cyl(w, w, d, 22), color, 0, y, 0, { rx: PI / 2, shade: 0 }); }
+  for (const [w, d, color] of [[0.3, 0.12, '#c98456'], [0.255, 0.17, '#26324f']] as const) { b.add(box(w * 2, high, d), color, 0, mid, 0, { shade: 0 }); for (const y of [LOW, LOW + high]) b.add(cyl(w, w, d, n), color, 0, y, 0, { rx: PI / 2, shade: 0 }); }
   return shape(b.add(ball(1), '#ffd76a', 0, LOW + high + 0.4, 0, { s: 0.11 }));
 }
 /** One piece of a jigsaw in the colour of its puzzle, with its sign on both sides. */
@@ -44,22 +46,23 @@ interface Seen { used: number; solved: number; at: number; /** solved with it */
 /** Players around the thinking machine: their lamps, their hand-ins on the way to it, and five pieces that come together when the answers are told. */
 class PuzzleView implements VenueView {
   root = new THREE.Group(); private hub: { x: number; z: number }; /** half the width that is seen, one step away from the camera */ private wide = 0.5; private boards: THREE.InstancedMesh; private glass: THREE.InstancedMesh; private light: THREE.InstancedMesh; private sheets: THREE.InstancedMesh; private orbs: THREE.InstancedMesh; private tiles: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
-  private lit = new Float32Array(SEATS * LAMPS); private seen = new Map<string, Seen>(); private cheered = new Set<string>(); private key = ''; private told = 0; private glowing = 0; private spots: { x: number; z: number; h: number; px: number; pz: number }[];
+  private lit = new Float32Array(SEATS * LAMPS); private seen = new Map<string, Seen>(); private cheered = new Set<string>(); private key = ''; private told = 0; private glowing = 0; private few = false; private spots: { x: number; z: number; h: number; px: number; pz: number }[];
   constructor(private kit: ViewKit) {
     this.hub = kit.venue.facing; const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), many = (g: THREE.BufferGeometry, m: THREE.Material, n: number, cast = true) => { const x = new THREE.InstancedMesh(g, m, n); x.castShadow = cast; x.receiveShadow = cast; x.frustumCulled = false; this.root.add(x); return x; };
     // The board stands beside its player, on the side away from the middle; whoever is behind the machine has it further out.
     this.spots = kit.venue.players.map((p) => { const dx = p.x - this.hub.x, side = dx > -0.1 ? 1 : -1; return { x: p.x, z: p.z, h: Math.atan2(-dx, this.hub.z - p.z), px: p.x + side * (Math.abs(dx) < 1 && p.z < this.hub.z ? 2.2 : 1.12), pz: p.z + 0.15 }; });
-    const bulb = cyl(BULB, BULB, 0.24, 18).rotateX(PI / 2);
-    this.boards = many(board(), solid, SEATS); this.glass = many(bulb, new THREE.MeshStandardMaterial({ color: '#5a6b8c', roughness: 0.4 }), SEATS * LAMPS, false); this.light = many(bulb.clone(), new THREE.MeshBasicMaterial({ color: '#ffffff' }), SEATS * LAMPS, false);
-    this.sheets = many(shape(new Batch().add(box(0.5, 0.03, 0.36), '#fffaf0', 0, 0, 0, { shade: 0 }).add(box(0.34, 0.04, 0.05), '#6f8fb0', 0, 0, -0.07, { shade: 0 }).add(box(0.34, 0.04, 0.05), '#6f8fb0', 0, 0, 0.05, { shade: 0 })), solid, SEATS); this.orbs = many(ball(0), new THREE.MeshBasicMaterial({ color: '#ffe08a' }), ORBS, false);
+    const bulb = () => cyl(BULB, BULB, 0.24, 18).rotateX(PI / 2), /* from far away a face to the front and one to the back */ faces = () => mergeGeometries([0, PI].map((a) => new THREE.CircleGeometry(BULB * 1.05, 6).translate(0, 0, 0.12).rotateY(a)))!, simple = (g: THREE.BufferGeometry, make: () => THREE.BufferGeometry) => { g.userData.make = make; return g; };
+    this.boards = many(simple(board(), () => board(8)), solid, SEATS); this.glass = many(simple(bulb(), faces), new THREE.MeshStandardMaterial({ color: '#5a6b8c', roughness: 0.4 }), SEATS * LAMPS, false); this.light = many(simple(bulb(), faces), new THREE.MeshBasicMaterial({ color: '#ffffff' }), SEATS * LAMPS, false);
+    this.sheets = many(shape(new Batch().add(box(0.5, 0.03, 0.36), '#fffaf0', 0, 0, 0, { shade: 0 }).add(box(0.34, 0.04, 0.05), '#6f8fb0', 0, 0, -0.07, { shade: 0 }).add(box(0.34, 0.04, 0.05), '#6f8fb0', 0, 0, 0.05, { shade: 0 })), solid, SEATS); this.orbs = many(simple(ball(0), () => new THREE.OctahedronGeometry(1.1, 0)), new THREE.MeshBasicMaterial({ color: '#ffe08a' }), ORBS, false);
     this.tiles = SIGNS.map((_, q) => { const m = new THREE.Mesh(piece(q), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })); m.castShadow = true; m.frustumCulled = false; this.root.add(m); return m; });
-    this.boards.onBeforeRender = (_r, _s, cam) => { const c = cam as THREE.PerspectiveCamera; this.wide = Math.tan((c.fov * PI) / 360) * c.aspect; };
+    this.tiles[0]!.onBeforeRender = (_r, _s, cam) => { const c = cam as THREE.PerspectiveCamera; this.wide = Math.tan((c.fov * PI) / 360) * c.aspect; };
     for (let i = 0; i < SEATS * LAMPS; i++) this.light.setColorAt(i, COLOR.set('#ffd257'));
   }
   private set(m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, s = 1, ry = 0, rx = 0) { m.setMatrixAt(i, M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0)), S.setScalar(s))); m.instanceMatrix.needsUpdate = true; }
 
   update(d: Display | null, f: ViewFrame) {
     const live = d && d.match.phase !== 'lobby' && d.match.phase !== 'void', m = live ? momentOf(d) : null, id = live ? `${d.match.id}${d.replay}` : '', fresh = id !== this.key; if (fresh) { this.key = id; this.seen.clear(); this.lit.fill(0); this.told = m?.told ?? 0; }
+    if (!!f.far !== this.few) slim(this.root, (this.few = !this.few), 0.35); for (const x of [this.boards, this.glass, this.light]) x.visible = !!m; this.sheets.visible = !!live; this.orbs.visible = !!m || this.glowing > 0.02;
     const list = live ? d.match.players : [], places = PLACES[Math.max(1, Math.min(SEATS, list.length))]!, now = fresh || f.still;
     for (let i = 0; i < SEATS; i++) { const s = this.spots[places[i] ?? -1]; if (m && s && i < list.length) this.set(this.boards, i, s.px, 0, s.pz, 1, BOARD); else this.set(this.boards, i, 0, -9, 0, 0); }
     let thoughts = 0; for (let i = 0; i < SEATS; i++) { const s = this.spots[places[i] ?? -1], p = m && s && list[i] ? m.players.find((x) => x.id === list[i]!.agentId) : undefined; thoughts += this.lamps(i, p, s, m, f, now); this.set(this.sheets, i, 0, -9, 0, 0); }

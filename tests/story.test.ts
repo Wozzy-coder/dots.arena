@@ -1,10 +1,16 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { liveTime, replayed, replayLength, type Display } from '../src/client/scene/display';
+import { liveTime, raceState, replayed, replayLength, type Display } from '../src/client/scene/display';
+import { StageView } from '../src/client/scene/games/ogiri';
+import { RaceView } from '../src/client/scene/games/race';
 import { storyOf } from '../src/client/scene/games/story';
+import { Rig } from '../src/client/scene/rig';
+import type { ViewFrame, ViewKit } from '../src/client/scene/view';
 import type { SpectatorMatch } from '../src/shared/games/match';
 import { translate } from '../src/shared/i18n';
 import { LocalSimulation } from '../src/shared/sim/simulation';
 import type { Mode } from '../src/shared/types';
+import { venueOf } from '../src/shared/world/islands';
 
 const CLASSIC = ['creation_race', 'ogiri', 'maze_sprint', 'maze_swap'] as const, t = (k: string, p?: Parameters<typeof translate>[2]) => translate('en', k, p);
 const shown = (match: SpectatorMatch, now: number): Display => ({ match, t: liveTime(match, now), now, replay: false }), nameOf = (m: SpectatorMatch, id?: string) => m.players.find((p) => p.agentId === id)?.name ?? '?';
@@ -19,6 +25,7 @@ function watch() {
   }
   return seen;
 }
+function rigAt(shot: object, wide: number) { const rig = new Rig(); rig.fixed = { ...rig.goal, ...shot }; rig.update(1, null); rig.camera.aspect = wide; rig.camera.updateProjectionMatrix(); rig.camera.updateMatrixWorld(); return rig; }
 const seen = watch(), end = (m: Mode) => seen.get(m)!.at(-1)!;
 
 describe('the line that tells a newcomer about a race, a maze or an ogiri match', () => {
@@ -47,6 +54,12 @@ describe('the line that tells a newcomer about a race, a maze or an ogiri match'
     for (const s of steps.filter((x) => !x.story.over)) { const told = JSON.stringify([s.match.result, s.match.ogiri]) + s.story.line; for (const p of m.players) expect(told).not.toContain(p.agentId); expect(told).not.toMatch(/score|human|ballots/); } expect(steps.map((s) => s.story.over).lastIndexOf(false)).toBe(steps.findIndex((s) => s.story.over) - 1);
     expect(at(length).match).toBe(m); expect(replayed({ match: end('maze_swap').match, t: 0 })).toBe(end('maze_swap').match); expect(replayLength({ ...m, ogiri: { ...m.ogiri!, entries: [] } })).toBe(1);
   });
+  it('the stage reads the answers of a replay out, and shows the winner only as long as somebody stands there', () => {
+    const m = end('ogiri').match, stage = new StageView({ venue: venueOf('stage')! } as ViewKit), tx = { t, msg: () => '', prompt: () => 'Why?' }, d = (ms: number): Display => ({ match: replayed({ match: m, t: ms }), t: ms, now: 1e15, replay: true });
+    m.ogiri!.entries.forEach((e, i) => { const c = stage.card(d(i * 4000 + 100), tx)!; expect(c.text).toBe(`Prompt: Why?\n${e.answer}`); expect(c.note).toBe(t('ogiri.anonymous', { id: e.id })); }); const last = stage.card(d(replayLength(m)), tx)!; expect(last.text).toContain(m.players.find((p) => p.agentId === m.result!.winners[0])!.name);
+    const voting = { ...replayed({ match: m, t: 0 }) }; expect(stage.card({ match: voting, t: 0, now: 0, replay: false }, tx)!.text).toBe('Prompt\nWhy?');
+    const live = (after: number): Display => ({ match: m, t: Infinity, now: m.finishedAt! + after, replay: false }); expect(stage.shot(live(1000))).not.toBeNull(); expect(stage.shot(live(13_000))).toBeNull(); expect(stage.shot(d(replayLength(m)))).not.toBeNull();
+  });
   it('says who leads a race and by how much', () => {
     const lines = seen.get('creation_race')!.filter((d) => d.match.phase === 'showcase').map((d) => storyOf(t, d)!); expect(lines[0]!.line).toBe(t('story.race.goal')); expect(lines.some((s) => /leads, \d+ m ahead of /.test(s.line) && /^\d+ m to go$/.test(s.head))).toBe(true);
   });
@@ -59,5 +72,13 @@ describe('the line that tells a newcomer about a race, a maze or an ogiri match'
   it('credits the side and not only the fastest in a team match', () => {
     const d = end('creation_race'), m = structuredClone(d.match), [a, b] = m.players; m.players = [a!, b!, { ...a!, agentId: 'c', name: 'Cleo' }, { ...b!, agentId: 'd', name: 'Dora' }].map((p, i) => ({ ...p, team: i % 2 }));
     m.result = { ...m.result!, winners: [b!.agentId, 'd'] }; const s = storyOf(t, { ...d, match: m })!; expect(s.line).toBe(t('story.won', { who: `${b!.name} and Dora` })); expect(s.why).toContain(t('story.team')); expect(s.why).toMatch(/wins in|share first/);
+  });
+  it('whoever leads a race is in the picture from the start to the result, on an upright phone and on a computer', () => {
+    const none = () => undefined, view = new RaceView({ venue: venueOf('racecourse')!, fx: { emit: none, burst: none, sparks: none }, solids: { clear: () => true } } as unknown as ViewKit); let looked = 0;
+    for (const d of seen.get('creation_race')!) for (const wide of [0.46, 0.69, 1.1, 1.6, 2.16]) {
+      view.update(d, { dt: 0.1, still: false, place: none } as unknown as ViewFrame); const shot = view.shot(d, wide); if (!shot || d.t < 0) continue;
+      const { camera } = rigAt(shot, wide), lead = raceState(d.match, d.t).reduce((a, b) => (b.rank < a.rank ? b : a)); expect(Math.abs(new THREE.Vector3(lead.x, 1.6, lead.z).project(camera).x), `${d.match.phase} ${d.t} ${wide}`).toBeLessThan(0.95); looked++;
+    }
+    expect(looked).toBeGreaterThan(200); view.dispose();
   });
 });

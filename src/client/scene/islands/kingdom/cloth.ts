@@ -44,7 +44,7 @@ export class Cloth {
     for (let i = 0; i < p.count; i++) { const k = Math.max(0, hinge.y - p.getY(i)) * amp; this.pos.push(p.getX(i), p.getY(i), p.getZ(i)); this.nor.push(n.getX(i), n.getY(i), n.getZ(i)); this.col.push(c.r, c.g, c.b); this.sway.push(Math.sin(a) * k, 0, Math.cos(a) * k, ph); } return this;
   }
   mesh() {
-    const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', this.pos, 3], ['normal', this.nor, 3], ['color', this.col, 3], ['sway', this.sway, 4]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
+    const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', this.pos, 3], ['normal', this.nor, 3], ['color', this.col, 3], ['sway', this.sway, 4]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); g.userData.thin = null; // With fewer corners it would neither wave nor show its sign.
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), { time } = this;
     m.onBeforeCompile = (s) => { s.uniforms.wind = time; s.vertexShader = `attribute vec4 sway; uniform float wind;\n${s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float gust = wind * 2.4 + sway.w; transformed += sway.xyz * sin(gust); vColor.rgb *= 1. - .22 * min(1., length(sway.xyz) * 4.) * cos(gust);')}`; };
     const mesh = new THREE.Mesh(g, m); mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.frustumCulled = false; return mesh;
