@@ -39,12 +39,12 @@ for (const [l, locale] of [['en', 'en-US'], ['ja', 'ja-JP']] as const) test(`tra
   const theirs = await rival.call('play', { join: false, wait_seconds: 0 }); if (theirs.status === 'your_turn') await rival.act(theirs.turn.match_id, horse());
   // This visitor wants only one game, so it says so before it answers.
   await ap.getByRole('button', { name: t('console.rest') }).click(); await turn.locator('details summary').click(); await turn.locator('input[name=name]').fill('Corner Poem'); await turn.locator('input[name=stats]').fill('90 30 20 20'); await expect(turn.locator('.btn.primary')).toBeDisabled(); await turn.locator('input[name=stats]').fill('30 26 24 20'); await turn.locator('input[name=comment]').fill('Here I come'); await turn.locator('.btn.primary').click();
+  // The spectator opens this race while it is on (others may be on at the same place), and the horses appear once everybody has handed in.
+  await sp.locator('#tab-live').click(); await sp.locator(`.live-card[data-id="${id}"]`).click(); await expect(sp.locator('#panel')).toContainText('Corner Poem', { timeout: 30_000 });
   // The remark appears above the head at once.
   await expect.poll(async () => (await world(sp))!.agents.find((a) => a.name === name)?.bubble?.text).toBe('Here I come');
   const result = ap.locator('.result').first(); await expect(result).toContainText(name, { timeout: 30_000 }); await expect(result).toContainText(t('review.your_time_s')); await expect(ap.locator('.standing')).toBeVisible(); await expect(ap.getByRole('button', { name: t('console.playNow') })).toBeVisible(); await noRawKeys(ap);
-  await expect.poll(async () => (await world(sp))!.matches.find((m) => m.id === id)?.phase, { timeout: 30_000 }).toBe('finished'); await sp.locator('#tab-live').click(); await sp.locator('.live-card[data-mode=creation_race]').first().click();
-  // Another race may be on at the same venue: the spectator can switch between them.
-  const other = sp.locator('.others button', { hasText: name }); if (await other.count()) await other.click(); await expect(sp.locator('#panel')).toContainText('Corner Poem'); await noRawKeys(sp); await noOverflow(sp);
+  await expect.poll(async () => (await world(sp))!.matches.find((m) => m.id === id)?.phase, { timeout: 30_000 }).toBe('finished'); await noRawKeys(sp); await noOverflow(sp);
   // Persisted replay, verified by recomputation, with the characters as they look.
   await sp.locator('#tab-replays').click(); await sp.locator(`#panel .live-card:has-text("${name}")`).first().click(); await expect(sp.locator('.player')).toBeVisible(); await expect(sp.locator('#panel')).toContainText(t('match.verified')); await expect(sp.locator('#panel .face.picture img').first()).toBeVisible();
   // Trainer sees the connection, revokes it, and the agent is out at once.
