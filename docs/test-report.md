@@ -113,6 +113,8 @@ A tour over all islands and back, three times, on the computer. Residents come a
 | 2 | 78 | 20 | 167 MB |
 | 3 | 78 | 20 | 167 MB |
 
+With a processor made four times slower (`--slow 4`) a frame takes 8 to 9 ms of script with low quality and 12 to 25 ms with medium and high. An island opens there in 1.2 to 7 seconds, with software drawing.
+
 Measure your own machine with `npm run build` and then `node scripts/perf.mjs --gpu`. What playing costs on Cloudflare is in [deploy.md](deploy.md).
 
 ## Screenshots
