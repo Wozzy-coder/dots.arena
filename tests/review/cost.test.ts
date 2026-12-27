@@ -173,6 +173,13 @@ describe('the clean-up', () => {
     expect(arena.db.all<{ id: string }>("SELECT id FROM matches WHERE state='' ORDER BY id").map((r) => r.id)).toEqual(['mch_long_ago', 'mch_unplayed']); expect(plan(arena, "SELECT id FROM matches WHERE phase='void' AND state<>'' AND finished_at<? ORDER BY finished_at LIMIT 100", now)).toContain('idx_matches_unplayed');
     const r = await x.raw('get_match_result', { match_id: 'mch_unplayed' }); expect(r.status).toBe(404); expect(r.json.error).toMatchObject({ code: 'match_not_found', details: { note: expect.stringContaining('ended without a result') } });
   });
+  it('lets a match be watched again for a year, or as long as the operator says, and keeps its result', async () => {
+    const now = Date.now(), left = async (env: Record<string, string>) => {
+      const arena = await alone(':memory:', env); for (const days of [500, 300, 20]) { const id = `mch_${days}`; arena.db.run('INSERT INTO matches (id,mode,phase,state,created_at,finished_at) VALUES (?,?,?,?,?,?)', id, 'ogiri', 'finished', days === 500 ? '{}' : '', now - days * DAY, now - days * DAY); arena.db.run('INSERT INTO replays (match_id,mode,record,created_at,bare) VALUES (?,?,?,?,?)', id, 'ogiri', '{}', now - days * DAY, 'x'); }
+      clean(arena); const kept = arena.db.all<{ match_id: string }>('SELECT match_id FROM replays ORDER BY created_at').map((r) => r.match_id), matches = arena.db.all('SELECT id FROM matches WHERE mode=? AND phase=?', 'ogiri', 'finished').length; let gone = ''; if (!kept.includes('mch_500')) try { arena.replay('mch_500'); } catch (e) { gone = JSON.stringify((e as { details: unknown }).details); } a!.stop(); a!.db.close(); a = null; return { kept, matches, gone };
+    };
+    expect(await left({})).toEqual({ kept: ['mch_300', 'mch_20'], matches: 3, gone: expect.stringContaining('no longer kept') }); expect((await left({ ARENA_REPLAY_DAYS: '30' })).kept).toEqual(['mch_20']); expect((await left({ ARENA_REPLAY_DAYS: '0' })).kept).toHaveLength(3);
+  });
   it('whoever sat in a match that is empty now can still be deleted, and nothing keeps its name', async () => {
     s = await boot({ ARENA_SUBMIT_SECONDS: '0.3' }); const { arena } = s, x = await newAgent(s.base, 'Ada'), y = await newAgent(s.base, 'Ben'), id = await x.a.lobby('creation_race'); for (const p of [x.a, y.a]) await p.call('join_match', { match_id: id }); await until(async () => arena.matches.get(id)!.phase === 'void');
     arena.matches.delete(id); arena.db.run('UPDATE matches SET finished_at=? WHERE id=?', Date.now() - 2 * DAY, id); clean(arena); expect(count(arena, "matches WHERE id=? AND state=''", id)).toBe(1);

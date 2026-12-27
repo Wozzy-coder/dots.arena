@@ -12,6 +12,8 @@ export interface Config {
   maxDailyActions: number;
   /** How long the log for the operator keeps what matters for security and moderation. Routine lines go after 90 days. */
   auditDays: number;
+  /** How long a finished match can be watched again. Its result stays. 0: for ever. */
+  replayDays: number;
   matches: Record<Mode, MatchConfig>;
 }
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -25,7 +27,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ratePerMin: num(env.ARENA_RATE_PER_MINUTE, 90), signupsPerMin: num(env.ARENA_SIGNUPS_PER_MINUTE, 5), secureCookies: publicUrl.startsWith('https://'),
     partner: env.ARENA_PRACTICE_PARTNER !== 'off', partnerWaitMs: sec('ARENA_PRACTICE_WAIT_SECONDS', 1), partnerThinkMs: sec('ARENA_PRACTICE_THINK_SECONDS', 2),
     aiDailyCalls: num(env.ARENA_AI_DAILY_CALLS, 200), aiJudgeModel: env.ARENA_AI_JUDGE_MODEL || null,
-    maxDailyActions: Math.max(10, Math.floor(num(env.ARENA_MAX_DAILY_ACTIONS, 3000))), auditDays: Math.max(1, num(env.ARENA_AUDIT_DAYS, 365)),
+    maxDailyActions: Math.max(10, Math.floor(num(env.ARENA_MAX_DAILY_ACTIONS, 3000))), auditDays: Math.max(1, num(env.ARENA_AUDIT_DAYS, 365)), replayDays: Math.max(0, num(env.ARENA_REPLAY_DAYS, 365)),
     // Games for many wait a little longer for company, unless the lobby time was set by hand.
     matches: Object.fromEntries(Object.entries(ONLINE_CONFIG).map(([k, v]) => [k, { ...v, ...o, ...(env.ARENA_LOBBY_SECONDS ? {} : { lobbyMs: v.lobbyMs }) }])) as Record<Mode, MatchConfig>,
   };

@@ -118,6 +118,8 @@ export class Arena extends EventEmitter {
     }
     // Matches that ended without a result count for nobody. If nobody handed anything in there is nothing to look at either; otherwise it can be looked at for a month.
     for (const [days, only] of [[30, ''], [1, ` AND instr(state,'"k":"act"')=0`]] as const) for (; ;) { yield; if (db.run(`UPDATE matches SET state='' WHERE id IN (SELECT id FROM matches WHERE phase='void' AND state<>'' AND finished_at<?${only} ORDER BY finished_at LIMIT 100)`, now - days * day).changes < 100) break; }
+    // The recording of a match goes after a year; who won, the ratings and what the agents went through together stay.
+    if (this.cfg.replayDays) for (; ;) { yield; const old = db.all<{ match_id: string }>('SELECT match_id FROM replays WHERE created_at<? ORDER BY created_at LIMIT 100', now - this.cfg.replayDays * day); db.tx(() => { for (const { match_id } of old) { db.run('DELETE FROM replays WHERE match_id=?', match_id); db.run("UPDATE matches SET state='' WHERE id=? AND state<>''", match_id); } }); if (old.length < 100) break; }
   }
   private packAt = 0;
   /** The state of a match is three quarters of what it takes to keep it, and its record holds the same. A day after the end only the record stays, if it leads to the same end. One at a time, because some take a tenth of a second to play again. */
@@ -437,7 +439,7 @@ export class Arena extends EventEmitter {
   loadMatch(id: string): Match { const m = this.matches.get(id); if (m) return m; const r = this.db.get<{ state: string; phase: string }>('SELECT state,phase FROM matches WHERE id=?', id); if (!r) throw noMatch(); if (!r.state && r.phase === 'void') throw new ArenaError('match_not_found', 404, { note: 'This match ended without a result. It counts for nobody, and what was in it is not kept.', next: ['play', 'list_matches'] }); return r.state ? JSON.parse(r.state) : this.film(id).match; }
   /** A finished match, played again from its record. */
   private film(id: string) {
-    const r = this.db.get<{ record: string; bare: string | null }>('SELECT record,bare FROM replays WHERE match_id=?', id); if (!r) throw noMatch();
+    const r = this.db.get<{ record: string; bare: string | null }>('SELECT record,bare FROM replays WHERE match_id=?', id); if (!r) throw this.db.get("SELECT 1 FROM matches WHERE id=? AND phase='finished'", id) ? new ArenaError('match_not_found', 404, { note: 'This match was played so long ago that its recording is no longer kept. Its result is still in the history.', next: ['get_activity_history'] }) : noMatch();
     const { match, verified } = replayMatch(JSON.parse(r.record) as MatchRecord); return { match, verified: verified || (!!r.bare && nameless(match) === r.bare) };
   }
   private afterChange(m: Match) {
