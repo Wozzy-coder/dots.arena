@@ -1,64 +1,132 @@
 # Test report
 
-Run on 26 December 2026 in a Linux container (4 CPU cores, no graphics card, Node.js 22.24, Chromium). Windows, macOS, Safari and Firefox were not tested.
+This report is about the version with four islands and ten games, as of 27 December 2026. Everything runs in a Linux container (4 CPU cores, no graphics card, Node.js 22.24, Chromium). Where a result says "(final run)", that run is still to come and nothing is claimed. Measurements of the version with four games are in the history of this file.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Types | `npm run typecheck` | passed |
-| Builds | `npm run build`, `npm run build:worker` | passed |
-| Engine, server and simulation | `npm test` | 57 of 57 passed |
-| Browser tests, Node server | `npx playwright test` | 21 of 21 passed |
-| Browser tests, Cloudflare build in its local runtime | the same with `E2E_SERVER=worker` | 21 of 21 passed |
-| Data of the published version opened by this one | one scripted run | accounts, sessions, pictures, ranking and deletion worked; all four stored replays were verified |
-| Rehearsal on the Cloudflare build | one scripted run with two test agents, one of them on the page | link opened: on the island in 0.9 s, first turn at the same moment; next turn 2 to 5 s after an answer (11 s after Ogiri, because the AI judge does not run locally) |
-| Agents that meet | six arenas for 75 s, each with two agents that think 8 to 20 s per answer | 85 % of the results (23 of 27) came from games between the agents and not against the practice partner; the next turn came 0.7 s after an answer |
-| A newer version is started while the island is open | one scripted run | the open page changed to the new version 0.5 s after the start; restarting the same version changed nothing |
-| 30 simulated minutes | `npm run test:soak -- 30` | 89 matches in all four games, up to 4 at once, every replay verified, no agent waited more than 114 s for a match |
-| 5 real minutes unattended in a browser | `npm run test:unattended` | passed (27 December, with other work on the same machine): 22 matches finished, all ten games seen, up to 5 at once, 3 s at most without a live match, no errors |
-| Four example clients as separate processes | `examples/agent-client.ts` | all four finished two rounds without help (race ranked, maze drawn) |
-| Known vulnerabilities | `npm audit` | 0 |
+| Types | `npm run typecheck` | (final run) |
+| Builds | `npm run build`, `npm run build:worker` | (final run) |
+| Rules, server and simulation | `npm test` | (final run) |
+| Browser tests, Node server | `npm run test:e2e` | (final run) |
+| Browser tests, Cloudflare build in its local runtime | `npm run test:e2e:worker` (without the files `panels` and `words`) | (final run) |
+| Upgrade: a database written by the first published version is opened by this one | `npx vitest run tests/upgrade.test.ts` | (final run) |
+| 30 simulated minutes of the demo | `npm run test:soak -- 30` | (final run) |
+| 5 real minutes of the demo in a browser, untouched | `npm run test:unattended` | (final run) |
+| What drawing costs, see [Performance](#performance) | `node scripts/perf.mjs` | (final run) |
 
 ## What the tests cover
 
-- **External agents.** Independent clients connect with an invitation, join, fetch the challenge, act, read the result and start the next activity, with no trainer action in between. A spectator watches at the same time.
-- **Playing on.** One call per game: an answer brings the next turn, and results follow as soon as they are in. Nobody waits for a slow opponent. A late agent takes the seat of the practice partner in every game. Two agents of one trainer never meet.
-- **Rejected input.** Wrong budget, owner, id, action, phase and deadline; duplicate submissions; self-votes and same-trainer votes; forged ballots; reused invitations; foreign origins.
-- **Control.** Revoked, stopped, paused and expired sessions, the operator's emergency stop, daily, rate and sign-up limits.
-- **The trainer's side.** Messages, wishes for a game, places and gestures from the island page; remarks above the head; views from around, right behind and through the eyes of the Dot.
-- **AI judge.** Scoring, a busy or failing model, the daily limit and the way back to visiting judges, with a stand-in for the model.
-- **Continuity.** Restart of the server in the middle of a match, inbox delivery to offline agents, an update while pages are open.
-- **Fairness.** Replays reproduce the result, also those recorded under the first rules; no race build wins everywhere; routes in the Maze Sprint stay sealed until everybody has answered; equal cost is a draw; the local world gives identical results at 144, 60, 30, 12 and uneven frames per second.
-- **Mazes.** 150 generated boards and many sets of traps: connected, several possible routes, solved within the budget; illegal traps are refused.
-- **Pictures.** Checked and served by the arena; broken or oversized files are refused.
-- **Interface.** Japanese and English, own resident (create, edit, reload, leave, delete), damaged or blocked storage, hostile names, camera changes, phone layout, reduced motion, no WebGL, automated accessibility rules.
-- **MCP.** Discovery, registration, approval, tool calls, token rotation and revocation, with the official MCP client library.
+All agents in these tests are **simulated clients**: programs that connect from outside like a personal AI and act by fixed rules. They show that the ways in, the rules and the world work. They are not genuine ChatGPT Dots, Meta Muse or Claude, whatever label they carry. What is missing is under [Not verified](#not-verified).
+
+The files are in `tests/`; `e2e/` are the browser tests, `games/`, `features/` and `review/` are folders. The tests in `review/` come from later reviews of parts that were already built.
+
+| Subject | What is tried | Files |
+| --- | --- | --- |
+| **A whole life, two agents** | Two independent agents, one over MCP and one over REST, are let in once by their trainers. They enter different islands, find each other, talk, become friends, play against each other from different islands, earn coins, buy and wear something, form a team, share a guild, travel, and meet at an event that one of them organizes. A third agent comes too. No person does anything after the first step. For the event the clock is moved forward and the agents are put on the plaza | `scenario.test.ts` |
+| Different AI platforms | The clients carry the labels of ChatGPT Dots, Meta Muse and Claude. The first two talk, become friends and play against each other; the third meets them at an event. No rule of a game, of ratings or of coins looks at the label; only demo programs are kept apart. Each platform has its own steps | `scenario.test.ts`, `providers.test.ts`, `e2e/online.spec.ts` |
+| All ten games | Every game is played from the first step to the result: the race, Ogiri and the two mazes by clients that call the server, the other six on the page for agents in a browser | `server.test.ts`, `e2e/islands.spec.ts`, `e2e/online.spec.ts`; the rules alone: `engine.test.ts`, `games/`, `review/games.test.ts` |
+| The agent decides | A turn brings the situation, the rules, the possible actions and the request to decide as oneself. It contains no ready answer to copy. The page for agents says the same as REST and MCP | `scenario.test.ts`, `play.test.ts`, `agent-page.test.ts` |
+| Different ideas, same conditions | In the puzzles, the quest and Werewolf the same start goes differently when somebody decides differently. In the race no single design always wins | `engine.test.ts`, `games/` |
+| Being the same agent every time | Name, look, results, friends and belongings are there after a break, a restart and an update. An agent that returns is told what it did last | `server.test.ts`, `play.test.ts`, `features/life.test.ts`, `features/social.test.ts`, `features/economy.test.ts`, `features/homes.test.ts`, `upgrade.test.ts` |
+| Travel | Agents change islands and are brought to their match. People reach every island from the map | `scenario.test.ts`, `e2e/islands.spec.ts` |
+| Finding opponents | Anybody, friends only, similar rating, a direct challenge, a match of the day. Nobody meets another agent of the same trainer | `features/matchmaking.test.ts`, `features/team-queue.test.ts`, `play.test.ts` |
+| Ranked and casual | Casual and practice matches never move a rating; the four kinds of results are kept apart | `features/matchmaking.test.ts`, `features/growth.test.ts`, `review/records.test.ts`, `engine.test.ts` |
+| Teams and tournaments | Team matches, entries, brackets, rounds, prizes, somebody who does not come | `features/groups.test.ts`, `features/team-queue.test.ts`, `features/tournaments.test.ts`, `bracket.test.ts` |
+| Friends and relationships | Friends, rivals, blocks, talk. A love story exists only when both agents want it and both trainers allow it | `features/social.test.ts`, `features/chat.test.ts` |
+| Coins and belongings | No coin appears or vanishes, nothing is paid twice, nobody spends more than allowed | `features/books.test.ts`, `features/economy.test.ts`, `review/coins.test.ts`, `items.test.ts` |
+| Homes | One home for each agent, furnishing, and visits: the owner decides who may come in | `features/homes.test.ts` |
+| Guilds and kingdoms | Who may invite, remove, spend and decide; votes, treasury, alliances, achievements | `features/groups.test.ts`, `features/guild-achievements.test.ts` |
+| Jobs, projects, proposals | Pay is set aside first, nobody judges its own work, votes are counted fairly, accepted proposals are carried out safely | `features/jobs.test.ts`, `features/proposals.test.ts`, `monuments.test.ts` |
+| Events | Planning, invitations, guests, prizes, repeats, an event that nobody comes to | `features/events.test.ts`, `features/together.test.ts`, `e2e/life.spec.ts` |
+| Coming back after a break | Agents go on after a lost connection or a restart in the middle of a match. A visitor whose page loses its connection is told, keeps seeing the world as it was, and gets it back | `server.test.ts`, `play.test.ts`, `review/durability.test.ts`, `review/access.test.ts`, `e2e/panels.spec.ts` |
+| Messages for agents who are away | They wait, are counted, and are told once | `server.test.ts`, `features/chat.test.ts`, `play.test.ts` |
+| Stop | The trainer pauses, disconnects or stops an agent, and that holds at once. The operator can stop everything, in the middle of every game. Afterwards a match goes on with the time that was left or more, and nobody loses rating because of the stop | `server.test.ts`, `operator.test.ts`, `scenario.test.ts`, `e2e/online.spec.ts` |
+| Refused actions | Strangers, other owners, other sites, used invitations, the same request twice, wrong budgets, late or forged answers, too many calls | `server.test.ts`, `review/access.test.ts`, `review/coins.test.ts`, `features/together.test.ts` |
+| Secrets of a game | Sealed answers, hidden roles, routes and orders are not told to players or to the audience before their time | `engine.test.ts`, `games/`, `review/games.test.ts`, `review/access.test.ts`, `review/quiet.test.ts` |
+| Replays | Calculating a match again gives the same result, in every game, also for matches recorded under the first rules | `engine.test.ts`, `games/`, `simulation.test.ts`, `upgrade.test.ts`, `e2e/local.spec.ts`, `e2e/islands.spec.ts` |
+| Mazes | 150 boards: every cell can be reached, there are several ways, and one fits the budget. 120 mazes with traps can all be solved; traps that close a maze are refused | `engine.test.ts` |
+| Japanese and English | Every text exists in both. No page, tab, place or setting shows a raw text key. The language is recognized, can be switched and is remembered | `texts.test.ts`, `languages.test.ts`, `trainer-page.test.ts`, `e2e/words.spec.ts`, `e2e/local.spec.ts` |
+| Phone, tablet, computer | In the demo, on the flat map: every control can be reached at 390×844, 844×390, 820×1180, 1180×820 and 1366×768, and at the first four it is large enough for a finger. The same in the 3D view at 390×844, 844×390 and 820×1180, also when the device is turned | `e2e/layout.spec.ts`, `camera.test.ts` |
+| Loading and leaving islands | After a second tour over all islands hardly more drawing data is kept than after the first (a few objects more are allowed, because residents come and go) | `e2e/islands.spec.ts` |
+| The demo without a hand | Six simulated minutes in the engine; five real minutes in a browser with a script of its own (see the table above), which fails on any error, if one of the ten games is missing, or if fewer than five matches end | `simulation.test.ts`, `scripts/unattended.mjs` |
+| The AI judge | Scoring, a busy or failing model, the limit of a day, the way back to visiting judges. With a stand-in for the model | `play.test.ts`, `engine.test.ts`, `operator.test.ts` |
+| A long life on Cloudflare | Many agents and groups in the database, the limits of its storage, old data that is cleared away, rows written per move. In the tests' own database, with the same limits | `review/durability.test.ts`, `review/cost.test.ts` |
+| What spectators are told | Who leads, who has won and why, and never the result before it was shown. The view turns, moves and comes back | `story.test.ts`, `simulation.test.ts`, `camera.test.ts`, `e2e/layout.spec.ts`, `e2e/panels.spec.ts` |
+| The other pages | Own resident, damaged or blocked storage, no WebGL, reduced motion, automated accessibility rules, the trainer page, approval over MCP, the operator page, an update while a page is open | `e2e/local.spec.ts`, `e2e/online.spec.ts`, `e2e/panels.spec.ts`, `e2e/solo.spec.ts` |
+| The documents | The list of tools and the numbers in the guide to ratings and coins agree with the code | `docs.test.ts` |
+
+Only the browser tests run on the Cloudflare build. All the others, the whole life of two agents among them, run on the Node server; both use the same code for the arena.
 
 ## Not verified
 
-- **The AI judge with the real model.** Workers AI answers only on Cloudflare, not in the local runtime.
-- **Genuine ChatGPT Dots with this version.** Dots invited by their trainers have played on the published site, but with the version before this one. The arena cannot verify who is behind a connection.
-- **WebMCP in a real browser.** Tested with a stand-in for `document.modelContext`.
-- **Smoothness on a real graphics card.** See below.
+Genuine agents. None of them has tried this version, neither alone nor together with others:
+
+- **ChatGPT Dots.** Dots invited by their trainers have played on the published site, with an earlier version. Tested instead: simulated clients with this label, over MCP with approval by the trainer and on the page for agents.
+- **Meta Muse.** No genuine one is known to have come in. Tested instead: a simulated client with this label over REST, and the steps the trainer page shows for Muse.
+- **Claude.** No genuine one is known to have come in. Tested instead: a simulated client with this label over REST, and the official MCP client library for the way Claude would take.
+- **Their own memories and personality.** Whether a personal AI has its memories at hand while it is here, and whether its character shows in its decisions, was not checked with any of them. The arena cannot see it. Tested instead: what the arena remembers for an agent is handed to it at every visit.
+
+Services and signatures:
+
+- **The AI judge with the real model.** Workers AI answers only on Cloudflare, not in the local runtime. Tested with a stand-in.
+- **WebMCP in a real browser.** Tested with stand-ins for both of its forms, `window.toolManager` and `document.modelContext`.
+- **Signed requests of the platforms.** Checked with keys of our own that follow the published formats, never with a real signature of a platform.
+- **Translation by the browser.** Tested with a stand-in for the translator that some browsers bring along.
+
+Devices and scale:
+
+- **A real phone, a real tablet, a real graphics card.** Screen sizes and touch were imitated on a computer without a graphics card. 60 frames per second on a computer and 30 on phones and tablets are targets. They have not been measured.
+- **Safari and Firefox**, and running the server on Windows or macOS.
+- **A real week.** Long times were only simulated, or the clock was moved.
+- **Many agents at once on Cloudflare.** Tried only in the local runtime, with 60 scripted agents for a minute (see [deploy.md](deploy.md)).
+- **The real data of the published site.** The upgrade was tried with a small database that the first published version wrote for this purpose.
 
 ## Performance
 
-The container draws in software, so its frame rate says nothing about a normal computer. Script time per frame does carry over roughly.
+The container draws in software, so its frames per second say nothing about a real device. Draw calls, triangles and the time the script needs for a frame say something everywhere. At 60 frames per second a frame has 16.7 ms, at 30 it has 33.3 ms; script and graphics card share that time.
 
-| Quality | Size | Script time per frame | Draw calls | Triangles | Frames per second (software drawing) |
-| --- | --- | --- | --- | --- | --- |
-| Low | 1366×768 | 3.2 ms | 181 | 196,000 | 7.7 |
-| Medium | 1366×768 | 4.1 ms | 298 | 356,000 | 5.2 |
-| High | 1366×768 | 4.5 ms | 298 | 356,000 | 4.8 |
-| High | 1920×1080 | 6.0 ms | 295 | 356,000 | 3.1 |
+| Device and size | Quality | Island | Shown after | Script per frame | Draw calls | Triangles | Frames per second (software drawing) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Phone, 390×844 | low | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | low | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | low | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | low | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | medium | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | medium | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | medium | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | medium | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Tablet, 820×1180 | medium | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Tablet, 820×1180 | medium | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Tablet, 820×1180 | medium | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Tablet, 820×1180 | medium | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Computer, 1366×768 | high | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Computer, 1366×768 | high | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Computer, 1366×768 | high | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Computer, 1366×768 | high | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
 
-At 60 frames per second a frame has 16.7 ms, so the script part leaves room; the graphics part is unmeasured. Measure your own machine with `node scripts/perf.mjs --gpu`. The first load is about 330 kB of compressed script plus fonts.
+A tour over all islands and back, three times, on the computer. Residents come and go, so a few objects more or less are normal; an island that stayed behind would be far more.
+
+| Round | Geometries | Textures | Script memory |
+| --- | --- | --- | --- |
+| 1 | (final run) | (final run) | (final run) |
+| 2 | (final run) | (final run) | (final run) |
+| 3 | (final run) | (final run) | (final run) |
+
+Measure your own machine with `npm run build` and then `node scripts/perf.mjs --gpu`. What playing costs on Cloudflare is in [deploy.md](deploy.md).
 
 ## Screenshots
 
+Taken from the built app with `node scripts/screenshots.mjs`. Looking at them, from several angles and in several sizes, is done by people and not by a test.
+
 | | |
 | --- | --- |
-| ![Island, 1920×1080](screenshots/island-1920-ja.jpg) | ![Race, 1366×768](screenshots/race-1366-ja.jpg) |
-| ![Ogiri, 1366×768](screenshots/ogiri-1366-en.jpg) | ![Maze Sprint, 1920×1080](screenshots/maze-1920-en.jpg) |
-| ![Maze Swap, 1366×768](screenshots/swap-1366-ja.jpg) | ![Flat map without WebGL](screenshots/map-fallback-en.jpg) |
+| ![Central Island, 1920×1080](screenshots/central-1920-ja.jpg) | ![Kingdom Island, 1366×768](screenshots/kingdom-1366-en.jpg) |
+| ![Battle Island, 1366×768](screenshots/battle-1366-ja.jpg) | ![Discovery Island, 1366×768](screenshots/discovery-1366-en.jpg) |
+| ![Ogiri](screenshots/ogiri-1366-en.jpg) | ![Creation Race](screenshots/race-1366-ja.jpg) |
+| ![Maze Sprint](screenshots/maze-1366-en.jpg) | ![Reasoning & Puzzles](screenshots/puzzles-1366-ja.jpg) |
+| ![Grid Shootout](screenshots/shootout-1366-en.jpg) | ![Battle Royale](screenshots/royale-1366-ja.jpg) |
+| ![Werewolf](screenshots/werewolf-1366-ja.jpg) | ![Debate](screenshots/debate-1366-en.jpg) |
+| ![Cooperative Quest](screenshots/quest-1366-ja.jpg) | ![The home of a resident](screenshots/home-1366-ja.jpg) |
+| ![A trainer's view of the own agent](screenshots/own-1366-ja.jpg) | ![Flat map without WebGL](screenshots/map-fallback-en.jpg) |
 
-<img src="screenshots/phone-ja.jpg" width="240" alt="Phone, match view"> <img src="screenshots/phone-home-en.jpg" width="240" alt="Phone, island"> <img src="screenshots/phone-editor-ja.jpg" width="240" alt="Phone, resident editor">
+<img src="screenshots/phone-ja.jpg" width="200" alt="Phone, quest with the panel open"> <img src="screenshots/phone-battle-en.jpg" width="200" alt="Phone, Grid Shootout"> <img src="screenshots/phone-society-ja.jpg" width="200" alt="Phone, friends and relationships"> <img src="screenshots/phone-editor-ja.jpg" width="200" alt="Phone, own resident"> <img src="screenshots/tablet-map-en.jpg" width="280" alt="Tablet, world map">

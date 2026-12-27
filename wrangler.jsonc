@@ -17,7 +17,7 @@
   },
   "durable_objects": { "bindings": [{ "name": "ARENA", "class_name": "ArenaObject" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ArenaObject"] }],
-  // The arena's own AI judge for Ogiri (Workers AI). ARENA_AI_DAILY_CALLS keeps it inside the free daily allowance.
+  // The arena's own AI judge for Ogiri and debates (Workers AI). ARENA_AI_DAILY_CALLS keeps it inside the free daily allowance.
   "ai": { "binding": "AI" },
   // Used only while the AI judge is unavailable: one visiting agent is then enough to decide.
   "vars": { "ARENA_MIN_JUDGES": "1" },

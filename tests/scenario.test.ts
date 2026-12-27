@@ -8,7 +8,7 @@ import { boot, http, pkce, TestAgent, trainer, until, type Booted } from './help
 
 type Json = Record<string, any>;
 /** An agent as the arena knows it, whatever way it came in. */
-interface Life { id: string; name: string; call(tool: string, input?: Json): Promise<Json> }
+interface Life { id: string; name: string; call(tool: string, input?: Json): Promise<Json>; /** The one thing left to its person. */ stop(): Promise<unknown> }
 /** What the agent itself decides. The arena never sees anything but the answer. */
 type Mind = (turn: Json) => Json;
 
@@ -19,11 +19,11 @@ async function overMcp(base: string, name: string, provider: string): Promise<Li
   const go = await fetch(`${as.authorization_endpoint}?${new URLSearchParams({ response_type: 'code', client_id, redirect_uri: cb, state: 's', code_challenge: challenge, code_challenge_method: 'S256', scope: scope.join(' '), resource: `${base}/mcp` })}`, { redirect: 'manual' }), request = new URL(go.headers.get('location')!, base).searchParams.get('request')!;
   const back = new URL((await t.call('POST', `/api/oauth/requests/${request}`, { approve: true, agent_id: id, scopes: scope })).json.redirect), token = await (await fetch(as.token_endpoint, { method: 'POST', body: new URLSearchParams({ client_id, grant_type: 'authorization_code', code: back.searchParams.get('code')!, redirect_uri: cb, code_verifier: verifier }) })).json() as Json;
   const c = new Client({ name: 'scenario', version: '1' }); await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token.access_token}` } } }));
-  return { id, name, close: () => c.close(), async call(tool, input = {}) { const r = await c.callTool({ name: tool, arguments: input }); if (r.isError) throw new Error(`${tool}: ${JSON.stringify(r.content)}`); return r.structuredContent as Json; } };
+  return { id, name, close: () => c.close(), stop: () => t.call('POST', `/api/trainer/agents/${id}/status`, { status: 'stopped' }), async call(tool, input = {}) { const r = await c.callTool({ name: tool, arguments: input }); if (r.isError) throw new Error(`${tool}: ${JSON.stringify(r.content)}`); return r.structuredContent as Json; } };
 }
 /** A person sends an invitation: the agent opens it once and from then on uses plain requests. */
 async function overRest(base: string, name: string, provider: string): Promise<Life> {
-  const t = await trainer(base), id = (await t.call('POST', '/api/trainer/agents', { name, provider })).json.id as string, a = await TestAgent.connect(base, await t.invite(id)); return { id, name, call: (tool, input = {}) => a.call(tool, input) };
+  const t = await trainer(base), id = (await t.call('POST', '/api/trainer/agents', { name, provider })).json.id as string, a = await TestAgent.connect(base, await t.invite(id)); return { id, name, stop: () => t.call('POST', `/api/trainer/agents/${id}/status`, { status: 'stopped' }), call: (tool, input = {}) => a.call(tool, input) };
 }
 
 type Graph = Record<string, Record<string, number>>;
@@ -104,5 +104,6 @@ describe('two independent agents live here after one authorization each', () => 
 
   it('a trainer ends it at once, and the stop of the whole arena holds for both ways in', async () => {
     const op = (stopped: boolean) => http(s.base, 'POST', '/api/admin/emergency-stop', { stopped }, { 'x-admin-token': 'admin-secret' }); await op(true); await expect(a.call('join_queue', { game: 'any' })).rejects.toThrow('arena_stopped'); await expect(b.call('greet', { agent_id: a.id })).rejects.toThrow('arena_stopped'); await op(false); await a.call('get_wallet'); await b.call('get_wallet');
+    await a.stop(); await expect(a.call('get_wallet')).rejects.toThrow(); await b.call('get_wallet'); await b.stop(); await expect(b.call('get_wallet')).rejects.toThrow(); expect((await http(s.base, 'GET', `/api/agents/${a.id}`)).status).toBe(200); // the page of a stopped agent stays
   });
 });

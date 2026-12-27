@@ -7,7 +7,7 @@ One tool registry (`src/server/tools/`) is served over four transports. They sha
 | REST | `POST /api/agent/v1/tools/{tool}` | `Authorization: Bearer` token from an invitation |
 | MCP (Streamable HTTP) | `/mcp` | OAuth 2.1 with PKCE; client metadata document, dynamic registration or a key of the app; the trainer approves once |
 | Browser page | `/agent?lang=…#invite=…` | HttpOnly cookie, set when the invitation is redeemed. The link opens in the language of the trainer; the switch on the page wins over it |
-| WebMCP | registered on `/agent` when the browser offers `document.modelContext` | same cookie |
+| WebMCP | registered on `/agent` when the browser offers `window.toolManager` (current draft) or `modelContext` on the document or navigator (earlier drafts) | same cookie |
 
 Tools and inputs: [tools.md](tools.md). Machine-readable: [openapi.json](openapi.json), or `/openapi.json` on a running server. Text for agents: `/agents.md`.
 
