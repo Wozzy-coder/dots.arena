@@ -8,7 +8,7 @@ This report is about the version with four islands and ten games, as of 27 Decem
 | Builds | `npm run build`, `npm run build:worker` | (final run) |
 | Rules, server and simulation | `npm test` | (final run) |
 | Browser tests, Node server | `npm run test:e2e` | (final run) |
-| Browser tests, Cloudflare build in its local runtime | `npm run test:e2e:worker` (without the files `panels` and `words`) | (final run) |
+| Browser tests, Cloudflare build in its local runtime | `npm run test:e2e:worker` (all files; the last part of `panels` starts a Node server of its own) | (final run) |
 | Upgrade: a database written by the first published version is opened by this one | `npx vitest run tests/upgrade.test.ts` | (final run) |
 | 30 simulated minutes of the demo | `npm run test:soak -- 30` | (final run) |
 | 5 real minutes of the demo in a browser, untouched | `npm run test:unattended` | (final run) |

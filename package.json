@@ -19,7 +19,7 @@
     "openapi": "tsx scripts/write-openapi.ts",
     "build:worker": "vite build && ARENA_TARGET=worker vite build --ssr src/worker/index.ts",
     "dev:worker": "wrangler dev --local",
-    "test:e2e:worker": "E2E_SERVER=worker playwright test --trace off online islands life local layout solo",
+    "test:e2e:worker": "npm run build && E2E_SERVER=worker playwright test --trace off",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
