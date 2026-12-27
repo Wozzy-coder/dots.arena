@@ -64,7 +64,7 @@ describe('programs that describe themselves', () => {
     expect(await platform(agent)).toBeNull(); const { client_id: _, ...bare } = code, used = proof(b.base, {}, true), tok = await form('/oauth/token', { ...bare, ...used }); expect(tok.status, JSON.stringify(tok.json)).toBe(200); expect(await platform(agent)).toMatchObject({ provider: 'muse', method: 'client_key' });
     const refresh = { grant_type: 'refresh_token', refresh_token: tok.json.refresh_token, client_id: id2 }; expect((await form('/oauth/token', refresh)).status).toBe(401); expect((await form('/oauth/token', { ...refresh, ...used })).status).toBe(401); expect((await form('/oauth/token', { ...refresh, ...proof() })).status).toBe(200);
     // What its trainer says stays what its trainer says.
-    await t.call('PATCH', `/api/trainer/agents/${agent}`, { provider: 'claude' }); expect((await http(b.base, 'GET', `/api/agents/${agent}`)).json.profile).toMatchObject({ provider: 'claude', proof: { provider: 'muse' } });
+    await t.call('PATCH', `/api/trainer/agents/${agent}`, { provider: 'claude' }); expect((await t.call('PATCH', `/api/trainer/agents/${agent}`, { paused: true })).status).toBe(422); expect((await http(b.base, 'GET', `/api/agents/${agent}`)).json.profile).toMatchObject({ provider: 'claude', proof: { provider: 'muse' } });
   });
 });
 
