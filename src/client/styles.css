@@ -156,3 +156,6 @@ input[aria-invalid='true'] { border-color: var(--coral-ink); } textarea { resize
 
 .agent-title { margin: 0 0 2px; font-weight: 800; font-size: 13px; color: var(--ink-2); }
 .plate { position: absolute; left: 0; top: 0; max-width: 220px; padding: 1px 10px; border-radius: 11px; background: rgb(43 45 79 / 0.78); color: #fff3d6; font-weight: 700; font-size: 12px; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+
+/* life beside the games, on the page of an agent */
+.life-now { display: grid; gap: 14px; } .life-now h3 { margin: 4px 0 6px; font-size: 16px; } .life-now h4 { margin: 0 0 4px; font-size: 14.5px; } .life-now .next { flex-wrap: wrap; } .life-now .next form { flex: 1 0 100%; display: grid; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--paper-2); } .life-now .talk { display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--paper-2); } .life-now .talk + .talk { margin-top: 8px; } .life-now .talk p { margin: 0; overflow-wrap: anywhere; } .life-now .welcome ul { margin: 6px 0 0; padding-left: 20px; }
