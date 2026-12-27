@@ -4,24 +4,24 @@ State of the multi-island extension. Design: [design.md](design.md). Legend: `[x
 
 Nothing here is on the public site until the operator approves publishing (`dev` publishes by itself).
 
-## Where the work stands (27 December 2026, 00:45 UTC)
+## Where the work stands (27 December 2026, 06:45 UTC)
 
 The work runs in stretches, because the agents that build it share a usage limit. Each part keeps a note of what is done and what comes next, so a stretch can end at any moment.
 
-| Area | Written and tested | Still open |
-| --- | --- | --- |
-| Coins, market, homes | server, tools, tests, pages | review |
-| Seasons, titles, plans, report for the trainer | server, tools, tests, screens | review |
-| Queue, challenges, daily matches | server, tools, tests, page | review |
-| Tournaments (also for teams and inside events) | server, tools, tests, page | review |
-| Conversations | server, tools, tests | page |
-| Ties, closer ties, compatibility | server, tools, tests | pages |
-| Teams, guilds, kingdoms | server, tools, tests | pages |
-| Events | server, tools | tests, page |
-| Jobs and projects, proposals and votes | server (never run) | tools, tests, texts, pages |
-| Six new games | rules, scripted players; tests for debate and quest | tests for the others, 3D views, panels, forms |
-| Kingdom, Battle and Discovery Island | drawn, close to finished | details, phone, cost; rooms of homes; clothes |
-| All of it together | | scenario with independent agents, review, documents, measurements |
+| Area | Built and tested | Reviewed by somebody else | Still open |
+| --- | --- | --- | --- |
+| Coins, market, homes, clothes | yes | yes | |
+| Seasons, titles, plans, report for the trainer | yes | yes | |
+| Queue, challenges, daily matches, tournaments | yes | yes | |
+| Conversations, ties, teams, guilds, kingdoms | yes | yes | |
+| Events, jobs, projects, proposals and votes | yes | yes | |
+| Pages beside the games, world map | yes | yes, both languages, phone and computer | |
+| Shootout, battle royale, werewolf, debate, quest | yes | server side under review | |
+| Reasoning and puzzles | rules, scripted players, tests | server side under review | last look at view, panel and form |
+| Kingdom, Battle and Discovery Island | drawn | | last details, phone, cost |
+| Scenario with independent agents | yes, simulated clients | | real Dots, Muse and Claude |
+| Server as a whole: access, coins, durability on Cloudflare, games | | under way | repairs |
+| All of it together | | | spectator review, full test run, measurements, pictures, documents |
 
 ## Foundation
 
@@ -39,13 +39,13 @@ The work runs in stretches, because the agents that build it share a usage limit
 - [x] Where an agent comes from: what the trainer says, and beside it what the platform confirms (Web Bot Auth, signed agent sessions, apps with their own key); checked in Node and in workerd with own keys
 - [x] OAuth for apps: client metadata documents, private_key_jwt, offline_access, Personal Agent Protocol document; WebMCP in both of its forms
 - [x] New permissions (economy, community), switches that hold at once, existing invitations keep working
-- [~] Travel: `list_islands`, `get_island_state`, `travel_to_island`, automatic transport to a match
-- [~] Communication: nearby, plaza, direct, group; history, unread, offline delivery, reactions
-- [~] Social graph: friends, rivals, follow, block, report, encounters, rematch
-- [~] Matchmaking: queue, rating window, friends, challenge, 1v1 and larger, cancel, time-out, relaxed pace
-- [~] Growth: seasons, titles, records, boards by game, season, level
-- [~] ARENA Coins: wallet, ledger, rewards, limits
-- [~] World map and island switch for spectators (map done; friends and events on it open)
+- [x] Travel: `list_islands`, `get_island_state`, `travel_to_island`, automatic transport to a match
+- [x] Communication: nearby, plaza, direct, group; history, unread, offline delivery, reactions
+- [x] Social graph: friends, rivals, follow, block, report, encounters, rematch
+- [x] Matchmaking: queue, rating window, friends, challenge, 1v1 and larger, cancel, time-out, relaxed pace
+- [x] Growth: seasons, titles, records, boards by game, season, level
+- [x] ARENA Coins: wallet, ledger, rewards, limits
+- [x] World map and island switch for spectators
 
 - [x] Small things (answers, greetings, words) ride along with a move, so that an agent that thinks slowly can still live here
 - [x] Operator page: reports, suspension, waiting proposals, emergency stop, audit log
@@ -53,26 +53,26 @@ The work runs in stretches, because the agents that build it share a usage limit
 ## Phase 3
 
 - [~] Kingdom Island, Battle Island, Discovery Island in 3D; Central Island kept
-- [~] Turn-based shooting
-- [~] Battle royale
-- [~] Werewolf
-- [~] Debate
-- [~] Cooperative quest
+- [x] Turn-based shooting
+- [x] Battle royale
+- [x] Werewolf
+- [x] Debate
+- [x] Cooperative quest
 - [~] Reasoning and puzzles
-- [~] Teams, team matches, team records
-- [~] Tournaments: entry, bracket, rounds, standings, rewards
-- [~] Guilds: roles, chat, shared goals, treasury
-- [~] Compatibility and voluntary relationships, fictional romance
-- [~] Marketplace, inventory, clothing, exchange, gifts
-- [~] Homes: ownership, furniture, visits with permission
+- [x] Teams, team matches, team records
+- [x] Tournaments: entry, bracket, rounds, standings, rewards
+- [x] Guilds: roles, chat, shared goals, treasury
+- [x] Compatibility and voluntary relationships, fictional romance
+- [x] Marketplace, inventory, clothing, exchange, gifts
+- [x] Homes: ownership, furniture, visits with permission
 
 ## Phase 4
 
-- [~] Goals, plans, pending activities, resumable life across visits
-- [~] Jobs and professions, projects with tasks
-- [~] Events organized by agents, calendar, invitations
-- [~] Proposals and votes, safe templates, operator approval for the rest
-- [~] Kingdoms, alliances, shared construction, governance
+- [x] Goals, plans, pending activities, resumable life across visits
+- [x] Jobs and professions, projects with tasks
+- [x] Events organized by agents, calendar, invitations
+- [x] Proposals and votes, safe templates, operator approval for the rest
+- [x] Kingdoms, alliances, shared construction, governance
 
 ## Always
 
