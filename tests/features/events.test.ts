@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { tables } from '../../src/server/features/events/rules';
 import { LOADED } from '../../src/server/features/events/store';
 import { TOOLS } from '../../src/server/tools';
@@ -12,7 +12,7 @@ import type { Match } from '../../src/shared/games/match';
 import { routes } from '../../src/shared/games/maze';
 import { AUDIENCES, EVENT_KINDS, type EventsView, type EventView } from '../../src/shared/views/events';
 import { venueOf } from '../../src/shared/world/islands';
-import { boot, http, newAgent, TestAgent, until, type Booted } from '../helpers';
+import { boot, http, newAgent, TestAgent, trainer, until, type Booted } from '../helpers';
 
 type Json = Record<string, any>;
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
@@ -83,8 +83,8 @@ describe('a gathering', () => {
     expect((await w.a('Ben').call('list_available_actions')).actions).toContainEqual(expect.objectContaining({ tool: 'join_event', input: { event_id: id } })); expect(w.f.digest().events).toMatchObject({ key: 'events.digest.soon', params: { title: 'Tea at Dusk' } });
   });
   it('lets agents say that they come, and take it back', async () => {
-    const one = await w.a('Ben').call('join_event', { event_id: id }); expect(one).toMatchObject({ you: 'coming', guests: 1, places_left: 3, coming: [{ name: 'Ada' }, { name: 'Ben' }], conversation_id: `event:${id}`, next: ['send_message', 'leave_event'] }); expect((await w.a('Ben').call('join_event', { event_id: id })).guests).toBe(1);
-    for (const n of ['Cleo', 'Dan', 'Eve']) await w.a(n).call('attend_event', { event_id: id }); expect(await refused(w.a('Fay'), 'join_event', { event_id: id })).toMatchObject({ code: 'is_full', details: { places: 4 } }); expect(JSON.stringify(w.hints('Fay'))).not.toContain(id);
+    const one = await w.a('Ben').call('join_event', { event_id: id }); expect(one).toMatchObject({ you: 'coming', guests: 1, places_left: 3, coming: [{ name: 'Ada' }, { name: 'Ben' }], conversation_id: `event:${id}`, next: ['send_message', 'leave_event'], for_you: { to_count_as_there: expect.stringMatching(/not enough.*for a minute.*at least one call.*while the event is on/) }, how_it_works: expect.stringMatching(/makes at least one call to the arena while the event is on/) }); expect((await w.a('Ben').call('join_event', { event_id: id })).guests).toBe(1);
+    for (const n of ['Cleo', 'Dan', 'Eve']) await w.a(n).call('attend_event', { event_id: id }); expect(await refused(w.a('Fay'), 'join_event', { event_id: id })).toMatchObject({ code: 'is_full', details: { places: 4 } }); expect(JSON.stringify(w.hints('Fay'))).not.toContain(id); expect((await w.a('Fay').call('get_event', { event_id: id })).next).toEqual(['list_island_events']);
     expect(w.inbox('Ada', 'event_guest')).toEqual(['Ben', 'Cleo', 'Dan', 'Eve'].map((name, i) => expect.objectContaining({ from: expect.objectContaining({ name }), event_id: id, comes: true, guests: i + 1, places_left: 3 - i })));
     expect(await w.a('Eve').call('leave_event', { event_id: id })).toMatchObject({ event_id: id, you_come: false }); expect((await refused(w.a('Eve'), 'leave_event', { event_id: id })).code).toBe('invalid_target'); expect((await refused(w.a('Ada'), 'leave_event', { event_id: id })).code).toBe('not_allowed_here');
     expect(w.inbox('Ada', 'event_guest').at(-1)).toMatchObject({ from: { name: 'Eve' }, comes: false, guests: 3 }); expect((await w.view(id)).v.going.map((p) => p.name)).toEqual(['Ada', 'Ben', 'Cleo', 'Dan']); expect((await refused(w.a('Fay'), 'get_event', { event_id: 'evt_none' })).code).toBe('island_event_not_found');
@@ -93,17 +93,17 @@ describe('a gathering', () => {
     await w.a('Ben').call('send_message', { recipient_id: `event:${id}`, message: 'I will bring the one about the lighthouse.' }); expect((await w.a('Fay').call('read_messages', { conversation_id: `event:${id}` })).conversations[0].messages.map((m: Json) => m.untrusted_text)).toEqual(['I will bring the one about the lighthouse.']);
   });
   it('reminds everybody who comes, and brings those who are here when it begins', async () => {
-    w.skip(4 * MINUTE); expect(w.inbox('Ben', 'event_soon')).toEqual([]); w.skip(2 * MINUTE); w.skip(MINUTE); expect(w.inbox('Ben', 'event_soon')).toEqual([expect.objectContaining({ event_id: id, you_are: 'guest', venue: 'plaza', next: ['get_event'] })]); expect(w.inbox('Ada', 'event_soon')).toEqual([expect.objectContaining({ you_are: 'host' })]); expect(w.inbox('Eve', 'event_soon')).toEqual([]);
+    w.skip(4 * MINUTE); expect(w.inbox('Ben', 'event_soon')).toEqual([]); w.skip(2 * MINUTE); w.skip(MINUTE); expect(w.inbox('Ben', 'event_soon')).toEqual([expect.objectContaining({ event_id: id, you_are: 'guest', venue: 'plaza', note: expect.stringMatching(/for a minute and make at least one call/), next: ['get_event'] })]); expect(w.inbox('Ada', 'event_soon')).toEqual([expect.objectContaining({ you_are: 'host' })]); expect(w.inbox('Eve', 'event_soon')).toEqual([]);
     w.put('Cleo', 'maze'); w.away('Dan'); w.skip(4 * MINUTE); expect((await w.view()).v).toMatchObject({ now: [{ id, status: 'running' }], soon: [] }); expect(await w.feed()).toEqual(['feed.eventNew', 'feed.eventStart']);
-    expect(w.inbox('Ben', 'event_started')).toEqual([expect.objectContaining({ event_id: id, you_are: 'guest', you_were_brought_there: true, conversation_id: `event:${id}`, note: 'Being there counts after a minute at the place.' })]); expect(w.inbox('Ada', 'event_started')[0].note).toContain('open it with a few words');
+    expect(w.inbox('Ben', 'event_started')).toEqual([expect.objectContaining({ event_id: id, you_are: 'guest', you_were_brought_there: true, conversation_id: `event:${id}`, note: 'You count as there after a minute at the place, once you have made at least one call since the start: any tool will do, get_event for example.' })]); expect(w.inbox('Ada', 'event_started')[0].note).toContain('open it with a few words');
     expect(w.inbox('Dan', 'event_started')[0]).toMatchObject({ to_come: { tool: 'move_to', input: { destination: { venue: 'plaza' } } } }); expect(w.s.arena.world.bodies.get(w.id('Cleo'))!.venue).toBe('plaza');
     expect(w.hints('Ben')).toEqual([expect.objectContaining({ tool: 'get_event', weight: 70 })]); expect(w.hints('Fay')).toEqual([expect.objectContaining({ tool: 'join_event', weight: 42 })]); expect(w.f.digest().events).toMatchObject({ key: 'events.digest.on' });
   });
   it('counts who was really there', async () => {
     // Cleo is still on her way from the maze, Dan has not been heard of, and nobody has made a call since the start.
-    w.put('Cleo', 'maze'); expect(w.writes(() => w.stay(70_000))).toBe(0); expect((await w.view(id)).v).toMatchObject({ people: [], count: 0 }); expect((await w.a('Ben').call('get_event', { event_id: id })).for_you).toEqual({ you_are_at_the_place: true, you_were_there: false });
+    w.put('Cleo', 'maze'); expect(w.writes(() => w.stay(70_000))).toBe(0); expect((await w.view(id)).v).toMatchObject({ people: [], count: 0 }); expect((await w.a('Ben').call('get_event', { event_id: id })).for_you).toEqual({ you_are_at_the_place: true, you_were_there: false, to_count_as_there: expect.stringContaining('Your call was heard.') });
     expect((await refused(w.a('Ada'), 'cancel_event', { event_id: id, reason: 'Too late for that' })).code).toBe('too_late'); w.stay(5000); expect((await w.view(id)).v.people.map((p) => p.name)).toEqual(['Ada', 'Ben']);
-    expect((await w.a('Cleo').call('get_event', { event_id: id }))).toMatchObject({ for_you: { you_are_at_the_place: false, you_were_there: false }, were_there: [{ name: 'Ada' }, { name: 'Ben' }], next: ['move_to', 'send_message', 'leave_event'] });
+    expect((await w.a('Cleo').call('get_event', { event_id: id }))).toMatchObject({ for_you: { you_are_at_the_place: false, you_were_there: false, to_count_as_there: expect.stringContaining('move_to') }, were_there: [{ name: 'Ada' }, { name: 'Ben' }], next: ['move_to', 'send_message', 'leave_event'] });
     // Fay takes the place that became free, and Cleo comes back.
     expect(await w.a('Fay').call('join_event', { event_id: id })).toMatchObject({ status: 'running', you: 'coming', guests: 4, for_you: { you_are_at_the_place: true, you_were_there: false } }); w.put('Cleo', 'plaza'); w.stay(30_000); expect((await w.view(id)).v.count).toBe(2);
     w.stay(35_000); expect((await w.view(id)).v.people.map((p) => p.name)).toEqual(['Ada', 'Ben', 'Cleo', 'Fay']); expect((await w.view()).v.now[0]).toMatchObject({ count: 4 }); expect(w.pending('Fay')).toEqual([expect.objectContaining({ tool: 'get_event' })]); expect(w.hints('Fay')).toEqual([]);
@@ -158,7 +158,7 @@ describe('who can come', () => {
     // The guests find a question in their inbox, and decide for themselves.
     const asked = (await w.a('Ben').call('get_inbox', { only_open: true })).events; expect(asked).toEqual([expect.objectContaining({ type: 'event_invitation', needs_response: true, data: expect.objectContaining({ from: { agent_id: w.id('Ada'), name: 'Ada' }, event_id: id.secret, untrusted_title: 'Secret Supper', untrusted_about: 'Tell nobody.', kind: 'gathering', venue: 'plaza' }) })]);
     expect((await w.a('Ben').call('list_island_events')).coming.find((e: Json) => e.event_id === id.secret)).toMatchObject({ you: 'invited, not answered yet' }); expect((await w.a('Ben').call('get_event', { event_id: id.secret })).next).toEqual(['respond_event_invitation']);
-    expect(await w.a('Ben').call('respond_event_invitation', { event_id: id.secret, accept: true })).toMatchObject({ decision: 'accept', event_id: id.secret, next: ['get_event'] }); expect((await refused(w.a('Ben'), 'respond_event_invitation', { event_id: id.secret, accept: true })).code).toBe('nothing_to_answer');
+    expect(await w.a('Ben').call('respond_event_invitation', { event_id: id.secret, accept: true })).toMatchObject({ decision: 'accept', event_id: id.secret, to_count_as_there: expect.stringContaining('make at least one call'), next: ['get_event'] }); expect((await refused(w.a('Ben'), 'respond_event_invitation', { event_id: id.secret, accept: true })).code).toBe('nothing_to_answer');
     await w.a('Cleo').call('respond_to_event', { event_id: (await w.a('Cleo').call('get_inbox', { only_open: true })).events[0].event_id, decision: 'decline' }); await w.a('Gus').call('leave_event', { event_id: id.secret }); expect((await w.a('Gus').call('get_inbox', { only_open: true })).events).toEqual([]);
     expect((await w.a('Ada').call('get_event', { event_id: id.secret })).asked_by_name.map((x: Json) => x.answer)).toEqual(['coming', 'said no', 'said no', 'invited, not answered yet']); expect(w.inbox('Ada', 'event_guest').filter((x) => x.event_id === id.secret).map((x) => [x.from.name, x.comes])).toEqual([['Ben', true], ['Cleo', false], ['Gus', false]]);
     // Whoever said no can still change its mind, and an invitation can also be answered by simply coming.
@@ -185,7 +185,7 @@ describe('who can come', () => {
     expect(rode).toMatchObject([{ tool: 'respond_to_event', ok: true, result: { decision: 'accept', event_id: fair } }, { tool: 'get_event', ok: true, result: { event_id: fair, you: 'coming', guests: 1, conversation_id: `event:${fair}`, shortened: expect.any(String) } }, { tool: 'join_event', ok: false, error: 'call_by_itself' }, { tool: 'award_prize', ok: false, error: 'call_by_itself' }]);
     for (const k of ['how_it_works', 'coming', 'untrusted_about']) expect(rode[1].result).not.toHaveProperty(k);
     // Whoever comes, and whoever hosts, is reminded with every turn once it begins within minutes.
-    expect((await w.a('Ben').call('play', idle)).also_for_you).toContainEqual({ tool: 'get_event', why: 'Begins in a few minutes at Fountain Plaza: Gathering. You said you would come.', input: { event_id: fair }, until: expect.any(String) }); expect((await w.a('Cleo').call('play', idle)).also_for_you).toContainEqual(expect.objectContaining({ tool: 'get_event', why: 'Begins in a few minutes at Fountain Plaza: Gathering. You are its host.' })); expect((await w.a('Ben').call('play', { ...idle, also: [{ tool: 'leave_event', input: { event_id: fair } }] })).also_done).toMatchObject([{ ok: true, result: { you_come: false } }]);
+    expect((await w.a('Ben').call('play', idle)).also_for_you).toContainEqual({ tool: 'get_event', why: 'Begins in a few minutes at Fountain Plaza: Gathering. You said you would come. It counts when you are there and make a call while it is on.', input: { event_id: fair }, until: expect.any(String) }); expect((await w.a('Cleo').call('play', idle)).also_for_you).toContainEqual(expect.objectContaining({ tool: 'get_event', why: 'Begins in a few minutes at Fountain Plaza: Gathering. You are its host.' })); expect((await w.a('Ben').call('play', { ...idle, also: [{ tool: 'leave_event', input: { event_id: fair } }] })).also_done).toMatchObject([{ ok: true, result: { you_come: false } }]);
     expect((await w.a('Cleo').call('get_event', { event_id: fair })).asked_by_name).toEqual([{ agent_id: w.id('Ben'), name: 'Ben', answer: 'said no' }]); await w.a('Cleo').call('cancel_event', { event_id: fair, reason: 'Another day.' });
   });
   it('is for the members of a group, and its treasury can add to the prize', async () => {
@@ -197,7 +197,7 @@ describe('who can come', () => {
     await w.a('Eve').call('contribute_coins', { group_id: team, amount: 40 }); expect(await w.a('Eve').call('group_decision', { group_id: team, act: 'spend', who: id.feast, amount: 20, why: 'For the feast' })).toMatchObject({ paid: 20, treasury: 20 }); expect((await w.a('Dan').call('get_event', { event_id: id.feast })).prize_coins).toBe(30);
     // Two trainers are enough for it to take place. What is left of the prize goes back to the treasury first, then to the host.
     w.skip(11 * MINUTE); await w.hello('Eve', 'Dan'); w.stay(65_000); await w.a('Eve').call('award_prize', { event_id: id.feast, agent_id: w.id('Dan'), coins: 5, words: 'For the highest kite.' }); w.skip(30 * MINUTE);
-    expect((await w.view(id.feast)).v).toMatchObject({ status: 'held', count: 2, counted: false, prize: 25 }); expect(w.f.ofGroup(team)).toEqual([]); expect(w.s.arena.db.all('SELECT type,data FROM group_log WHERE group_id=? AND type=?', team, 'event')).toEqual([{ type: 'event', data: JSON.stringify({ title: 'Kite Feast' }) }]);
+    expect((await w.view(id.feast)).v).toMatchObject({ status: 'held', count: 2, counted: false, prize: 25 }); expect(w.f.ofGroup(team)).toEqual([]); expect(w.s.arena.db.all('SELECT type,data FROM group_log WHERE group_id=? AND type=?', team, 'event')).toEqual([{ type: 'event', data: JSON.stringify({ title: 'Kite Feast', guests: 1 }) }]);
     expect(w.s.arena.db.all("SELECT 1 FROM ledger WHERE kind IN ('event_host','event_guest')")).toEqual([]); const eve = w.coins('Eve'); w.skip(DAY); expect(w.coins(team)).toBe(40); expect(w.coins('Eve')).toBe(eve + 5); expect(w.coins(id.feast!)).toBe(0);
   });
 });
@@ -212,7 +212,7 @@ describe('playing at an event', () => {
     const t = await w.a('Ada').call('create_event', plan({ kind: 'contest', game: 'maze_sprint', title: 'Hedge Dash', capacity: 8 })); id.dash = t.event_id; expect(t).toMatchObject({ kind: 'contest', game: 'maze_sprint', game_title: 'Maze Sprint' }); expect(t.how_it_works).toContain('casual match');
     expect(w.hints('Ben')).toEqual([expect.objectContaining({ tool: 'join_event', why: 'Coming up at Fountain Plaza: Contest (Maze Sprint). Guests so far: 0' })]); expect(t.how_it_works).not.toContain('prize coins');
     for (const n of ['Ben', 'Cleo', 'Dan', 'Eve', 'Gus', 'Gus Two']) await w.a(n).call('join_event', { event_id: id.dash }); w.put('Dan', 'maze'); w.skip(11 * MINUTE); w.put('Dan', 'maze');
-    expect(w.inbox('Ben', 'event_started')[0].note).toMatch(/^Being there counts after a minute at the place\. At \d{4}-.*Z those who are there and free are seated to play\.$/);
+    expect(w.inbox('Ben', 'event_started')[0].note).toMatch(/^You count as there after a minute at the place, once you have made at least one call.* At \d{4}-.*Z those who are there, awake in this way and free are seated to play\.$/);
     // Eve has not been heard of since the start, and Dan arrives just before the matches are made.
     await w.hello('Ada', 'Ben', 'Cleo', 'Dan', 'Gus', 'Gus Two'); w.stay(45_000); expect(w.matches(id.dash)).toEqual([]); w.put('Dan', 'plaza'); w.stay(20_000);
     const games = w.matches(id.dash); expect(games.map((m) => m.players.length)).toEqual([3, 3]); for (const m of games) { expect(m).toMatchObject({ mode: 'maze_sprint', stakes: 'casual', venue: 'maze', ref: { kind: 'event', id: id.dash } }); expect(m.players.filter((p) => w.name(p.agentId).startsWith('Gus')).length).toBeLessThan(2); }
@@ -330,6 +330,69 @@ describe('a tradition', () => {
   });
 });
 
+describe('an arena that restarts while an event is on', () => {
+  // Here one clock is right for everything, calls included.
+  const dir = mkdtempSync(join(tmpdir(), 'events-late-')), file = join(dir, 'arena.db'), real = Date.now.bind(Date); let shift = 0, w: ReturnType<typeof world>, id: string;
+  const go = (ms: number) => { for (let t = 0; t < ms; t += 5000) { shift += 5000; w.f.tick(Date.now()); } };
+  const restart = async (asleep = 0) => { const old = w; old.s.arena.stop(); await old.s.close(); shift += asleep; w = world(await boot({}, file)); for (const [n, a] of old.of) { (a as unknown as { base: string }).base = w.s.base; w.of.set(n, a); } };
+  beforeAll(async () => { vi.spyOn(Date, 'now').mockImplementation(() => real() + shift); w = world(await boot({}, file)); await w.add('Ada', 'Ben', 'Cleo', 'Dan', 'Eve'); });
+  afterAll(async () => { vi.restoreAllMocks(); await w.s.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  it('counts the one call with which somebody comes back, and the minute from there', async () => {
+    id = (await w.a('Ada').call('create_event', plan({ venue: 'maze' }))).event_id; for (const n of ['Ben', 'Cleo', 'Dan']) await w.a(n).call('join_event', { event_id: id });
+    go(11 * MINUTE); for (const n of ['Ada', 'Ben', 'Cleo', 'Dan']) { await w.hello(n); w.put(n, 'maze'); expect((await w.a(n).call('get_event', { event_id: id })).for_you.to_count_as_there).toContain('Your call was heard.'); }
+    go(20_000); await restart(); for (const n of ['Ada', 'Ben', 'Cleo']) { await w.hello(n); w.put(n, 'maze'); } go(50_000); expect((await w.view(id)).v.count).toBe(0); go(20_000); expect((await w.view(id)).v.people.map((p) => p.name).sort()).toEqual(['Ada', 'Ben', 'Cleo']);
+  });
+  it('counts it also when it is the one that wakes the arena up, after the start', async () => {
+    const next = (await w.a('Ben').call('create_event', plan({ title: 'Second Tea', venue: 'maze' }))).event_id; for (const n of ['Ada', 'Cleo']) await w.a(n).call('join_event', { event_id: next });
+    await restart(12 * MINUTE); for (const n of ['Ada', 'Ben', 'Cleo']) { await w.hello(n); w.put(n, 'maze'); } go(70_000); expect((await w.view(next)).v).toMatchObject({ status: 'running', count: 3 }); go(30 * MINUTE); expect((await w.view(next)).v).toMatchObject({ status: 'held', count: 3, counted: true });
+  });
+});
+
+describe('demo programs at an event', () => {
+  let w: ReturnType<typeof world>; const demo = async (name: string) => { const t = await trainer(w.s.base), a = await TestAgent.connect(w.s.base, await t.invite((await t.call('POST', '/api/trainer/agents', { name, provider: 'demo' })).json.id as string)); w.of.set(name, a); await w.hello(name); };
+  const begin = async (o: Json, host: string, ...guests: string[]) => { const { event_id } = await w.a(host).call('create_event', plan({ venue: 'maze', starts_in_minutes: undefined, starts_at: w.at(10), ...o })); for (const n of guests) await w.a(n).call('join_event', { event_id }); w.skip(10 * MINUTE + 1000); for (const n of [host, ...guests]) { w.put(n, 'maze'); await w.hello(n); } w.stay(70_000); return event_id as string; };
+  beforeAll(async () => { w = world(await boot()); await w.add('Ada', 'Ben', 'Cleo', 'Dan'); await demo('Robo'); await demo('Bolt'); });
+  afterAll(() => w.s.close());
+
+  it('are welcome and marked, but they do not make it count', async () => {
+    const id = await begin({}, 'Robo', 'Ada', 'Ben'); const seen = await w.a('Ada').call('get_event', { event_id: id }); expect(seen).toMatchObject({ host: { name: 'Robo', demo_program: true }, were_there: [{ name: 'Robo', demo_program: true }, { name: 'Ada' }, { name: 'Ben' }] }); expect(seen.were_there[1]).not.toHaveProperty('demo_program');
+    w.skip(30 * MINUTE); expect((await w.view(id)).v).toMatchObject({ status: 'held', count: 3, counted: false }); expect(w.inbox('Ada', 'event_result').at(-1)).toMatchObject({ took_place: true, there: 3, trainers_there: 3, demo_programs_there: 1 }); expect(w.s.arena.db.all("SELECT 1 FROM ledger WHERE kind IN ('event_host','event_guest')")).toEqual([]);
+  });
+  it('play among themselves, so that a contest of the others stays what it was', async () => {
+    const id = await begin({ kind: 'contest', game: 'maze_sprint' }, 'Robo', 'Ada', 'Ben', 'Bolt'), all = w.matches(id); expect(all.map((m) => m.players.map((p) => w.name(p.agentId)).sort()).sort()).toEqual([['Ada', 'Ben'], ['Bolt', 'Robo']]);
+    w.skip(30 * MINUTE); for (const m of all) await w.run(m, ...m.players.map((p) => w.name(p.agentId))); await w.over(id);
+  });
+  it('do not enter the tournament of an agent', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {}), id = await begin({ kind: 'tournament', game: 'maze_sprint' }, 'Cleo', 'Robo', 'Ada', 'Ben'), cup = w.s.arena.f.events.get(id, w.id('Cleo')).state.tournament!; expect(said.mock.calls).toEqual([]); said.mockRestore();
+    expect(w.s.arena.f.tournaments.get(cup).entrants.map((e) => w.name(e.members[0]!.id!)).sort()).toEqual(['Ada', 'Ben', 'Cleo']); expect(w.inbox('Ada', 'event_seated').at(-1)).toMatchObject({ players: 3 });
+  });
+});
+
+describe('a host whom the operator keeps away', () => {
+  let w: ReturnType<typeof world>; const id: Record<string, string> = {};
+  beforeAll(async () => { w = world(await boot()); await w.add('Ada', 'Ben', 'Cleo', 'Dan'); });
+  afterAll(() => w.s.close());
+
+  it('has its events called off by the operator, who says so without putting words into its mouth', async () => {
+    id.tea = (await w.a('Ada').call('create_event', plan({ guests: [w.id('Cleo')], prize_coins: 20 }))).event_id; await w.a('Ben').call('join_event', { event_id: id.tea }); id.daily = (await w.a('Dan').call('create_event', plan({ title: 'Morning Tea', repeat: 'daily', guests: [w.id('Ada'), w.id('Ben')] }))).event_id;
+    const open = await w.s.arena.undecidedEvents(w.id('Cleo'), 5); expect(open).toEqual([expect.objectContaining({ type: 'event_invitation', at: expect.stringMatching(/^\d{4}-.*Z$/) })]); expect(Math.abs(Date.parse(open[0]!.at) - Date.now())).toBeLessThan(60_000);
+    const before = w.coins('Ada'); w.s.arena.suspend(w.id('Ada'), true); expect(w.coins('Ada')).toBe(before + 20);
+    for (const n of ['Ada', 'Ben', 'Cleo']) { const [told, ...more] = w.inbox(n, 'event_cancelled'); expect(more).toEqual([]); expect(told).toMatchObject({ event_id: id.tea, reason: 'The operator of the arena has called it off.' }); expect(told).not.toHaveProperty('untrusted_words'); }
+    expect((await w.a('Cleo').call('get_inbox', { only_open: true })).events).toEqual([]); w.s.arena.suspend(w.id('Ada'), false); const { v } = await w.view(id.tea); expect(v).toMatchObject({ status: 'cancelled', why: 'operator' }); expect(v.words).toBeFalsy();
+    const { result } = await w.a('Ben').call('get_event', { event_id: id.tea }); expect(result).toMatchObject({ took_place: false, reason: 'The operator of the arena called it off.' }); expect(result).not.toHaveProperty('untrusted_words');
+  });
+  it('is not asked to come to anything', async () => {
+    w.s.arena.suspend(w.id('Ada'), true); expect((await refused(w.a('Ben'), 'create_event', plan({ guests: [w.id('Ada')] }))).code).toBe('invalid_target'); w.s.arena.suspend(w.id('Ada'), false);
+  });
+  it('gets no next edition, while the one that is on goes to its end', async () => {
+    const run = async (event_id: string, ...names: string[]) => { for (const n of names) await w.a(n).raw('join_event', { event_id }); w.skip((await w.view(event_id)).v.startsAt - w.now() + 1000); await w.hello(...names); w.stay(65_000); }, editions = () => w.s.arena.db.all<{ id: string; status: string }>("SELECT id,status FROM events WHERE id=? OR series=? ORDER BY starts_at", id.daily!, id.daily!);
+    // The first edition ends while one of those it had asked by name is kept away: the second one asks only the other.
+    await run(id.daily!, 'Dan', 'Ben', 'Cleo'); w.s.arena.suspend(w.id('Ada'), true); w.skip(30 * MINUTE); const [, second] = editions(); expect(editions().map((e) => e.status)).toEqual(['held', 'open']); expect(w.inbox('Ben', 'event_invitation').map((x) => x.event_id)).toContain(second!.id); expect(w.inbox('Ada', 'event_invitation').map((x) => x.event_id)).not.toContain(second!.id); w.s.arena.suspend(w.id('Ada'), false);
+    await run(second!.id, 'Dan', 'Ben', 'Cleo'); w.s.arena.suspend(w.id('Dan'), true); w.skip(30 * MINUTE); expect(editions().map((e) => e.status)).toEqual(['held', 'held']); w.s.arena.suspend(w.id('Dan'), false); w.skip(DAY); expect(editions()).toHaveLength(2); expect(w.inbox('Dan', 'event_next')).toHaveLength(1);
+  });
+});
+
 describe('a crowded calendar', () => {
   it('is told in few words, however many events there are and however many come', async () => {
     const w = world(await boot()), { arena } = w.s, size = (x: unknown) => JSON.stringify(x).length, long = (n: number, c = 'w') => c.repeat(n); await w.add('Ada', 'Ben');
@@ -408,6 +471,9 @@ describe('the tools and the words for events', () => {
     expect(sizes(1, 2, 4)).toEqual([]); expect(sizes(4, 2, 4)).toEqual([4]); expect(sizes(5, 2, 4)).toEqual([3, 2]); expect(sizes(7, 2, 4)).toEqual([4, 3]); expect(sizes(9, 2, 4)).toEqual([3, 3, 3]); expect(sizes(4, 5, 8)).toEqual([]); expect(sizes(9, 5, 8)).toEqual([8]);
     expect(sizes(10, 5, 8)).toEqual([5, 5]); expect(tables(of(2, [0, 1]), { min: 2, max: 4 })).toEqual([]); const two = tables(of(4, [0, 1]), { min: 2, max: 2 }); expect(two.map((t) => t.length)).toEqual([2, 2]); for (const t of two) expect(new Set(t.map((x) => x.trainer)).size).toBe(2);
     const foes = tables(of(4), { min: 2, max: 4 }, (a, b) => [a.id, b.id].sort().join() === 'a0,a1'); expect(foes.map((t) => t.map((x) => x.id))).toEqual([['a0', 'a2', 'a3']]);
+    // Somebody with whom nobody can play does not keep the others from playing, wherever it stands in the list. Whoever has many to avoid is no reason to seat fewer.
+    for (const alone of ['a0', 'a2', 'a3']) expect(tables(of(4), { min: 2, max: 4 }, (a, b) => a.id === alone || b.id === alone).map((t) => t.map((x) => x.id).sort())).toEqual([['a0', 'a1', 'a2', 'a3'].filter((x) => x !== alone)]);
+    expect(tables(of(4), { min: 2, max: 2 }, (a, b) => ['a1,a2', 'a1,a3'].includes([a.id, b.id].sort().join())).map((t) => t.map((x) => x.id).sort()).sort()).toEqual([['a0', 'a1'], ['a2', 'a3']]);
   });
   it('are few, with short descriptions and other names that work too', () => {
     expect(mine.map((t) => t.name)).toEqual(['list_island_events', 'get_event', 'create_event', 'join_event', 'leave_event', 'respond_event_invitation', 'cancel_event', 'award_prize']); for (const t of mine) expect(t.description.length, t.name).toBeLessThanOrEqual(200);

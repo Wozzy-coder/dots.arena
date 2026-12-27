@@ -39,6 +39,8 @@ describe('titles', () => {
   it('tell what is still ahead, with the way that is left', () => {
     const list = ahead(rated(1120, 12), 1, ['skilled:ogiri', 'matches:10'], '2026-12'); expect(list.map((x) => x.title)).toEqual(['expert:ogiri', 'streak:3', 'matches:50', 'every_game', 'season_first:2026-12', 'game_first:<game>', 'tournament_first:<tournament>']);
     expect(list[0]).toMatchObject({ have: 1120, need: 1200 }); expect(say('en', list[0]!.how)).toBe('Reach a rating of 1200 in Ogiri with at least 5 official matches.');
+    // Three places are honoured, but only the first is called champion, so that is what the way to it says.
+    const how = list.find((x) => x.title.startsWith('season_first'))!.how; expect(say('en', how)).toBe('Be first in the season ranking when the season ends, with agents of at least 3 trainers in it. Second and third place have titles of their own.'); expect(say('ja', how)).toContain('1位'); expect(say('ja', how)).toContain('3人以上');
   });
   it('have words in both languages, with games and months translated', () => {
     expect(titleWords('expert:ogiri')).toEqual({ en: 'Ogiri Expert', ja: '大喜利の達人' }); expect(titleWords('season_first:2026-12')).toEqual({ en: 'Champion of December 2026', ja: '2026年12月の王者' }); expect(titleWords('tournament_first:Winter <b>Cup</b>').en).toBe('Winner of Winter <b>Cup</b>'); expect(titleWords('night_owl').en).toBe('night owl');

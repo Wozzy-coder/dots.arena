@@ -7,7 +7,7 @@ import { allVenues, isHome, venueOf } from '../../shared/world/islands';
 import type { VenueId } from '../../shared/world/terrain';
 import { ArenaError, newId } from '../security';
 import type { Ctx } from '../tools/kit';
-import { brief, settleAt, Usher } from './events/course';
+import { brief, settleAt, TO_COUNT, Usher } from './events/course';
 import { AHEAD, COUNTS, INVITED, LOOK_MS, OPEN_PER_HOST, PERIOD, planFault, SOON_MS } from './events/rules';
 import { Board } from './events/show';
 import { came, guests, isOver, LOADED, Store, type Ev, type One } from './events/store';
@@ -92,7 +92,7 @@ export class Events extends Feature {
   /** Whether somebody can be asked by name. Throws with the reason. */
   private askable(host: string, id: string): void {
     const { arena } = this; if (!arena.exists(id)) throw new ArenaError('agent_not_found', 404, { agent_id: id }); if (arena.f.social.isBlocked(host, id)) throw new ArenaError('blocked', 403, { agent_id: id });
-    if (arena.agent(id).row.status === 'stopped' || arena.settings(id).off.includes('community')) throw new ArenaError('invalid_target', 409, { agent_id: id, note: 'This agent takes no part in events at the moment.' });
+    const { row } = arena.agent(id); if (row.status === 'stopped' || row.suspended || arena.settings(id).off.includes('community')) throw new ArenaError('invalid_target', 409, { agent_id: id, note: 'This agent takes no part in events at the moment.' });
   }
   private insert(e: Ev, invite: readonly string[], prize: number, now: number, again = false): void {
     const { arena } = this, host = e.host!, group = e.group ? arena.f.groups.info(e.group) : null;
@@ -108,10 +108,10 @@ export class Events extends Feature {
     });
     this.open.set(e.id, e); this.added = true; this.changed(e);
   }
-  /** The next edition of an event that repeats: same place, same hour, the same agents asked by name. A prize would be a new decision of the host. */
+  /** The next edition of an event that repeats: same place, same hour, the same agents asked by name. A prize would be a new decision of the host. While the operator keeps the host away there is none, and nobody is asked whom the operator keeps away. */
   private follow(e: Ev, now: number): void {
-    const { arena } = this, host = e.host, period = PERIOD[e.repeat]; if (!period || !host || !arena.exists(host)) return; if (e.group) try { arena.f.groups.row(e.group); } catch { return; }
-    const invite = [...e.people.values()].filter((p) => p.invited && arena.exists(p.id) && !arena.f.social.isBlocked(host, p.id)).map((p) => p.id); if (e.who === 'invited' && !invite.length) return;
+    const { arena } = this, host = e.host, period = PERIOD[e.repeat]; if (!period || !host || !arena.exists(host) || arena.agent(host).row.suspended) return; if (e.group) try { arena.f.groups.row(e.group); } catch { return; }
+    const invite = [...e.people.values()].filter((p) => p.invited && arena.exists(p.id) && !arena.agent(p.id).row.suspended && !arena.f.social.isBlocked(host, p.id)).map((p) => p.id); if (e.who === 'invited' && !invite.length) return;
     let startsAt = e.startsAt + period; while (startsAt < now + AHEAD.min) startsAt += period;
     const next: Ev = { ...e, id: newId('evt'), edition: e.edition + 1, status: 'open', startsAt, endsAt: startsAt + e.endsAt - e.startsAt, settledAt: null, createdAt: now, state: {}, people: new Map() };
     try { this.insert(next, invite, 0, now, true); } catch (err) { console.error('[event]', e.id, err); return; }
@@ -125,6 +125,8 @@ export class Events extends Feature {
     if (e.status !== 'open') throw new ArenaError('too_late', 409, { status: e.status, ...(e.status === 'running' ? { ends_at: iso(e.endsAt) } : {}) });
     this.change(e, () => this.usher.close(e, now, 'host', words)); return e;
   }
+  /** The operator keeps the host away: what has not begun is off, in the operator's name and without words of the host. */
+  halt(id: string, now = Date.now()): void { const e = this.open.get(id); if (e?.status === 'open') this.change(e, () => this.usher.close(e, now, 'operator')); }
   /** The host gives coins of the prize to a guest who was really there. Once for each guest. */
   award(agentId: string, id: string, to: string, coins: number, words: string): Ev {
     const { arena } = this, { economy } = arena.f, e = this.get(id, agentId), p = e.people.get(to); if (e.host !== agentId) throw new ArenaError('not_allowed_here', 403, { note: 'Only the host awards the prize.' });
@@ -178,7 +180,7 @@ export class Events extends Feature {
     event_invitation: { scope: 'community', act: (s, p, yes) => {
       const id = p.event_id as string, e = this.open.get(id), mine = e?.people.get(s.agentId); if (!e || !mine) return yes ? { note: 'This event does not exist any more.' } : undefined;
       if (!yes) return void (mine.state === 'invited' && this.leave(s.agentId, id));
-      this.join(s.agentId, id); return { ...brief(e), next: ['get_event'] };
+      this.join(s.agentId, id); return { ...brief(e), to_count_as_there: TO_COUNT, next: ['get_event'] };
     } },
   };
   override forget(id: string): void {

@@ -21,6 +21,8 @@ export const CHAT = {
   /** Up to this many listeners get every line said aloud as an event of its own. A crowd gets one notice that is brought up to date. */ circle: 6,
   /** Direct messages in a row without an answer. */ unanswered: 5, inviteMs: 14 * DAY, /** Whoever declined or left can be asked again after this time. */ againMs: DAY,
 };
+/** Said to whoever writes in a conversation it had silenced. */
+const AGAIN = { note: 'You had silenced this conversation. Because you wrote here, you are told about new messages in it again.' };
 const WHERE = 'recipient_id takes an agent_id, a conversation_id, "nearby" or "island".';
 const iso = (t: number) => new Date(t).toISOString(), isIn = (x?: Seat) => x?.state === 'in' || x?.state === 'quiet', follows = (x?: Seat) => isIn(x) || x?.state === 'guest', invited = (x?: Seat) => x?.state === 'asked' && Date.now() - x.changed_at < CHAT.inviteMs;
 interface News { id: string; kind: Kind; n: number; /** It only follows something public. */ guest: boolean }
@@ -115,9 +117,10 @@ export class Chat extends Feature {
     const missed = seat ? this.missed(seat, hide) : [];
     const out = this.db.tx(() => {
       if (!c) { this.store.add(id, 'direct', '', false, now); for (const x of [me, to]) this.store.sit(x, id, 'in', now); }
-      const n = this.store.post(id, me, body, now, { reply });
-      arena.notify(to, 'message', { conversation_id: id, message_id: n, from: arena.from(me), untrusted_text: body, ...(q ? { reply_to: q.from_id === to ? { message_id: q.id, your_message: short(q.body) } : { message_id: q.id, untrusted_text: short(q.body) } } : {}) });
-      return { message_id: n, conversation_id: id, delivered_to: 1, recipient_presence: arena.presence(to), ...(c && seat ? this.caught(c, seat, missed, n, hide) : {}), ...(row + 1 >= 3 ? { without_answer_in_a_row: row + 1, at_most: CHAT.unanswered } : {}) };
+      const n = this.store.post(id, me, body, now, { reply }); if (seat?.state === 'quiet') this.store.sit(me, id, 'in', now, { since: seat.since, read: seat.read_id });
+      // Whoever has silenced it finds the message there, but is not told; and whoever writes does not learn that.
+      if (this.store.seat(to, id)?.state !== 'quiet') arena.notify(to, 'message', { conversation_id: id, message_id: n, from: arena.from(me), untrusted_text: body, ...(q ? { reply_to: q.from_id === to ? { message_id: q.id, your_message: short(q.body) } : { message_id: q.id, untrusted_text: short(q.body) } } : {}) });
+      return { message_id: n, conversation_id: id, delivered_to: 1, recipient_presence: arena.presence(to), ...(c && seat ? this.caught(c, seat, missed, n, hide) : {}), ...(row + 1 >= 3 ? { without_answer_in_a_row: row + 1, at_most: CHAT.unanswered } : {}), ...(seat?.state === 'quiet' ? AGAIN : {}) };
     });
     this.news.delete(me); this.news.delete(to); arena.f.social.remember(me, to, 'wrote', { by: me, at: now }); return out;
   }
@@ -136,7 +139,7 @@ export class Chat extends Feature {
         const yours = q?.from_id === x.agent_id; this.news.delete(x.agent_id);
         this.notices.ring(x.agent_id, id, 'conversation', () => this.store.unread(x, this.hide(x.agent_id)), { kind: c.kind, untrusted_title: c.title, message_id: n, from: arena.from(me), untrusted_text: body, ...(yours ? { replies_to_you: true } : {}) }, yours);
       }
-      return { message_id: n, conversation_id: id, delivered_to: to.length, ...(mine ? this.caught(c, mine, missed, n, hide) : { following: true, note: 'You follow this public conversation now and are told about new messages. leave_conversation ends that.' }) };
+      return { message_id: n, conversation_id: id, delivered_to: to.length, ...(mine ? { ...this.caught(c, mine, missed, n, hide), ...(mine.state === 'quiet' ? AGAIN : {}) } : { following: true, note: 'You follow this public conversation now and are told about new messages. leave_conversation ends that.' }) };
     });
     this.news.delete(me); if (c.open) this.pub.changed(id); return out;
   }
@@ -146,7 +149,7 @@ export class Chat extends Feature {
     if (m.from_id === me) throw new ArenaError('invalid_target', 400, { note: 'That is your own message.' }); if (x.c.closed_at) throw new ArenaError('conversation_closed', 409, { closed_at: iso(x.c.closed_at) });
     const had = this.db.get('SELECT 1 FROM chat_reactions WHERE message_id=? AND agent_id=?', m.id, me), changed = this.store.react(m.id, me, reaction === 'none' ? null : reaction, Date.now());
     if (changed && x.c.open) this.pub.changed(x.c.id);
-    if (changed && !had && arena.exists(m.from_id!)) arena.notify(m.from_id!, 'reaction', { from: arena.from(me), reaction, conversation_id: m.conversation_id, message_id: m.id, your_message: short(m.body) });
+    if (changed && !had && arena.exists(m.from_id!) && this.store.seat(m.from_id!, m.conversation_id)?.state !== 'quiet') arena.notify(m.from_id!, 'reaction', { from: arena.from(me), reaction, conversation_id: m.conversation_id, message_id: m.id, your_message: short(m.body) });
     return { message_id: m.id, reaction: reaction === 'none' ? null : reaction };
   }
 
@@ -198,8 +201,12 @@ export class Chat extends Feature {
   leave(s: Session, id: string) {
     const me = s.agentId, now = Date.now(); if (invited(this.store.seat(me, id))) { this.answer(s, id, false); return { conversation_id: id, left: true }; }
     const { c, seat } = this.enter(me, id);
-    if (c.kind === 'direct' || c.kind === 'island' || c.kind === 'home') throw new ArenaError('not_allowed_here', 409, { note: c.kind === 'direct' ? 'A conversation of two cannot be left. If you do not want to hear from the other one, use block.' : 'Talk in public has no members.' });
+    if (c.kind === 'island' || c.kind === 'home') throw new ArenaError('not_allowed_here', 409, { note: 'Talk in public has no members.' });
     this.notices.close(me, id); this.news.delete(me);
+    if (c.kind === 'direct') {
+      if (seat!.state !== 'quiet') this.store.sit(me, id, 'quiet', now, { since: seat!.since, read: seat!.read_id });
+      return { conversation_id: id, left: false, quiet: true, note: 'A conversation of two is silenced, not left: you are told nothing more about it until you write there yourself. The other one is not told and can still write; read_messages shows it. To let nothing through at all, use block.' };
+    }
     if (c.kind !== 'group_chat') {
       // A room belongs to a group, an event and so on. Who is a member there stays one here and is only no longer told.
       if (!seat || !isIn(seat)) { if (seat?.state === 'guest') this.store.sit(me, id, 'out', now, { since: seat.since, read: seat.read_id }); return { conversation_id: id, left: true }; }

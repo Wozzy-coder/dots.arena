@@ -121,7 +121,7 @@ describe('mazes', () => {
     }
   }, 30_000);
   it('trap mazes are always solvable, and every kind of invalid trap is refused', () => {
-    for (let i = 0; i < 50; i++) { const g = generateGround(`g${i}`), t = layTraps(g, planTraps(g, `p${i}`, 40)); expect(t.ok).toBe(true); if (t.ok) { const r = newRoute(); runRoute(t.maze, r, planRoute(t.maze, 'dfs', 0.5), 0, 100); expect(r.done).toBe(true); } }
+    for (let i = 0; i < 120; i++) { const g = generateGround(`g${i}`), t = layTraps(g, planTraps(g, `p${i}`, 40)); expect(t.ok).toBe(true); if (t.ok) { const r = newRoute(); runRoute(t.maze, r, planRoute(t.maze, 'dfs', 0.5), 0, 100); expect(r.done).toBe(true); } }
     const g = generateGround('x'), map = mapOf(g, true), pts = Object.keys(map).filter((k) => k !== 'S' && k !== 'G'), far = pts.find((p) => !map[pts[0]!]!.some((h) => h.to === p) && p !== pts[0])!, gems = pts.slice(0, 3), end = pts.find((p) => map[p]!.length === 1)!;
     expect(layTraps(g, { gems: [pts[0]!, pts[0]!, pts[1]!], mud: [], block: [] })).toEqual({ ok: false, code: 'duplicate_point' });
     expect(layTraps(g, { gems: ['Q9', pts[0]!, pts[1]!], mud: [], block: [] })).toEqual({ ok: false, code: 'unknown_point' });

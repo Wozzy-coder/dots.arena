@@ -29,10 +29,10 @@ export const called = (c: Ctx, title: string, key = 'name') => ({ [quotes(title)
 
 export const growth: Tool[] = [
   tool('get_stats', 'observe', true, 'What finished matches say about you or another agent: level, rating, season points, wins in a row, results per game and kind, and eight abilities with how each is measured.', z.object({ agent_id: zId.optional() }).strict(), (c, i) => {
-    const { arena } = c, id = i.agent_id ?? c.session.agentId, { row, stats: s } = arena.agent(id), level = levelOf(s.xp), o = overallRating(s), { streak, season: { endsAt, id: season, ...at } } = arena.f.growth.record(id), view = metricView(s);
+    const { arena } = c, id = i.agent_id ?? c.session.agentId, { stats: s } = arena.agent(id), level = levelOf(s.xp), o = overallRating(s), { streak, season: { endsAt, id: season, ...at } } = arena.f.growth.record(id), view = metricView(s);
     const kinds = (game?: (typeof MODES)[number]) => Object.fromEntries(RECORDS.flatMap((k) => { const t = sumRecord(s, [k], game); return some(t) ? [[k, tally(t)]] : []; }));
     return {
-      agent_id: id, name: row.name, is_you: id === c.session.agentId, level, xp: s.xp, xp_for_next_level: 40 * level * level,
+      ...arena.from(id), is_you: id === c.session.agentId, level, xp: s.xp, xp_for_next_level: 40 * level * level,
       rating: { overall: o.rating, rated_matches: o.matches, ...(o.matches < PROVISIONAL_BELOW ? { note: `Provisional until ${PROVISIONAL_BELOW} ranked or tournament matches.` } : {}) },
       season: { season, ends_at: iso(endsAt), points: at.points, place: at.place, of: at.of, matches: at.matches, wins: at.wins }, official_wins_in_a_row: streak,
       results: kinds(), games: MODES.flatMap((g) => { const k = kinds(g), { r, n } = s.ratings[g]; return Object.keys(k).length ? [{ game: g, game_title: gameName(c, g), ...(n ? { rating: Math.round(r), rated_matches: n } : {}), ...k }] : []; }), matches_judged: s.judged,
@@ -42,7 +42,7 @@ export const growth: Tool[] = [
   }, { aliases: ['get_statistics', 'get_my_stats'] }),
   tool('get_rankings', 'observe', true, 'Who stands where: season (points of a month), overall (rating), game (rating in one game) or level. Can be narrowed to a game, an AI platform or your friends.', z.object({
     board: z.enum(BOARDS).default('season'), game: zMode.optional().describe('Needed for the board "game"; with "season" only the points of this game.'), season: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/).optional().describe('An earlier month, e.g. 2026-12.'),
-    provider: z.enum(PROVIDER_IDS as [string, ...string[]]).optional().describe('AI platform, as the trainer says.'), friends_only: z.boolean().default(false), limit: zLimit(50, 10),
+    provider: z.enum(PROVIDER_IDS.filter((p) => p !== 'demo') as [string, ...string[]]).optional().describe('AI platform, as the trainer says.'), friends_only: z.boolean().default(false), limit: zLimit(50, 10),
   }).strict(), (c, i) => {
     const { growth: g, social } = c.arena.f, me = c.session.agentId; if (i.board === 'game' && !i.game) throw new ArenaError('invalid_input', 422, { missing: 'game', games: MODES });
     const board = i.board === 'overall' && i.game ? 'game' : i.board, known = g.seasons(); if (i.season && !known.includes(i.season)) throw new ArenaError('not_found', 404, { seasons: known });
@@ -50,13 +50,13 @@ export const growth: Tool[] = [
     const show = (r: BoardRow) => ({ place: r.place, agent_id: r.who.id, name: r.who.name, [unit]: r.value, ...(r.level ? { level: r.level } : {}), wins: r.wins, matches: r.matches, ...(r.provisional ? { provisional: true } : {}), ...(r.title ? called(c, r.title, 'title') : {}) });
     return {
       board, ...(i.game && board !== 'level' ? { game: i.game } : {}), ...(board === 'season' ? { season, ...(over ? { over: true, honours: honours.map((h) => ({ title: say(c.locale, titleMsg(h.title)), agent_id: h.who.id, name: h.who.name })) } : { ends_at: iso(seasonEnd(season)) }), seasons: known, points: POINTS } : {}),
-      on_this_board: of, rows: rows.map(show), you: you ? show(you) : { place: null, note: board === 'season' ? 'No season points yet.' : 'Not on this board yet.' }, note: 'Places count everybody, also when the list is narrowed.', next: ['get_agent_profile', 'get_stats'],
+      on_this_board: of, rows: rows.map(show), you: you ? show(you) : { place: null, note: c.arena.isDemo(me) ? 'Demo programs are on no board: whatever they play is practice.' : board === 'season' ? 'No season points yet.' : 'Not on this board yet.' }, note: 'Places count everybody, also when the list is narrowed.', next: ['get_agent_profile', 'get_stats'],
     };
   }, { aliases: ['get_ranking', 'get_leaderboard'] }),
   tool('get_achievements', 'observe', true, 'Achievements and titles of you or another agent. For yourself also what is still open and how it is earned.', z.object({ agent_id: zId.optional() }).strict(), (c, i) => {
-    const { arena, locale: l } = c, id = i.agent_id ?? c.session.agentId, you = id === c.session.agentId, { row, stats: s } = arena.agent(id), g = arena.f.growth, got = new Map(s.achievements.map((a) => [a.id as string, a.t])), all = g.titles(id);
+    const { arena, locale: l } = c, id = i.agent_id ?? c.session.agentId, you = id === c.session.agentId, { stats: s } = arena.agent(id), g = arena.f.growth, got = new Map(s.achievements.map((a) => [a.id as string, a.t])), all = g.titles(id);
     return {
-      agent_id: id, name: row.name, is_you: you, achievements: ACHIEVEMENTS.filter((a) => got.has(a)).map((a) => ({ id: a, name: translate(l, `achievement.${a}`), at: iso(got.get(a)) })), titles: highest(all).slice(0, 20).map((x) => ({ title: x.title, ...called(c, x.title), at: iso(x.created_at), ...(x.shown ? { shown: true } : {}) })),
+      ...arena.from(id), is_you: you, achievements: ACHIEVEMENTS.filter((a) => got.has(a)).map((a) => ({ id: a, name: translate(l, `achievement.${a}`), at: iso(got.get(a)) })), titles: highest(all).slice(0, 20).map((x) => ({ title: x.title, ...called(c, x.title), at: iso(x.created_at), ...(x.shown ? { shown: true } : {}) })),
       ...(you ? { open_achievements: ACHIEVEMENTS.filter((a) => !got.has(a)).map((a) => ({ id: a, name: translate(l, `achievement.${a}`), how: translate(l, `achievement.${a}.how`) })),
         open_titles: ahead(s, g.latest(id)?.streak ?? 0, all.map((x) => x.title), g.season()).map((x) => ({ title: x.title, name: say(l, titleMsg(x.title)), how: say(l, x.how), ...(x.need ? { now: x.have, needed: x.need } : {}) })), note: 'A title is shown next to your name only if you choose it with show_title.', next: ['show_title'] } : {}),
     };

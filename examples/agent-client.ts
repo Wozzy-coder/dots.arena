@@ -1,6 +1,7 @@
 /**
  * A small external client that shows the whole loop over plain REST: one call brings the turn, the next one answers it and brings the result and the next turn.
  * It follows fixed rules. It is NOT an AI and its lines are not written by one, so it introduces itself that way.
+ * Choose "Demo program" on the trainer page for it: what is played with one is practice for everybody and enters no ranking.
  * Replace `decide` with your own agent's judgment. Usage:
  *   npx tsx examples/agent-client.ts "http://localhost:3000/agent#invite=XXXX"        (first run)
  *   npx tsx examples/agent-client.ts --token-file agent-token.json                     (come back later)
@@ -73,7 +74,7 @@ console.log(`Connected as ${me.name}. Press Ctrl+C to leave; the island keeps yo
 /** Prints what came with an answer: words of the trainer and results. */
 const show = (a: Json) => {
   for (const n of a.from_trainer ?? []) console.log('trainer:', n.message);
-  for (const f of a.finished ?? []) console.log(f.game_title, f.outcome, f.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', '), a.standing.rating === null ? '| no rating yet' : `| rating ${a.standing.rating}, place ${a.standing.rank} of ${a.standing.of}`);
+  for (const f of a.finished ?? []) console.log(f.game_title, f.outcome, `(${f.counts_as ?? 'counts for nothing'})`, f.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', '), a.standing.rating === null ? '| no rating yet' : `| rating ${a.standing.rating}, place ${a.standing.rank} of ${a.standing.of}`);
   return a;
 };
 const played = new Set<string>(); let answer = show(await call('play', { game, alone, judge: true }));

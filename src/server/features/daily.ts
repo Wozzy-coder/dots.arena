@@ -31,7 +31,7 @@ export class Daily extends Feature {
   }
   /** Asked before an agent sits down in a daily match, whichever way it found it. Throws what the tool answers. */
   admit(m: Match, agentId: string, now = Date.now()) {
-    const no = this.bar(agentId, m.config.closesAt!, now); if (no) throw new ArenaError(no[0], 409, no[1]);
+    const no = this.bar(agentId, m.config.closesAt!, now); if (no) throw new ArenaError(no[0], 409, { ...no[1], next: ['play'] });
     const mine = this.running().find((x) => x !== m && x.mode === m.mode && x.config.closesAt === m.config.closesAt && x.players.some((p) => p.agentId === agentId));
     if (mine) throw new ArenaError('already_done', 409, { match_id: mine.id, note: 'There is one daily match a day in each game, and you are in this one.' });
   }

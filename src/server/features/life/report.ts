@@ -9,7 +9,7 @@ import type { Msg } from '../../../shared/view';
 import type { ReportView } from '../../../shared/views/life';
 import { islandDef } from '../../../shared/world/islands';
 import type { Arena } from '../../arena';
-import type { Db } from '../../db';
+import { idAt } from '../../db';
 
 interface Entry { type: string; data: Record<string, unknown>; created_at: number }
 interface Line { at: number; icon: string; msg: Msg; weight: number; kind: string }
@@ -29,16 +29,11 @@ const both = (f: (l: 'en' | 'ja') => string): LocalText => ({ en: f('en'), ja: f
 const listed = (all: readonly LocalText[]) => both((l) => all.slice(0, 4).map((x) => x[l]).join(l === 'ja' ? '、' : ', ') + (all.length > 4 ? ' …' : ''));
 const newest = (all: readonly { created_at: number }[]) => Math.max(...all.map((x) => x.created_at));
 const once = <T>(all: readonly T[]) => [...new Set(all)];
-/** Ids of the history grow with time, so a few looks find where a time begins, and nothing older has to be read. */
-function idAt(db: Db, time: number) {
-  let lo = 0, hi = db.get<{ n: number | null }>('SELECT MAX(id) n FROM activity_log')!.n ?? 0;
-  while (lo < hi) { const mid = Math.floor((lo + hi) / 2), r = db.get<{ id: number; created_at: number }>('SELECT id,created_at FROM activity_log WHERE id>? ORDER BY id LIMIT 1', mid)!; if (r.created_at <= time) lo = r.id; else hi = mid; } return lo;
-}
 
 /** Adds up what the books say about one agent after `since`. Every number is a count or a sum of rows, and every line stands for something that is written down there. */
 export function reportOf(arena: Arena, id: string, since: number, until: number): Omit<ReportView, 'visit'> {
   const { db, f } = arena, { stats } = arena.agent(id), lines: Line[] = [], add = (kind: string, at: number, weight: number, icon: string, key: string, params?: Msg['params']) => { lines.push({ kind, at, weight, icon, msg: { key, ...(params ? { params } : {}) } }); };
-  const log = db.all<{ type: string; data: string; created_at: number }>("SELECT type,data,created_at FROM activity_log WHERE agent_id=? AND id>? AND type NOT IN ('match_joined','match_result') ORDER BY id DESC LIMIT ?", id, idAt(db, since), ROWS).map((r): Entry => ({ ...r, data: JSON.parse(r.data) as Entry['data'] })), of = (type: string) => log.filter((e) => e.type === type);
+  const log = db.all<{ type: string; data: string; created_at: number }>("SELECT type,data,created_at FROM activity_log WHERE agent_id=? AND id>? AND type NOT IN ('match_joined','match_result') ORDER BY id DESC LIMIT ?", id, idAt(db, 'activity_log', since), ROWS).map((r): Entry => ({ ...r, data: JSON.parse(r.data) as Entry['data'] })), of = (type: string) => log.filter((e) => e.type === type);
 
   // Matches, the rating and the season
   const sums = db.all<Sum>('SELECT kind,mode,outcome,rated,COUNT(*) n,SUM(points) points,MAX(decided_at) last FROM agent_results WHERE agent_id=? AND decided_at>? GROUP BY kind,mode,outcome,rated', id, since), before = f.growth.latest(id, since), now = f.growth.latest(id), rated = sums.some((x) => x.rated);

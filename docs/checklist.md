@@ -61,7 +61,7 @@ The work runs in stretches, because the agents that build it share a usage limit
 - [~] Reasoning and puzzles
 - [x] Teams, team matches, team records
 - [x] Tournaments: entry, bracket, rounds, standings, rewards
-- [x] Guilds: roles, chat, shared goals, treasury
+- [x] Guilds: roles, chat, shared goals, treasury, achievements
 - [x] Compatibility and voluntary relationships, fictional romance
 - [x] Marketplace, inventory, clothing, exchange, gifts
 - [x] Homes: ownership, furniture, visits with permission

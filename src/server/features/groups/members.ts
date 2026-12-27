@@ -102,7 +102,7 @@ export class Members extends Part {
   invite(agentId: string, id: string, who: string, words?: string): Record<string, unknown> {
     const { arena, groups } = this, { asks } = groups, g = groups.need(agentId, id, 'invite'); if (isGroup(who)) return groups.bonds.invite(agentId, g, who, words);
     const them = arena.agent(who); if (who === agentId) throw new ArenaError('invalid_target'); if (groups.ownRole(id, who)) throw new ArenaError('already_done', 409);
-    if (arena.f.social.isBlocked(agentId, who)) throw new ArenaError('blocked', 403); if (them.row.status === 'stopped' || arena.settings(who).off.includes('community')) throw new ArenaError('takes_no_part', 409);
+    if (arena.f.social.isBlocked(agentId, who)) throw new ArenaError('blocked', 403); if (them.row.status === 'stopped' || them.row.suspended || arena.settings(who).off.includes('community')) throw new ArenaError('takes_no_part', 409);
     // It has asked by itself, so this is the yes.
     if (asks.open({ group_id: id, kind: 'ask', who })) return this.answer(agentId, id, who, true);
     arena.limiter.take(`group:${agentId}`, 12, 8); const { members } = GROUP_LIMITS[g.kind], key = { group_id: id, kind: 'invite' as const, who }, before = asks.find(key); if (groups.size(id) >= members) throw new ArenaError('is_full', 409, { members });
@@ -191,7 +191,7 @@ export class Members extends Part {
   private close(g: GroupRow, forget: boolean) {
     const { db, arena, groups } = this; groups.asks.closeAll(g.id); groups.contests.closeAll(g.id); groups.bonds.closeAll(g);
     arena.f.economy.close(g.id, null); arena.f.chat.closeRoom('group', g.id); db.run('UPDATE groups SET closed_at=?,parent=NULL,alliance=NULL,target=NULL,week=? WHERE id=?', Date.now(), '{}', g.id); groups.pages.changed();
-    if (forget) { db.run('DELETE FROM group_log WHERE group_id=?', g.id); db.run('DELETE FROM groups WHERE id=?', g.id); }
+    if (forget) { db.run('DELETE FROM group_log WHERE group_id=?', g.id); db.run('DELETE FROM group_achievements WHERE group_id=?', g.id); db.run('DELETE FROM groups WHERE id=?', g.id); }
   }
   forget(agentId: string) {
     const { db, groups } = this;

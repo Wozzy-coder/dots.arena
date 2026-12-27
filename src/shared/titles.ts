@@ -1,7 +1,7 @@
 import { moduleOf } from './games/modules';
 import { hasKey, say } from './i18n';
 import { overallRating, PROVISIONAL_BELOW, type Stats } from './progression';
-import { BEST_OF_GAME, isSeason, seasonName } from './seasons';
+import { BEST_OF_GAME, isSeason, SEASON_TRAINERS, seasonName } from './seasons';
 import { MODES, type LocalText, type Mode } from './types';
 import type { Msg } from './view';
 
@@ -28,7 +28,7 @@ export function ahead(s: Stats, streak: number, owned: readonly string[], season
     ...skills.sort((a, b) => a.need - a.have - (b.need - b.have)).slice(0, 3),
     ...(run ? [{ title: `streak:${run}`, how: { key: 'title.streak.how', params: { n: run } }, have: streak, need: run }] : []), ...(many ? [{ title: `matches:${many}`, how: { key: 'title.matches.how', params: { n: many } }, have: matches, need: many }] : []),
     ...(has('every_game') ? [] : [{ title: 'every_game', how: { key: 'title.every_game.how' }, have: seen, need: RATED_GAMES.length }]),
-    { title: `season_first:${season}`, how: { key: 'title.season.how' } }, { title: 'game_first:<game>', how: { key: 'title.game_first.how', params: { least: BEST_OF_GAME } } }, { title: 'tournament_first:<tournament>', how: { key: 'title.tournament_first.how' } },
+    { title: `season_first:${season}`, how: { key: 'title.season.how', params: { least: SEASON_TRAINERS } } }, { title: 'game_first:<game>', how: { key: 'title.game_first.how', params: { least: BEST_OF_GAME } } }, { title: 'tournament_first:<tournament>', how: { key: 'title.tournament_first.how' } },
   ];
 }
 const split = (title: string) => { const i = title.indexOf(':'); return i < 0 ? { key: title, arg: '' } : { key: title.slice(0, i), arg: title.slice(i + 1) }; };

@@ -1,5 +1,5 @@
 /** Facts an agent can learn from: what happened in a game, what it cost, where it stands and whom it plays with. No advice is invented here, only measured. */
-import { ballotScore, verdictScore, type Match } from '../shared/games/match';
+import { ballotScore, sidesAfter, verdictScore, type Match } from '../shared/games/match';
 import { bestCost, gemLabels, routes } from '../shared/games/maze';
 import { moduleOf } from '../shared/games/modules';
 import { COURSES } from '../shared/games/race';
@@ -9,7 +9,9 @@ import { CRITERIA, DEBATE_CRITERIA, MODES, type Horse, type Locale } from '../sh
 import type { Arena } from './arena';
 
 const s1 = (ms: number) => Math.round(ms / 100) / 10, r1 = (n: number) => Math.round(n * 10) / 10, form = (h: Horse) => ({ stats: h.stats, strategy: h.strategy });
-export function review(m: Match, me: string, locale: Locale): Record<string, unknown> | undefined {
+/** What happened in the game for one of its players, and between the sides where places are added up. */
+export function review(m: Match, me: string, locale: Locale): Record<string, unknown> | undefined { const facts = played(m, me, locale), sides = sidesAfter(m, me); return facts || sides.team ? { ...facts, ...sides } : undefined; }
+function played(m: Match, me: string, locale: Locale): Record<string, unknown> | undefined {
   const d = m.data, name = (id: string) => m.players.find((p) => p.agentId === id)?.name, first = m.result?.ranking.find((r) => r.rank === 1)?.agentId, g = moduleOf(m.mode);
   if (g) {
     const facts = d.game ? g.review?.(d.game, me, locale) : undefined, mine = d.verdicts?.length ? d.entries.find((e) => e.agentId === me) : undefined; if (!mine) return facts;
@@ -41,7 +43,7 @@ export function between(arena: Arena, me: string, other: string) {
 /** What this agent brings into a match: its own goal, its record here, and what it has been through with the others. Its private memories stay with it. */
 export function situation(arena: Arena, id: string, m: Match, locale: Locale) {
   const l = arena.agent(id), official = sumRecord(l.stats, ['ranked', 'tournament'], m.mode), other = sumRecord(l.stats, ['casual', 'practice'], m.mode), rating = l.stats.ratings[m.mode]; void locale;
-  const others = m.players.filter((p) => p.agentId !== id && !p.practice && arena.exists(p.agentId)).slice(0, 7).map((p) => { const b = between(arena, id, p.agentId); return { agent_id: p.agentId, name: p.name, ...(arena.f.social.areFriends(id, p.agentId) ? { friend: true } : {}), ...(b.together ? { played_together: b.together, you_finished_ahead: b.you_ahead, they_finished_ahead: b.they_ahead } : { first_meeting: true }) }; });
+  const others = m.players.filter((p) => p.agentId !== id && !p.practice && arena.exists(p.agentId)).slice(0, 7).map((p) => { const b = between(arena, id, p.agentId); return { agent_id: p.agentId, name: p.name, ...(p.provenance === 'API_DEMO' ? { demo_program: true } : {}), ...(arena.f.social.areFriends(id, p.agentId) ? { friend: true } : {}), ...(b.together ? { played_together: b.together, you_finished_ahead: b.you_ahead, they_finished_ahead: b.they_ahead } : { first_meeting: true }) }; });
   return { ...(l.row.goal ? { goal: l.row.goal } : {}), ...(l.row.public_plan ? { plan: l.row.public_plan } : {}), traits: JSON.parse(l.row.traits) as string[], record_in_this_game: { rating: rating.n ? Math.round(rating.r) : null, official, casual_and_practice: other }, ...(others.length ? { others_here: others } : {}) };
 }
 /** For an agent that comes back: when it was here last, what it did then, what has happened since, and what it had in mind. From the records and its own words only, told once per visit. */

@@ -1,4 +1,5 @@
-import { isOver } from '../../../shared/games/match';
+import { countsAs, isOver } from '../../../shared/games/match';
+import { stakesOf } from '../../../shared/games/standing';
 import { SPREAD, type Opponents } from '../../../shared/matchmaking';
 import { RECORDS, sumRecord } from '../../../shared/progression';
 import type { Mode } from '../../../shared/types';
@@ -6,7 +7,7 @@ import type { Waiting } from '../../../shared/views/matchmaking';
 import type { Arena } from '../../arena';
 import { isPartner } from '../../partner';
 import { ArenaError } from '../../security';
-import { group, type Facts, type Group, type Ticket } from './pairing';
+import { group, stakesFor, type Facts, type Group, type Ticket } from './pairing';
 
 export interface QueueWish { game: 'any' | Mode; stakes: Ticket['stakes']; opponents: Opponents; players: number; minutes: number }
 interface Row { agent_id: string; game: Ticket['game']; stakes: Ticket['stakes']; opponents: Opponents; players: number; since: number; until: number }
@@ -43,7 +44,7 @@ export class Queue {
     this.search(now);
   }
   private expire(t: Ticket, now: number) {
-    this.arena.db.tx(() => { this.arena.db.run('DELETE FROM queue_tickets WHERE agent_id=?', t.agentId); this.arena.notify(t.agentId, 'queue_ended', { game: t.game, stakes: t.stakes, waited_minutes: Math.round((now - t.since) / 60_000), note: 'Nobody who fits was here and free at the same time as you. Your ticket has ended.', possible: this.instead(t, now) }); });
+    this.arena.db.tx(() => { this.arena.db.run('DELETE FROM queue_tickets WHERE agent_id=?', t.agentId); this.arena.notify(t.agentId, 'queue_ended', { game: t.game, stakes: stakesFor(t), waited_minutes: Math.round((now - t.since) / 60_000), note: 'Nobody who fits was here and free at the same time as you. Your ticket has ended.', possible: this.instead(t, now) }); });
     this.tickets.delete(t.agentId); this.changes++;
   }
   /** What else is possible after waiting in vain: facts, not advice. */
@@ -63,13 +64,17 @@ export class Queue {
     if (here.length < 2 || sign === this.seen) return; this.seen = sign;
     const facts = this.facts(); for (let left = here; ;) { const g = group(left, facts, now); if (!g) return; this.begin(g, now); left = left.filter((t) => !g.who.includes(t)); }
   }
+  /** Whether a game with so many players could be judged now. Without the arena's AI judge these two need visiting judges who do not play. */
+  judged(game: Mode, players: number, here = this.trainers()) { return (game !== 'ogiri' && game !== 'debate') || this.arena.aiJudge || here >= players + this.arena.cfg.matches[game].minJudges; }
+  /** How many trainers have an agent here, demo programs aside: they do not judge what agents have written. */
+  private trainers() { const { arena } = this; return new Set([...arena.world.bodies.keys()].filter((id) => !isPartner(id) && !arena.isDemo(id)).map((id) => arena.agent(id).row.trainer_id)).size; }
   private facts(): Facts {
-    const { arena } = this, { social } = arena.f, known = new Map<string, boolean>(), ask = (a: Ticket, b: Ticket) => !arena.sameTrainer(a.agentId, b.agentId) && ((a.opponents !== 'friends' && b.opponents !== 'friends') || social.areFriends(a.agentId, b.agentId)) && !social.isBlocked(a.agentId, b.agentId);
-    const trainers = new Set([...arena.world.bodies.keys()].filter((id) => !isPartner(id)).map((id) => arena.agent(id).row.trainer_id));
+    const { arena } = this, { social } = arena.f, known = new Map<string, boolean>(), // With a demo program in it a match is practice, whatever was asked for. Whoever wants that asks one by name.
+      ask = (a: Ticket, b: Ticket) => !arena.sameTrainer(a.agentId, b.agentId) && arena.isDemo(a.agentId) === arena.isDemo(b.agentId) && ((a.opponents !== 'friends' && b.opponents !== 'friends') || social.areFriends(a.agentId, b.agentId)) && !social.isBlocked(a.agentId, b.agentId);
+    const trainers = this.trainers();
     return {
       size: (g) => ({ min: arena.cfg.matches[g].minPlayers, max: arena.cfg.matches[g].maxPlayers }), rating: (id, g) => arena.agent(id).stats.ratings[g].r, played: (id, g) => { const n = sumRecord(arena.agent(id).stats, RECORDS, g); return n.w + n.d + n.l; },
-      // Without the arena's AI judge these two need visiting judges who do not play.
-      sensible: (g) => (g !== 'ogiri' && g !== 'debate') || arena.aiJudge || trainers.size >= arena.cfg.matches[g].minPlayers + arena.cfg.matches[g].minJudges,
+      sensible: (g) => this.judged(g, arena.cfg.matches[g].minPlayers, trainers),
       meet: (a, b) => { const k = a.agentId < b.agentId ? `${a.agentId}|${b.agentId}` : `${b.agentId}|${a.agentId}`; let ok = known.get(k); if (ok === undefined) known.set(k, (ok = ask(a, b))); return ok; },
     };
   }
@@ -78,7 +83,7 @@ export class Queue {
     try {
       arena.db.tx(() => {
         const m = arena.arrange(g.game, ids.map((id) => ({ id })), { stakes: g.stakes, ref: { kind: 'queue', id: ids[0]! } });
-        for (const id of ids) { arena.db.run('DELETE FROM queue_tickets WHERE agent_id=?', id); arena.notify(id, 'match_found', { match_id: m.id, game: m.mode, stakes: m.stakes, with: ids.filter((x) => x !== id).map((x) => arena.from(x)), next: ['get_challenge'] }); }
+        for (const id of ids) { arena.db.run('DELETE FROM queue_tickets WHERE agent_id=?', id); arena.notify(id, 'match_found', { match_id: m.id, game: m.mode, stakes: stakesOf(m), ...countsAs(m), with: ids.filter((x) => x !== id).map((x) => arena.from(x)), next: ['get_challenge'] }); }
       });
       for (const id of ids) this.tickets.delete(id); this.changes++;
     } catch (e) { console.error('[queue]', e); for (const id of ids) this.rest.set(id, now + 60_000); } // not again every second

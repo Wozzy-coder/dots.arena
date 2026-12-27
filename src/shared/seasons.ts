@@ -37,6 +37,7 @@ export function outcomeFor(m: Match, agentId: string): 'w' | 'd' | 'l' {
 /** What a season ends with. It needs this many trainers with points, otherwise it closes without honours. */
 export const SEASON_TRAINERS = 3;
 export const SEASON_COINS = [100, 60, 40] as const;
+/** By place. Only the first is called champion. */
 export const SEASON_TITLES = ['season_first', 'season_second', 'season_third'] as const;
 /** To be the best of a game in a season, an agent needs this many official matches of it. */
 export const BEST_OF_GAME = 5;

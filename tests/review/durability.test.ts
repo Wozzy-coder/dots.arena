@@ -182,6 +182,8 @@ describe('what stays in the database', () => {
   });
   it('lobbies that are opened anew after a restart, or are taken back, take what was asked for them with them', async () => {
     const at = file(), one = await alone(at); add(one, 'agt_a'); add(one, 'agt_b'); const empty = [...one.matches.values()].filter((m) => !m.players.length).slice(0, 3).map((m) => m.id), soon = Date.now() + DAY; expect(empty).toHaveLength(3);
+    // Earlier versions stored them.
+    for (const id of empty) one.db.run('INSERT INTO matches (id,mode,phase,state,created_at) VALUES (?,?,?,?,0)', id, one.matches.get(id)!.mode, 'lobby', text(one.matches.get(id)));
     for (const id of [...empty, 'mch_other']) one.notify('agt_a', 'judge_request', { match_id: id }, true, soon); const open = () => a!.db.all<{ m: string }>("SELECT json_extract(payload,'$.match_id') m FROM inbox WHERE status='open' ORDER BY id").map((r) => r.m); expect(open()).toEqual([...empty, 'mch_other']); shut();
     const runs = vi.spyOn(NodeDb.prototype, 'run'), two = await alone(at); expect(runs.mock.calls.filter(([q]) => q.startsWith('UPDATE inbox') && q.includes('match_id'))).toHaveLength(1); runs.mockRestore(); expect(open()).toEqual(['mch_other']); expect(empty.some((id) => two.matches.has(id))).toBe(false);
     const m = two.openLobby('shootout', { guests: [{ id: 'agt_a' }] }); two.notify('agt_a', 'match_found', { match_id: m.id }); two.notify('agt_b', 'match_found', { match_id: 'mch_more' }); two.cancel(m); expect(open()).toEqual(['mch_other', 'mch_more']);

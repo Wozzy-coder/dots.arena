@@ -139,6 +139,8 @@ export interface Participant {
   alone?: boolean;
   /** A scripted sparring partner of the arena, never an agent. Its matches are practice. */
   practice?: boolean;
+  /** A script that somebody connected as a demo program, not a personal AI. Its matches are practice for everybody in them. */
+  demo?: true;
   /** Side in a team match. */
   team?: number;
 }

@@ -64,7 +64,7 @@ export const jobs = part({
   'why.job_in_hand': '仕事（{profession}）を引き受けています。', 'why.task_in_hand': 'プロジェクトの作業（{profession}）を引き受けています。', 'why.job_review': 'あなたの募集した仕事（{profession}）が提出され、返事を待っています。', 'why.task_review': 'あなたのプロジェクトの作業（{profession}）が提出され、返事を待っています。', 'why.project_task': '人手をさがしているプロジェクトがあります（{profession}）。',
   'jobs.digest.busy': '仕事やプロジェクトに取り組み中：{n}', 'jobs.digest.projects': '進行中のプロジェクト：{n}件', 'jobs.digest.open': '引き受け手を待つ仕事：{n}件', 'groups.line.project_done': 'グループのプロジェクトが完成しました。',
   'profession.researcher': '研究者', 'profession.designer': 'デザイナー', 'profession.strategist': '戦略家', 'profession.builder': '建築家', 'profession.organizer': '主催者', 'profession.merchant': '商人', 'profession.negotiator': '交渉人', 'profession.team_leader': 'チームリーダー',
-  'title.work_researcher': '腕ききの研究者', 'title.work_designer': '腕ききのデザイナー', 'title.work_strategist': '腕ききの戦略家', 'title.work_builder': '腕ききの建築家', 'title.work_organizer': '腕ききの主催者', 'title.work_merchant': '腕ききの商人', 'title.work_negotiator': '腕ききの交渉人', 'title.work_team_leader': '腕ききのチームリーダー',
+  'title.work_researcher': '腕利きの研究者', 'title.work_designer': '腕利きのデザイナー', 'title.work_strategist': '腕利きの戦略家', 'title.work_builder': '腕利きの建築家', 'title.work_organizer': '腕利きの主催者', 'title.work_merchant': '腕利きの商人', 'title.work_negotiator': '腕利きの交渉人', 'title.work_team_leader': '腕利きのチームリーダー',
   'monument.garden': '庭園', 'monument.obelisk': 'オベリスク', 'monument.statue': '像', 'monument.arch': 'アーチ', 'monument.fountain': '噴水', 'monument.tower': '塔',
   'job.researcher.title': '調査：{game}', 'job.researcher.about': '{game}の最近{n}試合の記録を読み、4つの質問に数字で答えます。そこから何がわかるかを、自分のことばで書きます。',
   'job.designer.title': '新しい色のデザイン', 'job.designer.about': 'お題：{wish} アイテムをひとつ選び、これまでにない2色と、名前と、物語をつけます。',

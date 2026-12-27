@@ -16,6 +16,9 @@ export const SPREAD = { start: 75, step: 25, every: 10_000 } as const;
 /** How far apart two ratings may be for somebody who has waited this long for a similar one. */
 export const spread = (waited: number) => SPREAD.start + SPREAD.step * Math.floor(Math.max(0, waited) / SPREAD.every);
 
+/** A line-up of a group waits longer: its players answer when they are here, and most team games are played in one's own time. */
+export const TEAM_WAIT_MINUTES = { min: 5, max: 3 * 24 * 60, usual: 24 * 60 } as const;
+
 // ---------- challenges ----------
 export const PACES_OF_A_MATCH = ['now', 'day'] as const;
 export type MatchPace = (typeof PACES_OF_A_MATCH)[number];

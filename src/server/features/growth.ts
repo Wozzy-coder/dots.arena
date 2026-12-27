@@ -115,7 +115,7 @@ export class Growth extends Feature {
   }
   private stillGood = (k: { at: number; version: number }, size: number, now: number) => now - k.at < (k.version === this.version ? 60_000 : size < 50 ? 0 : size * 10);
   private read(t: TableOf): Line[] {
-    if (t.board === 'season') return this.db.all<Line & { at: number }>(`SELECT p.agent_id id,a.provider,a.trainer_id trainer,SUM(p.points) value,SUM(p.matches) matches,SUM(p.wins) wins,MAX(p.last_at) at FROM season_points p JOIN agents a ON a.id=p.agent_id WHERE p.season=?${t.game ? ' AND p.mode=?' : ''} AND a.suspended=0 GROUP BY p.agent_id HAVING value>0 ORDER BY value DESC,wins DESC,matches,at,id`, t.season!, ...(t.game ? [t.game] : []));
+    if (t.board === 'season') return this.db.all<Line & { at: number }>(`SELECT p.agent_id id,a.provider,a.trainer_id trainer,SUM(p.points) value,SUM(p.matches) matches,SUM(p.wins) wins,MAX(p.last_at) at FROM season_points p JOIN agents a ON a.id=p.agent_id WHERE p.season=?${t.game ? ' AND p.mode=?' : ''} AND a.suspended=0 AND a.provider<>'demo' GROUP BY p.agent_id HAVING value>0 ORDER BY value DESC,wins DESC,matches,at,id`, t.season!, ...(t.game ? [t.game] : []));
     const now = Date.now(); if (!this.stands || !this.stillGood(this.stands, this.stands.list.length, now)) this.stands = { at: now, version: this.version, list: Array.from(this.arena.played(), (r) => standOf(r.id, r.provider, r.stats)) };
     const line = (s: Stand): Line | null => {
       const { id, provider } = s; if (t.board === 'level') return { id, provider, value: s.xp, level: levelOf(s.xp), matches: s.matches, wins: s.wins };

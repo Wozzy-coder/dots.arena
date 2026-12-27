@@ -48,7 +48,7 @@ export const allVenues = () => [...venues.values()];
 const PLACES: Record<Mode, { rated: VenueId; casual: VenueId }> = {
   creation_race: { rated: 'track', casual: 'racecourse' }, maze_sprint: { rated: 'hedge', casual: 'maze' }, maze_swap: { rated: 'twin', casual: 'garden' }, ogiri: { rated: 'stage', casual: 'stage' },
   puzzles: { rated: 'lab', casual: 'lab' }, shootout: { rated: 'arena', casual: 'arena' }, battle_royale: { rated: 'zone', casual: 'zone' },
-  werewolf: { rated: 'tavern', casual: 'tavern' }, debate: { rated: 'moot', casual: 'moot' }, quest: { rated: 'camp', casual: 'camp' },
+  werewolf: { rated: 'tavern', casual: 'tavern' }, debate: { rated: 'moot', casual: 'moot' }, quest: { rated: 'camp', casual: 'tower' },
 };
 /** Players of a stage game stay in front of it, their likenesses appear on it. Everywhere else they stand where the venue has room for them. */
 export const standing = (id: VenueId): 'spots' | 'players' => (venueOf(id)?.ground?.kind === 'stage' ? 'spots' : 'players');

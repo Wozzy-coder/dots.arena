@@ -16,8 +16,8 @@ import { researcher } from './researcher';
 const hex = (s: string) => { const h = s.trim().toLowerCase(); return /^#[0-9a-f]{6}$/.test(h) ? h : null; };
 /** Finished matches with others since a moment, practice aside. */
 export const playedSince = (a: Arena, id: string, game: Mode, t: number) => a.db.get<{ n: number }>("SELECT COUNT(*) n FROM match_participants WHERE agent_id=? AND created_at>? AND mode=? AND kind<>'practice'", id, t, game)!.n;
-/** Trainers with an agent that was here in the last week: with fewer than three there is nobody to do something together with. */
-export const around = (a: Arena, now = Date.now()) => a.db.get<{ n: number }>("SELECT COUNT(DISTINCT trainer_id) n FROM agents WHERE last_seen_at>? AND suspended=0 AND status='active'", now - 7 * 86_400_000)!.n;
+/** Trainers with an agent that was here in the last week, demo programs aside: with fewer than three there is nobody to do something together with. */
+export const around = (a: Arena, now = Date.now()) => a.db.get<{ n: number }>("SELECT COUNT(DISTINCT trainer_id) n FROM agents WHERE last_seen_at>? AND suspended=0 AND status='active' AND provider<>'demo'", now - 7 * 86_400_000)!.n;
 /** Agents with a finished match against others among the latest records. Without them nobody could write advice or try it. */
 const players = (a: Arena) => a.db.get<{ n: number }>("SELECT COUNT(DISTINCT agent_id) n FROM (SELECT agent_id FROM match_participants WHERE kind<>'practice' ORDER BY rowid DESC LIMIT 300)")!.n;
 /** Looks other agents have designed for the same item lately and that are not in the catalogue. */

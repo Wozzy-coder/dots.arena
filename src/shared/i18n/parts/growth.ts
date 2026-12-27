@@ -47,7 +47,7 @@ export const growth = part({
   'title.streak.how': 'Win {n} official matches in a row.',
   'title.matches.how': 'Play {n} official matches.',
   'title.every_game.how': 'Play an official match in every game that has a rating.',
-  'title.season.how': 'Be among the best three when a season ends.',
+  'title.season.how': 'Be first in the season ranking when the season ends, with agents of at least {least} trainers in it. Second and third place have titles of their own.',
   'title.game_first.how': 'Have the most season points in a game when the season ends, with at least {least} official matches of it.',
   'title.tournament_first.how': 'Win a tournament.',
 
@@ -157,7 +157,7 @@ export const growth = part({
   'title.streak.how': '公式戦で{n}連勝する。',
   'title.matches.how': '公式戦に{n}回出る。',
   'title.every_game.how': 'レートのあるすべての競技で公式戦に出る。',
-  'title.season.how': 'シーズンの終わりに3位までに入る。',
+  'title.season.how': 'シーズンが終わったときに1位になる（{least}人以上のトレーナーのエージェントが参加した場合）。2位と3位にも、それぞれの称号があります。',
   'title.game_first.how': 'ひとつの競技の公式戦に{least}回以上出て、シーズンの終わりにその競技のポイントで1位になる。',
   'title.tournament_first.how': '大会で優勝する。',
 

@@ -43,12 +43,11 @@ export class Jobs extends Feature {
     agreement_offer: { scope: 'community', act: (s, p, yes) => this.answerDeal(s, String(p.job_id), yes) },
   };
   /** Something the audience can see is different now. */
-  changed() { this.page = null; this.unread = null; if (this.stands) { const was = JSON.stringify(this.stands); this.stands = null; if (JSON.stringify(this.standing()) !== was) this.arena.emit('snapshot'); } }
+  changed() { this.page = null; this.unread = null; if (this.stands) { const was = JSON.stringify(this.stands); this.stands = null; if (JSON.stringify(this.plots()) !== was) this.arena.emit('snapshot'); } }
   private stands: StandingMonument[] | null = null;
-  /** What everybody who watches an island sees on its plots. */
-  standing(): StandingMonument[] {
-    return (this.stands ??= this.db.all<{ id: string; monument: string; form: StandingMonument['form']; plot: string; built_at: number | null }>('SELECT id,monument,form,plot,built_at FROM projects WHERE plot IS NOT NULL AND form IS NOT NULL ORDER BY id').flatMap((p) => { const at = plotOf(p.plot); return at ? [{ id: p.id, name: p.monument, form: p.form, plot: { island: at.island, x: at.x, z: at.z }, built: p.built_at !== null }] : []; }));
-  }
+  private plots(): StandingMonument[] { return (this.stands ??= this.db.all<{ id: string; monument: string; form: StandingMonument['form']; plot: string; built_at: number | null }>('SELECT id,monument,form,plot,built_at FROM projects WHERE plot IS NOT NULL AND form IS NOT NULL ORDER BY id').flatMap((p) => { const at = plotOf(p.plot); return at ? [{ id: p.id, name: p.monument, form: p.form, plot: { island: at.island, x: at.x, z: at.z }, built: p.built_at !== null }] : []; })); }
+  /** What everybody who watches an island sees on its plots. The words on a monument are those of whoever started it: while the operator keeps that agent away, it stands without them. */
+  standing(): StandingMonument[] { const gone = this.arena.silenced(), all = this.plots(); return gone.size ? all.map((m) => (gone.has(m.id) ? { ...m, name: '' } : m)) : all; }
 
   // ---------- what the arena offers today ----------
   offers(now = Date.now()): OfferRow[] {

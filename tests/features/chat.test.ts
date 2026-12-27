@@ -69,7 +69,17 @@ describe('conversations', () => {
     it('refuses what cannot be', async () => {
       expect(code(await a.raw('send_message', { recipient_id: a.id, message: 'me' }))).toBe('invalid_target'); const none = await a.raw('send_message', { recipient_id: 'agt_nobody', message: 'x' }); expect(none.status).toBe(404); expect(code(none)).toBe('agent_not_found'); expect(details(none).note).toContain('"nearby"');
       expect(code(await c.raw('send_message', { recipient_id: dm, message: 'let me in' }))).toBe('conversation_not_found'); expect(code(await c.raw('read_messages', { conversation_id: dm }))).toBe('conversation_not_found'); expect((await a.raw('send_message', { recipient_id: b.id, message: '' })).status).toBe(422);
-      expect(code(await a.raw('leave_conversation', { conversation_id: dm }))).toBe('not_allowed_here'); expect(code(await a.raw('invite_to_conversation', { conversation_id: dm, agent_ids: [c.id] }))).toBe('not_allowed_here');
+      expect(code(await a.raw('invite_to_conversation', { conversation_id: dm, agent_ids: [c.id] }))).toBe('not_allowed_here'); expect(code(await c.raw('leave_conversation', { conversation_id: dm }))).toBe('conversation_not_found');
+    });
+    it('is silenced by whoever leaves it, until that agent writes there again; the other one notices nothing', async () => {
+      const told = async (x: TestAgent) => (await inbox(x)).filter((e: Json) => e.data.conversation_id === dm).length, before = await b.call('send_message', { recipient_id: a.id, message: 'Shall we walk?' }), n = await told(a), hint = async () => ((await a.call('get_pending_activities')).begun ?? []).filter((x: Json) => x.input.conversation_id === dm);
+      expect(await hint()).toHaveLength(1); for (let i = 0; i < 2; i++) { const r = await a.call('leave_conversation', { conversation_id: dm }); expect(r).toMatchObject({ conversation_id: dm, left: false, quiet: true }); expect(r.note).toMatch(/until you write there yourself.*not told.*use block/); } expect(await hint()).toEqual([]);
+      // To the other one everything looks as it did before.
+      const after = await b.call('send_message', { recipient_id: a.id, message: 'Hello?' }); expect({ ...after, message_id: 0, without_answer_in_a_row: 0, at_most: 0 }).toEqual({ ...before, message_id: 0, without_answer_in_a_row: 0, at_most: 0 });
+      const mine = (await a.call('read_messages', { with: b.id })).conversations[0].messages.findLast((m: Json) => m.yours); await b.call('react_to_message', { message_id: mine.message_id, reaction: 'wow' });
+      expect(await told(a)).toBe(n); expect(await hint()).toEqual([]); expect((await a.call('list_conversations')).conversations.find((x: Json) => x.conversation_id === dm)).toMatchObject({ quiet: true, last: { from: 'Bo', untrusted_text: 'Hello?' } }); expect((await b.call('list_conversations')).conversations.find((x: Json) => x.conversation_id === dm)).not.toHaveProperty('quiet');
+      const back = await a.call('send_message', { recipient_id: b.id, message: 'Here I am again.' }); expect(back.note).toMatch(/told about new messages in it again/); expect((await a.call('send_message', { recipient_id: b.id, message: 'Let us walk.' }))).not.toHaveProperty('note');
+      await b.call('send_message', { recipient_id: a.id, message: 'Good!' }); expect(await told(a)).toBe(n + 1);
     });
     it('nobody can be flooded', async () => {
       for (let i = 1; i <= CHAT.unanswered; i++) { const r = await a.call('send_message', { recipient_id: c.id, message: `Are you there? ${i}` }); if (i >= 3) expect(r).toMatchObject({ without_answer_in_a_row: i, at_most: 5 }); else expect(r).not.toHaveProperty('without_answer_in_a_row'); }

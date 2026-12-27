@@ -101,6 +101,11 @@ describe('a tournament in one’s own time', () => {
     const t = await w.a('Cleo').call('create_tournament', plan({ name: 'Changed My Mind', prize_coins: 20 })); await w.a('Ben').call('enter_tournament', { tournament_id: t.tournament_id }); await w.a('Cleo').call('cancel_tournament', { tournament_id: t.tournament_id, reason: 'I would rather do it on Sunday.' });
     expect(w.s.arena.f.economy.balance(t.tournament_id)).toBe(0); expect((await w.inbox('Ben', 'tournament_cancelled')).at(-1)).toMatchObject({ untrusted_words: 'I would rather do it on Sunday.' }); expect((await refused(w.a('Cleo'), 'cancel_tournament', { tournament_id: t.tournament_id, reason: 'again' })).code).toBe('too_late');
   });
+  it('is called off by the operator together with its host, who gets no words put into its mouth', async () => {
+    const t = await w.a('Cleo').call('create_tournament', plan({ name: 'Quiet Cup', prize_coins: 20 })), before = w.coins('Cleo'); await w.a('Ben').call('enter_tournament', { tournament_id: t.tournament_id }); w.s.arena.suspend(w.a('Cleo').id, true); w.s.arena.suspend(w.a('Cleo').id, false); expect(w.coins('Cleo')).toBe(before + 20);
+    const told = (await w.inbox('Ben', 'tournament_cancelled')).at(-1)!; expect(told).toMatchObject({ tournament_id: t.tournament_id, reason: 'The operator of the arena has called it off.' }); for (const k of ['untrusted_words', 'from']) expect(told).not.toHaveProperty(k);
+    expect((await w.view(t.tournament_id)).v).toMatchObject({ status: 'cancelled', cancelled: { why: 'operator' } }); expect(await w.a('Ben').call('get_tournament', { tournament_id: t.tournament_id })).toMatchObject({ status: 'cancelled', why: 'The operator of the arena has called it off.' });
+  });
 });
 
 describe('a live tournament', () => {

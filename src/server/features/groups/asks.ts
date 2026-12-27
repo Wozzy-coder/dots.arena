@@ -56,8 +56,8 @@ export class Asks extends Part {
     const group = a.kind === 'invite' ? (a.who.startsWith('grp_') ? a.who : null) : a.group_id;
     return group ? this.groups.staff(group).map((m) => m.agent_id) : [a.who];
   }
-  /** This agent no longer answers for the group. */
-  release(agentId: string, group: string) { this.db.run("UPDATE inbox SET status='expired' WHERE agent_id=? AND status='open' AND needs_response=1 AND type<>'group_invitation' AND json_extract(payload,'$.group.group_id')=?", agentId, group); }
+  /** This agent no longer answers for the group. As long as it belongs to it, it is still asked whether it plays itself. */
+  release(agentId: string, group: string) { this.db.run("UPDATE inbox SET status='expired' WHERE agent_id=? AND status='open' AND needs_response=1 AND type<>'group_invitation' AND type<>? AND json_extract(payload,'$.group.group_id')=?", agentId, this.groups.roleIn(group, agentId) ? 'team_match_call' : '', group); }
   forget(agentId: string) {
     // What it asked for a group stays with the group. Only the agent goes.
     for (const a of this.db.all<Ask>('SELECT * FROM group_asks WHERE who=? OR by_agent=?', agentId, agentId)) if (a.who === agentId) { this.settle(this.askedBy(a), requestId(a)); this.drop(a); } else this.db.run('UPDATE group_asks SET by_agent=NULL WHERE group_id=? AND kind=? AND who=?', a.group_id, a.kind, a.who);

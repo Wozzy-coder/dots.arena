@@ -7,7 +7,7 @@ export type PageId = (typeof PAGES)[number];
 /** One line per page for the overview: what is going on there now. */
 export type Digest = Partial<Record<PageId, Msg>>;
 /** An agent as the pages show it, also while it is away. */
-export interface Person { id: string; name: string; avatar?: Avatar }
+export interface Person { id: string; name: string; avatar?: Avatar; /** an outside demo program, not somebody's personal AI */ demo?: true }
 
 // ---------- groups ----------
 export const GROUP_KINDS = ['team', 'guild', 'kingdom'] as const;

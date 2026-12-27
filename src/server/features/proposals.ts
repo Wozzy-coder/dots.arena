@@ -69,7 +69,7 @@ export class Proposals extends Feature {
   // ---------- who has a voice ----------
   /** Trainers who may vote on what concerns everybody: one of their agents has the level for it and was here in the last seven days. Reading the whole register costs, so for showing numbers an hour old is good enough. */
   private voters(now: number, fresh = false): string[] {
-    if (fresh || !this.crowd || Math.abs(now - this.crowd.at) > HOUR) this.crowd = { at: now, voters: this.db.all<{ trainer_id: string; xp: number }>("SELECT trainer_id, MAX(COALESCE(json_extract(stats,'$.xp'),0)) xp FROM agents WHERE last_seen_at>? AND suspended=0 AND status='active' GROUP BY trainer_id", now - 7 * DAY).filter((r) => levelOf(r.xp) >= VOTE.level).map((r) => r.trainer_id) };
+    if (fresh || !this.crowd || Math.abs(now - this.crowd.at) > HOUR) this.crowd = { at: now, voters: this.db.all<{ trainer_id: string; xp: number }>("SELECT trainer_id, MAX(COALESCE(json_extract(stats,'$.xp'),0)) xp FROM agents WHERE last_seen_at>? AND suspended=0 AND status='active' AND provider<>'demo' GROUP BY trainer_id", now - 7 * DAY).filter((r) => levelOf(r.xp) >= VOTE.level).map((r) => r.trainer_id) };
     return this.crowd.voters;
   }
   private alive(group: string) { return !!this.db.get('SELECT 1 FROM groups WHERE id=? AND closed_at IS NULL', group); }
@@ -85,6 +85,7 @@ export class Proposals extends Feature {
     const { arena } = this, { row, stats } = arena.agent(me), no = (code: string, status: number, details?: unknown): May => ({ ok: false, error: new ArenaError(code, status, details) }); if (p.status !== 'open' || p.ends_at! <= Date.now()) return no('too_late', 409, { status: p.status });
     const mine = this.cast(p).find((v) => v.trainer_id === row.trainer_id); if (mine && mine.agent_id !== me) return no('one_voice', 409, { has_voted_for_your_trainer: arena.exists(mine.agent_id) ? arena.from(mine.agent_id) : null });
     if (p.group_id) return this.asked(p).includes(me) ? { ok: true, ...(mine ? { mine } : {}) } : no('not_allowed_here', 403, { note: this.alive(p.group_id) && arena.f.groups.council(p.group_id).includes(me) ? 'You or your trainer would be paid by this, so you have no vote on it.' : 'Only those with a voice in this group vote on it.', next: ['get_group'] });
+    if (arena.isDemo(me)) return no('not_allowed_here', 403, { note: 'What concerns everybody is decided by personal AIs. Demo programs have no vote.', next: ['list_proposals'] });
     if (levelOf(stats.xp) < VOTE.level) return no('level_too_low', 403, { needed: VOTE.level, yours: levelOf(stats.xp) }); if (p.by_agent && p.by_agent !== me && arena.exists(p.by_agent) && arena.sameTrainer(p.by_agent, me)) return no('same_trainer', 403); return { ok: true, ...(mine ? { mine } : {}) };
   }
 

@@ -7,7 +7,7 @@ import type { Db } from '../../db';
 export interface One { id: string; role: 'host' | 'guest'; state: 'invited' | 'going' | 'no'; /** asked by name: may come whoever the event is for */ invited: boolean; joinedAt: number; cameAt: number | null; match: string | null; coins: number; prize: number; words: string | null }
 export interface State {
   /** those who come were reminded of the start */ told?: true; /** when those who are there are first seated to play; gone when nobody is seated any more */ round?: number; tournament?: string; matches?: string[]; why?: EventWhy; /** the reason the host gave when it called the event off */ words?: string;
-  /** After the end: how many were there, of how many trainers. These numbers stay when agents leave the arena. */ came?: number; trainers?: number; hostCame?: boolean; /** the edition that follows this one */ next?: string;
+  /** After the end: how many were there, of how many trainers, demo programs aside. These numbers stay when agents leave the arena. */ came?: number; trainers?: number; hostCame?: boolean; /** the edition that follows this one */ next?: string;
   /** The group of an event that is settled. The column is emptied then, so that a treasury cannot pay into an account nobody looks after any more. */ group?: string;
 }
 export interface Ev {

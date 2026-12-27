@@ -28,7 +28,7 @@ function world(s: Booted) {
     },
     /** Why a call was refused. */
     async no(name: string, tool: string, input: Json) { const r = await of.get(name)!.raw(tool, input); expect(r.status, `${tool} ${JSON.stringify(r.json)}`).toBeGreaterThanOrEqual(400); return r.json.error as { code: string; details?: Json }; },
-    inbox: async (name: string, type: string) => (await of.get(name)!.call('get_inbox', { limit: 50, cursor: Math.max(0, (s.arena.db.get<{ n: number }>('SELECT COALESCE(MAX(id),0) n FROM inbox WHERE agent_id=?', of.get(name)!.id)!.n) - 50) })).events.filter((e: Json) => e.type === type) as Json[],
+    inbox: async (name: string, type: string) => (await of.get(name)!.call('get_inbox', { limit: 50, cursor: s.arena.db.get<{ id: number }>('SELECT id FROM inbox WHERE agent_id=? ORDER BY id DESC LIMIT 1 OFFSET 50', of.get(name)!.id)?.id ?? 0 })).events.filter((e: Json) => e.type === type) as Json[],
     page: async () => (await http(s.base, 'GET', '/api/w/proposals')).json as ProposalsView,
     entry: async (id: string) => { const r = await http(s.base, 'GET', `/api/w/proposals/${id}`); return { status: r.status, v: r.json as ProposalEntry }; },
     feed: () => s.arena.snapshot().feed.map((x) => x.msg?.key), did: (name: string) => s.arena.history(of.get(name)!.id).map((x) => x.type),

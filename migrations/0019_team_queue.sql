@@ -1,0 +1,2 @@
+-- Line-ups of groups that look for opponents: one for each group, gone when a match begins or the time is up. `line` is JSON like the line-ups in group_matches: agent -> true once it has agreed to play. `size`: players of each side.
+CREATE TABLE team_tickets (group_id TEXT PRIMARY KEY, game TEXT NOT NULL, stakes TEXT NOT NULL, size INTEGER NOT NULL, line TEXT NOT NULL, captain TEXT, since INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;

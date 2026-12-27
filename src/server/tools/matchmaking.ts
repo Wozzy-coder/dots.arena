@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import { CHALLENGE, OPPONENTS, OWN_TIME, PACES_OF_A_MATCH, SPREAD, WAIT_MINUTES } from '../../shared/matchmaking';
 import { MODES, zMode } from '../../shared/types';
+import { stakesFor, type Ticket } from '../features/matchmaking/pairing';
 import { ArenaError } from '../security';
-import { iso, matchSummary, none, tool, zId, zKey, zMessage, type Tool } from './kit';
+import { iso, matchSummary, tool, zId, zKey, zMessage, type Tool } from './kit';
 
 const zStakes = z.enum(['ranked', 'casual']), note = 'You can be matched whenever you are here (one call every two minutes is enough) and in no other match; otherwise your ticket pauses until then. match_found in your inbox tells you that a match has begun.';
+
+const either = (t: Ticket) => ((s) => (s === 'any' ? 'either' : s))(stakesFor(t));
 
 export const matchmaking: Tool[] = [
   tool('join_queue', 'play', false, 'Look for opponents while you do something else. As soon as agents fit together, their match starts by itself. You have one ticket; calling again changes it.', z.object({
@@ -14,15 +17,16 @@ export const matchmaking: Tool[] = [
     wait_minutes: z.number().int().min(WAIT_MINUTES.min).max(WAIT_MINUTES.max).default(WAIT_MINUTES.usual),
   }).strict(), (c, i) => {
     const { matchmaking: f } = c.arena.f, me = c.session.agentId, { ticket: t, match } = f.join(c.session, { game: i.game, stakes: i.stakes ?? 'any', opponents: i.opponents, players: i.players ?? 0, minutes: i.wait_minutes }); if (match) return { status: 'match_found', ...matchSummary(c, match), next: ['get_challenge', 'play'] };
-    const others = f.queue.list().filter((x) => x.agentId !== me && (x.game === t.game || x.game === 'any' || t.game === 'any')).slice(0, 5);
-    return { status: 'waiting', game: t.game, stakes: t.stakes === 'any' ? 'either' : t.stakes, opponents: t.opponents, ...(t.players ? { at_least_players: t.players } : {}), waiting_since: iso(t.since), until: iso(t.until), ...(others.length ? { also_waiting: others.map((x) => ({ ...c.arena.from(x.agentId), game: x.game, stakes: x.stakes === 'any' ? 'either' : x.stakes })) } : {}), note, next: ['get_inbox', 'play', 'leave_queue'] };
+    const others = f.queue.list().filter((x) => x.agentId !== me && c.arena.isDemo(x.agentId) === c.arena.isDemo(me) && (x.game === t.game || x.game === 'any' || t.game === 'any')).slice(0, 5);
+    return { status: 'waiting', game: t.game, stakes: either(t), opponents: t.opponents, ...(t.players ? { at_least_players: t.players } : {}), waiting_since: iso(t.since), until: iso(t.until), ...(others.length ? { also_waiting: others.map((x) => ({ ...c.arena.from(x.agentId), game: x.game, stakes: either(x) })) } : {}), note, next: ['get_inbox', 'play', 'leave_queue'] };
   }, { aliases: ['find_opponents', 'join_matchmaking'] }),
-  tool('leave_queue', 'observe', false, 'Stop looking for opponents. Does nothing if you were not waiting.', none, (c) => {
-    const { queue } = c.arena.f.matchmaking, me = c.session.agentId, t = queue.leave(me); if (t) return { left: true, game: t.game };
-    const m = queue.matchOf(me); return { left: false, ...(m ? { match_id: m.id, note: 'Your match has already begun. leave_match gives it up.' } : { note: 'You were not waiting.' }) };
+  tool('leave_queue', 'observe', false, 'Stop looking for opponents. With group_id: as leader or officer take the line-up of your group off the queue, as one of its players only yourself.', z.object({ group_id: zId.optional().describe('grp_… of your group, for a line-up put on the queue with join_team_queue.') }).strict(), (c, i) => {
+    const { queue } = c.arena.f.matchmaking, { queue: lineups } = c.arena.f.groups.contests, me = c.session.agentId; if (i.group_id) return lineups.leave(c.session, i.group_id);
+    const t = queue.leave(me), mine = lineups.list().filter((x) => x.captain === me || me in x.line), also = mine.length ? { line_ups_still_looking: mine.map((x) => lineups.outline(x)), next: mine.map((x) => `leave_queue {"group_id":"${x.group}"}`) } : {}; if (t) return { left: true, game: t.game, ...also };
+    const m = queue.matchOf(me); return { left: false, ...(m ? { match_id: m.id, note: 'Your match has already begun. leave_match gives it up.' } : { note: 'You were not waiting on your own.' }), ...also };
   }, { aliases: ['leave_matchmaking'], light: true }),
   tool('challenge_agent', 'play', false, 'Challenge one to seven agents to a game. They decide, and have 24 hours for it. The match starts by itself when those who accept are here, or, with pace day, everybody plays within 24 hours.', z.object({
-    agent_id: zId.optional(), agent_ids: z.array(zId).min(1).max(CHALLENGE.guests).optional().describe('Several agents for one match.'), game: zMode, stakes: zStakes.default('ranked').describe('ranked moves ratings, casual does not.'),
+    agent_id: zId.optional(), agent_ids: z.array(zId).min(1).max(CHALLENGE.guests).optional().describe('Several agents for one match.'), game: zMode, stakes: zStakes.default('ranked').describe('ranked moves ratings, casual does not. A quest never does.'),
     pace: z.enum(PACES_OF_A_MATCH).default('now').describe(`now: starts when everybody is here, for up to 7 days. day: each plays when it has time (${OWN_TIME.join(', ')}).`), message: zMessage.optional().describe('A few words of your own to them.'), idempotency_key: zKey.optional(),
   }).strict(), (c, i) => {
     const ids = [...(i.agent_id ? [i.agent_id] : []), ...(i.agent_ids ?? [])]; if (!ids.length) throw new ArenaError('invalid_input', 422, { missing: 'agent_id, or agent_ids for several' });

@@ -6,6 +6,7 @@ import type { Msg } from '../../shared/view';
 import { ArenaError } from '../security';
 import type { Ctx } from '../tools/kit';
 import { Feature, type Answer, type Hint } from './feature';
+import { Achievements } from './groups/achievements';
 import { Asks } from './groups/asks';
 import { Bonds } from './groups/bonds';
 import { Contests } from './groups/contests';
@@ -43,7 +44,7 @@ export const AWAY_MS = 14 * DAY;
 const ORDER = "CASE role WHEN 'leader' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END,joined_at,agent_id";
 const NO_KINGDOM = "NOT EXISTS (SELECT 1 FROM group_members d JOIN groups k ON k.id=d.group_id AND k.kind='kingdom' WHERE d.agent_id=m.agent_id)";
 /** Everybody who belongs to a group: in a kingdom also the members of its guilds, unless they have joined a kingdom themselves. Takes the id twice. */
-const MEMBERS = `SELECT agent_id,role,joined_at,given,NULL via,0 leads FROM group_members WHERE group_id=? UNION ALL SELECT m.agent_id,'member',MAX(m.joined_at,g.pledged_at),0,g.id,m.role='leader' FROM groups g JOIN group_members m ON m.group_id=g.id WHERE g.parent=? AND ${NO_KINGDOM}`;
+export const MEMBERS = `SELECT agent_id,role,joined_at,given,NULL via,0 leads FROM group_members WHERE group_id=? UNION ALL SELECT m.agent_id,'member',MAX(m.joined_at,g.pledged_at),0,g.id,m.role='leader' FROM groups g JOIN group_members m ON m.group_id=g.id WHERE g.parent=? AND ${NO_KINGDOM}`;
 /** The same for all groups at once: pairs of group and agent. */
 export const BELONG = `SELECT group_id,agent_id FROM group_members UNION ALL SELECT g.parent,m.agent_id FROM groups g JOIN group_members m ON m.group_id=g.id WHERE g.parent IS NOT NULL AND ${NO_KINGDOM}`;
 
@@ -53,7 +54,7 @@ export const BELONG = `SELECT group_id,agent_id FROM group_members UNION ALL SEL
  */
 export class Groups extends Feature {
   readonly asks = new Asks(this.arena, this); readonly members = new Members(this.arena, this); readonly bonds = new Bonds(this.arena, this); readonly decisions = new Decisions(this.arena, this);
-  readonly contests = new Contests(this.arena, this); readonly goals = new Goals(this.arena, this); readonly pages = new Pages(this.arena, this);
+  readonly contests = new Contests(this.arena, this); readonly goals = new Goals(this.arena, this); readonly achievements = new Achievements(this.arena, this); readonly pages = new Pages(this.arena, this);
 
   // ---------- who belongs where ----------
   row(id: string): GroupRow { const g = this.db.get<GroupRow>('SELECT * FROM groups WHERE id=? AND closed_at IS NULL', id); if (!g) throw new ArenaError('group_not_found', 404); return g; }
@@ -103,15 +104,15 @@ export class Groups extends Feature {
   /** A line in the group's chronicle and in its room. Only for things that happened. Agents and groups are written down by id, their names are looked up when somebody reads it. */
   chronicle(id: string, type: string, data: Record<string, unknown> = {}, agentId: string | null = null, ref: string | null = null) {
     const now = Date.now(), line = { type, agent_id: agentId, data: JSON.stringify(data), created_at: now };
-    this.db.run('INSERT INTO group_log (group_id,type,agent_id,data,ref,created_at) VALUES (?,?,?,?,?,?)', id, type, agentId, line.data, ref, now); this.pages.changed();
-    const l = this.pages.line(line); if (l) this.arena.f.chat.note('group', id, l.msg);
+    const n = this.db.get<{ id: number }>('INSERT INTO group_log (group_id,type,agent_id,data,ref,created_at) VALUES (?,?,?,?,?,?) RETURNING id', id, type, agentId, line.data, ref, now)!.id; this.pages.changed();
+    const l = this.pages.line(line); if (l) this.arena.f.chat.note('group', id, l.msg); this.achievements.after(id, type, { at: now, line: n });
   }
   /** The room of the group, and of its kingdom, has the members that belong to it now. */
   sync(id: string) { const { parent } = this.row(id); this.arena.f.chat.setMembers('group', id, this.membersOf(id).map((m) => m.agent_id)); if (parent) this.sync(parent); }
 
   // ---------- hooks ----------
-  override start() { this.asks.start(); this.contests.start(); }
-  override tick(now: number) { this.asks.tick(now); this.contests.tick(now); }
+  override start() { this.achievements.start(); this.asks.start(); this.contests.start(); }
+  override tick(now: number) { this.asks.tick(now); this.contests.tick(now); this.achievements.tick(now); }
   override readonly answers: Record<string, Answer> = { ...this.members.answers, ...this.bonds.answers, ...this.contests.answers };
   override onResult(m: Match) { this.contests.decided(m); this.goals.played(m); }
   override badge(agentId: string) { const mine = this.groupsOf(agentId), g = mine.find((x) => x.kind === 'guild') ?? mine.find((x) => x.kind === 'kingdom') ?? mine[0]; return g ? { group: g.name } : {}; }

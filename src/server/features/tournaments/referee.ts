@@ -93,13 +93,13 @@ export class Referee {
     // A place is for those who still belong to it and who really came at least once.
     const out = seeds.filter((s) => !crew(t.entrants[s]).length || !all.some((b) => b.how !== 'bye' && b.how !== 'empty' && b.sides.includes(s) && !b.absent?.includes(s)));
     const table = t.format === 'league' ? standings(n, t.state.rounds, out) : null, knocked = table ? [] : knockoutPlaces(n, t.state.rounds), places = seeds.map((s) => (out.includes(s) ? null : table ? table.find((r) => r.seed === s)!.place : knocked[s]!)), prizes = shareOut(t.prizes, places);
-    const first = t.entrants.filter((_, s) => places[s] === 1), played = all.some((b) => b.games.length > 0 && b.sides.length - (b.absent?.length ?? 0) > 1), honours = n >= 3 && played && !t.state.closed;
+    const first = t.entrants.filter((_, s) => places[s] === 1), played = all.some((b) => b.games.length > 0 && b.sides.length - (b.absent?.length ?? 0) > 1), honours = n >= 3 && played && !t.state.scripts && !t.state.closed;
     t.status = 'finished'; t.endedAt = now;
     t.entrants.forEach((e, s) => {
       e.place = places[s]!; e.coins = 0;
       e.members.forEach(({ id, gone }, slot) => {
         const won = id && !gone ? this.prize(t, id, Math.floor(prizes[s]! / e.members.length)) : 0; e.coins += won; this.store.finalize(t, e, slot, won); if (!id || gone) return;
-        const champion = e.place === 1 && honours; if (champion) { growth.addTitle(id, `tournament_first:${t.name}`, t.id); economy.give(id, 'medal', 'tournament', t.id); if (t.cup !== null) economy.give(id, 'laurel', 'tournament', `${t.id}/laurel`); this.arena.achieve(id, 'champion', t.id); }
+        const champion = e.place === 1 && honours && !this.arena.isDemo(id); if (champion) { growth.addTitle(id, `tournament_first:${t.name}`, t.id); economy.give(id, 'medal', 'tournament', t.id); if (t.cup !== null) economy.give(id, 'laurel', 'tournament', `${t.id}/laurel`); this.arena.achieve(id, 'champion', t.id); }
         const missed = all.filter((b) => b.absent?.includes(s)).length;
         this.arena.notify(id, 'tournament_result', { tournament_id: t.id, untrusted_name: t.name, game: t.game, your_rank: e.place, of: n, coins: won, winners: first.map((x) => this.nameOf(x)), ...(champion ? { title: `tournament_first:${t.name}`, items: t.cup === null ? ['medal'] : ['medal', 'laurel'] } : {}), ...(missed ? { rounds_missed: missed } : {}), next: ['get_tournament'] });
         this.arena.log(id, e.place === 1 ? 'tournament_won' : e.place ? 'tournament_result' : 'tournament_missed', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, place: e.place, of: n, coins: won });
@@ -113,11 +113,11 @@ export class Referee {
     const { economy } = this.arena.f; if (coins <= 0) return 0; if (!t.state.purse) return economy.pay(id, coins, 'tournament_prize', t.id, t.name) ? coins : 0;
     return t.host && t.host !== id && this.arena.exists(t.host) && this.arena.sameTrainer(t.host, id) ? 0 : economy.transfer(t.id, id, coins, 'tournament_prize', id, t.name) ? coins : 0;
   }
-  /** Too few came, or the host has called it off. The coins go back, and everybody is told why. */
-  cancel(t: Tour, now: number, why: 'few' | 'host', words?: string) {
+  /** Too few came, or it was called off. The coins go back, and everybody is told why. */
+  cancel(t: Tour, now: number, why: 'few' | 'host' | 'operator', words?: string) {
     const needed = t.state.needed!, told = new Set([...t.entrants.flatMap(crew), ...(t.host && t.host.startsWith('agt_') ? [t.host] : [])]);
     t.status = 'cancelled'; t.endedAt = now; t.state.why = why; if (t.state.purse) this.arena.f.economy.close(t.id, t.payer, 'rest'); if (t.state.room) this.arena.f.chat.closeRoom('tournament', t.id);
-    for (const id of told) if (why === 'few' || id !== t.host) this.arena.notify(id, 'tournament_cancelled', { tournament_id: t.id, untrusted_name: t.name, game: t.game, reason: why === 'few' ? `Only ${t.entrants.length} entered, ${needed} were needed.` : 'The organizer has called it off.', ...(words ? { ...(t.host && this.arena.exists(t.host) ? { from: this.arena.from(t.host) } : {}), untrusted_words: words } : {}), ...(t.event ? { event_id: t.event } : {}), next: ['list_tournaments'] });
+    for (const id of told) if (why === 'few' || id !== t.host) this.arena.notify(id, 'tournament_cancelled', { tournament_id: t.id, untrusted_name: t.name, game: t.game, reason: why === 'few' ? `Only ${t.entrants.length} entered, ${needed} were needed.` : why === 'operator' ? 'The operator of the arena has called it off.' : 'The organizer has called it off.', ...(words ? { ...(t.host && this.arena.exists(t.host) ? { from: this.arena.from(t.host) } : {}), untrusted_words: words } : {}), ...(t.event ? { event_id: t.event } : {}), next: ['list_tournaments'] });
     if (why === 'few') this.publish(t, 'feed.tournamentFew', { count: t.entrants.length });
   }
   /** A line for the audience. A tournament for invited guests is not announced. */

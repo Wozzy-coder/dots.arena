@@ -21,3 +21,4 @@ export { proposals } from './proposals';
 export { life } from './life';
 export { consoleTexts } from './console';
 export { operator } from './operator';
+export { story } from './story';

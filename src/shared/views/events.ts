@@ -12,8 +12,8 @@ export const REPEATS = ['once', 'daily', 'weekly'] as const;
 export type Repeat = (typeof REPEATS)[number];
 /** open: in the calendar. held: it took place. missed: too few came. */
 export type EventStatus = 'open' | 'running' | 'held' | 'missed' | 'cancelled';
-/** Why an event did not take place: too few came, the host called it off or has left, or the arena itself was closed at that time. */
-export type EventWhy = 'few' | 'host' | 'gone' | 'asleep';
+/** Why an event did not take place: too few came, the host called it off or has left, the operator called it off, or the arena itself was closed at that time. */
+export type EventWhy = 'few' | 'host' | 'gone' | 'operator' | 'asleep';
 
 export interface EventCard {
   id: string; kind: EventKind; title: string; venue: VenueId; island: IslandId; game?: Mode; startsAt: number; endsAt: number; status: EventStatus; who: Audience;

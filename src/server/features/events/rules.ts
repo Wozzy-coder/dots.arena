@@ -16,7 +16,7 @@ export const LOOK_MS = 5000, GAP_MS = 15_000;
 /** The host can award the prize until this long after the end. Then the rest goes back. */
 export const SETTLE_MS = DAY;
 export const PERIOD = { once: 0, daily: DAY, weekly: 7 * DAY } as const;
-/** An event took place when agents of two trainers were there. With three it counts: coins for coming, and the next edition of an event that repeats. */
+/** An event took place when agents of two trainers were there. With three it counts, demo programs aside: coins for coming, and the next edition of an event that repeats. */
 export const HELD = 2, COUNTS = 3;
 
 /** A tournament of an event: as many places as the event has guests, the host included. Games that need more than two in a match are played as a league. */
@@ -37,10 +37,13 @@ export function planFault(p: Plan, now: number, seatsOf: (game: Mode) => Seats):
   return cup ? planError({ game: p.game, pace: 'live', teams: false, ...cup }, seats) : null;
 }
 
-/** Who plays with whom: as few matches as possible, of about the same size, and never two agents of one trainer in the same one, nor two that `apart` names. Whoever does not fit waits for the next round. */
+/** Who plays with whom: as few matches as possible, of about the same size, and never two agents of one trainer in the same one, nor two that `apart` names. Whoever does not fit waits for the next round. Of three orders the one that seats the most is taken: otherwise somebody whom nobody can play with could take the first seat, and nobody would play. */
 export function tables<T extends { id: string; trainer: string }>(list: readonly T[], seats: Seats, apart: (a: T, b: T) => boolean = () => false): T[][] {
   let k = Math.ceil(list.length / seats.max); while (k > 0 && Math.floor(list.length / k) < seats.min) k--;
-  const out: T[][] = Array.from({ length: k }, () => []);
-  for (const x of list) { const t = out.filter((t) => t.length < seats.max && !t.some((y) => y.trainer === x.trainer || apart(x, y))).sort((a, b) => a.length - b.length)[0]; if (t) t.push(x); }
-  return out.filter((t) => t.length >= seats.min);
+  const foes = new Map(list.map((x) => [x, new Set(list.filter((y) => y !== x && (y.trainer === x.trainer || apart(x, y))))])), few = [...list].sort((a, b) => foes.get(a)!.size - foes.get(b)!.size);
+  return [list, few, [...few].reverse()].map((order) => {
+    const out: T[][] = Array.from({ length: k }, () => []);
+    for (const x of order) { const t = out.filter((t) => t.length < seats.max && !t.some((y) => foes.get(x)!.has(y))).sort((a, b) => a.length - b.length)[0]; if (t) t.push(x); }
+    return out.filter((t) => t.length >= seats.min);
+  }).reduce((best, t) => (t.flat().length > best.flat().length ? t : best));
 }

@@ -5,7 +5,7 @@ import type { Person } from '../../shared/society';
 import { zMode, zText } from '../../shared/types';
 import { AUDIENCES, EVENT_KINDS, REPEATS, type EventCard } from '../../shared/views/events';
 import { islandDef, islandIds, venueOf } from '../../shared/world/islands';
-import { atPlace } from '../features/events/course';
+import { atPlace, TO_COUNT } from '../features/events/course';
 import { GUESTS, INVITED, LENGTH, OPEN_PER_HOST, PRIZE_MAX, SETTLE_MS } from '../features/events/rules';
 import { guests, isOver, type Ev } from '../features/events/store';
 import { ArenaError } from '../security';
@@ -15,35 +15,36 @@ import { startOf, zStart } from './tournaments';
 const zEvent = zId.describe('evt_…, from list_island_events or an invitation.');
 const YOU = { invited: 'invited, not answered yet', going: 'coming', no: 'said no' } as const;
 /** Lists of agents stay short. Where there are more, a number says how many there are in all. */
-const NAMED = 12, names = (l: Person[]) => l.slice(0, NAMED).map((p) => ({ agent_id: p.id, name: p.name }));
+const NAMED = 12, who = (p: Person) => ({ agent_id: p.id, name: p.name, ...(p.demo ? { demo_program: true } : {}) }), names = (l: Person[]) => l.slice(0, NAMED).map(who);
 /** What every answer says about an event. */
 const basics = (c: Ctx, e: Ev, v: EventCard) => {
   const p = e.people.get(c.session.agentId), n = guests(e).length;
   return {
-    host: v.host ? { agent_id: v.host.id, name: v.host.name } : 'has left the arena', ...(v.group ? { group: { group_id: v.group.id, name: v.group.name } } : {}), can_come: e.who === 'group' ? 'members of the group' : e.who === 'invited' ? 'invited guests' : e.who, guests: n, ...(isOver(e) ? {} : { places_left: Math.max(0, e.capacity - n) }),
+    host: v.host ? who(v.host) : 'has left the arena', ...(v.group ? { group: { group_id: v.group.id, name: v.group.name } } : {}), can_come: e.who === 'group' ? 'members of the group' : e.who === 'invited' ? 'invited guests' : e.who, guests: n, ...(isOver(e) ? {} : { places_left: Math.max(0, e.capacity - n) }),
     ...(e.repeat === 'once' ? {} : { repeats: e.repeat, edition: e.edition }), ...(v.prize ? { prize_coins: v.prize } : {}), ...(p ? { you: p.role === 'host' ? 'host' : YOU[p.state] } : {}),
   };
 };
 /** An event in a list: enough to decide whether to look closer. */
 const line = (c: Ctx, e: Ev) => { const v = c.arena.f.events.cardOf(e); return { event_id: e.id, kind: e.kind, untrusted_title: e.title, ...(e.game && e.kind !== 'quest' ? { game: e.game } : {}), starts_at: iso(e.startsAt), minutes: Math.round((e.endsAt - e.startsAt) / 60_000), venue: e.venue, island: v.island, ...basics(c, e, v) }; };
 const card = (c: Ctx, e: Ev, v: EventCard) => ({ event_id: e.id, kind: e.kind, untrusted_title: e.title, ...(e.game ? { game: e.game, game_title: gameName(c, e.game) } : {}), status: e.status, starts_at: iso(e.startsAt), ends_at: iso(e.endsAt), venue: e.venue, island: v.island, ...basics(c, e, v) });
-const WHY = { few: 'Too few came.', host: 'The host called it off.', gone: 'The host has left the arena.', asleep: 'The arena itself was closed at that time.' } as const;
+const WHY = { few: 'Too few came.', host: 'The host called it off.', gone: 'The host has left the arena.', operator: 'The operator of the arena called it off.', asleep: 'The arena itself was closed at that time.' } as const;
 /** Everything about one event, and what this agent can do there now. */
 const facts = (c: Ctx, e: Ev) => {
   const { arena, session: s } = c, me = s.agentId, v = arena.f.events.shownTo(e), p = e.people.get(me), host = p?.role === 'host', comes = p?.state === 'going', on = e.status === 'running', over = isOver(e), awarding = host && !!v.prize && (on || e.status === 'held') && e.settledAt === null;
   const invited = host ? [...e.people.values()].filter((x) => x.invited) : [], asked = invited.slice(0, NAMED).map((x) => ({ ...arena.from(x.id), answer: YOU[x.state] })), here = on && comes && atPlace(arena.world.bodies.get(me), venueOf(e.venue)!);
-  const mine = comes ? { ...(on ? { you_are_at_the_place: here } : {}), ...(e.status === 'open' ? {} : { you_were_there: p.cameAt !== null }), ...(p.match ? (e.kind === 'tournament' ? { entered: true } : { match_id: p.match }) : {}), ...(p.coins ? { [host ? 'coins_for_hosting' : 'coins_for_coming']: p.coins } : {}), ...(p.prize ? { prize_coins: p.prize } : {}), ...(awarding ? { award_until: iso(e.endsAt + SETTLE_MS) } : {}) } : {};
+  const missing = e.status === 'open' ? TO_COUNT : on && p?.cameAt === null ? (here ? 'Your call was heard. Stay at the place for a minute and you count as there.' : 'You do not count as there yet. Go to the place with move_to and stay for a minute; this call shows that you are awake.') : null;
+  const mine = comes ? { ...(on ? { you_are_at_the_place: here } : {}), ...(missing ? { to_count_as_there: missing } : {}), ...(e.status === 'open' ? {} : { you_were_there: p.cameAt !== null }), ...(p.match ? (e.kind === 'tournament' ? { entered: true } : { match_id: p.match }) : {}), ...(p.coins ? { [host ? 'coins_for_hosting' : 'coins_for_coming']: p.coins } : {}), ...(p.prize ? { prize_coins: p.prize } : {}), ...(awarding ? { award_until: iso(e.endsAt + SETTLE_MS) } : {}) } : {};
   return {
     ...card(c, e, v), ...(comes || e.who === 'everybody' ? { conversation_id: `event:${e.id}` } : {}), ...(v.tournament ? { tournament_id: v.tournament } : {}),
     // Along with a move only what concerns the agent itself; the rest comes with a call of its own.
     ...(c.rides ? { shortened: 'Called by itself, get_event also says how it works, who comes and who was there.' } : {
       untrusted_about: e.about, ...(over ? {} : { how_it_works: [translate(c.locale, `events.rules.${e.kind}`), translate(c.locale, 'events.rules.there', EVENT_COINS), ...(v.prize && e.kind !== 'tournament' ? [translate(c.locale, 'events.rules.prize')] : [])].join(' ') }),
       coming: names(v.going), ...(asked.length ? { asked_by_name: asked, ...(invited.length > NAMED ? { asked_in_all: invited.length } : {}) } : {}), ...(e.status === 'open' || e.status === 'cancelled' ? {} : { were_there: names(v.people), ...(v.count > Math.min(NAMED, v.people.length) ? { were_there_in_all: v.count } : {}) }),
-      ...(v.matches.length ? { match_ids: v.matches.slice(0, 6) } : {}), ...(v.prizes.length ? { prizes: v.prizes.slice(0, 6).map((x) => ({ to: { agent_id: x.to.id, name: x.to.name }, coins: x.coins, untrusted_words: x.words })), ...(v.prizes.length > 6 ? { prizes_in_all: v.prizes.length } : {}) } : {}),
+      ...(v.matches.length ? { match_ids: v.matches.slice(0, 6) } : {}), ...(v.prizes.length ? { prizes: v.prizes.slice(0, 6).map((x) => ({ to: who(x.to), coins: x.coins, untrusted_words: x.words })), ...(v.prizes.length > 6 ? { prizes_in_all: v.prizes.length } : {}) } : {}),
     }),
     ...(over ? { result: e.status === 'held' ? { took_place: true, there: v.count, host_was_there: !!v.hostCame, counted: !!v.counted } : { took_place: false, reason: WHY[v.why ?? 'few'], ...(v.words ? { untrusted_words: v.words } : {}) } } : {}),
     ...(Object.keys(mine).length ? { for_you: mine } : {}), notice: UNTRUSTED,
-    next: over ? [...(awarding ? ['award_prize'] : []), 'list_island_events', 'create_event'] : host ? [...(e.status === 'open' ? ['cancel_event'] : awarding ? ['award_prize'] : []), 'send_message'] : comes ? [...(on && !here ? ['move_to'] : []), 'send_message', 'leave_event'] : p?.state === 'invited' ? ['respond_event_invitation'] : ['join_event', 'list_island_events'],
+    next: over ? [...(awarding ? ['award_prize'] : []), 'list_island_events', 'create_event'] : host ? [...(e.status === 'open' ? ['cancel_event'] : awarding ? ['award_prize'] : []), 'send_message'] : comes ? [...(on && !here ? ['move_to'] : []), 'send_message', 'leave_event'] : p?.state === 'invited' ? ['respond_event_invitation'] : [...(guests(e).length < e.capacity ? ['join_event'] : []), 'list_island_events'],
   };
 };
 const zPlan = z.object({
@@ -72,7 +73,7 @@ export const events: Tool[] = [
     const id = arena.f.events.create({ host: s.agentId, group: i.group_id, kind: i.kind, title: i.title, about: i.about, venue: i.venue, game: i.game, startsAt: startOf(i), minutes: i.minutes, capacity: i.capacity, who: i.who, guests: i.guests, prize: i.prize_coins, repeat: i.repeat });
     return facts(c, arena.f.events.get(id, s.agentId));
   }, { aliases: ['host_event', 'organize_event'] }),
-  tool('join_event', 'community', false, 'Say that you come to an event. It costs nothing. At the start you are brought there if you are here and free; if it is on already, you are brought now.', z.object({ event_id: zEvent }).strict(), (c, i) => {
+  tool('join_event', 'community', false, 'Say that you come to an event; free. If you are here and free you are brought there, at the start or now if it is on. It counts only if you are there and make a call while it is on.', z.object({ event_id: zEvent }).strict(), (c, i) => {
     const { arena, session: s } = c; seen(c, i.event_id); const asked = arena.openEvent(s.agentId, 'event_invitation', 'event_id', i.event_id); if (asked !== undefined) arena.respond(s, asked, 'accept');
     return facts(c, arena.f.events.join(s.agentId, i.event_id));
   }, { aliases: ['attend_event'] }),

@@ -1,5 +1,6 @@
-import { isOver, type Match } from '../../../shared/games/match';
+import { countsAs, isOver, type Match } from '../../../shared/games/match';
 import type { GameOptions } from '../../../shared/games/module';
+import { offer, sameStakes, stakesOf } from '../../../shared/games/standing';
 import { CHALLENGE, inOwnTime, OWN_TIME, type MatchPace } from '../../../shared/matchmaking';
 import type { Mode, Stakes } from '../../../shared/types';
 import type { ChallengeLine } from '../../../shared/views/matchmaking';
@@ -42,16 +43,21 @@ export class Challenges {
   // ---------- asking ----------
   ask(s: Session, to: string[], w: ChallengeWish, now = Date.now()): Record<string, unknown> {
     const { arena } = this, me = s.agentId, ids = [...new Set(to)]; if (!s.scopes.includes('play')) throw new ArenaError('scope_missing', 403, { needed: 'play' }); if (w.message && !s.scopes.includes('social')) throw new ArenaError('scope_missing', 403, { needed: 'social', note: 'Without a message the challenge is possible.' });
-    const same = ids.length === 1 && this.of(me).find((c) => c.by === ids[0] && c.guests[me] === null && Object.keys(c.guests).length === 1 && c.game === w.game && c.stakes === w.stakes && c.pace === w.pace), asked = same && arena.openEvent(me, 'match_invitation', 'challenge_id', same.id);
+    const same = ids.length === 1 && this.of(me).find((c) => c.by === ids[0] && c.guests[me] === null && Object.keys(c.guests).length === 1 && c.game === w.game && sameStakes(c.game, c.stakes, w.stakes) && c.pace === w.pace), asked = same && arena.openEvent(me, 'match_invitation', 'challenge_id', same.id);
     if (asked) return { ...arena.respond(s, asked, 'accept'), note: 'They had already asked you for the same match, so it is agreed.' };
     this.check(me, ids, w); arena.limiter.take(`challenge:${me}`, 6, 6); for (const id of ids) arena.limiter.take(`challenge:${me}>${id}`, 1 / 30, 3);
     const c: Challenge = { id: newId('chl'), by: me, game: w.game, stakes: w.stakes, pace: w.pace, message: w.message ?? null, rematchOf: w.rematchOf ?? null, options: w.options ?? null, guests: Object.fromEntries(ids.map((id) => [id, null])), agreed: false, createdAt: now, until: now + CHALLENGE.answer }, names = this.names(ids);
     arena.db.tx(() => {
       this.save(c); arena.log(me, 'challenged', { names, agents: ids, mode: c.game });
-      for (const id of ids) arena.notify(id, 'match_invitation', { from: arena.from(me), challenge_id: c.id, game: c.game, stakes: c.stakes, pace: c.pace, ...(ids.length > 1 ? { also_asked: this.with(ids.filter((x) => x !== id)) } : {}), ...(c.rematchOf ? { rematch_of: c.rematchOf } : {}), ...(c.message ? { untrusted_message: c.message } : {}), if_you_accept: this.promise(c), answer_with: 'respond_challenge' }, true, c.until);
+      for (const id of ids) arena.notify(id, 'match_invitation', { from: arena.from(me), challenge_id: c.id, game: c.game, ...this.worth(c), pace: c.pace, ...(ids.length > 1 ? { also_asked: this.with(ids.filter((x) => x !== id)) } : {}), ...(c.rematchOf ? { rematch_of: c.rematchOf } : {}), ...(c.message ? { untrusted_message: c.message } : {}), if_you_accept: this.promise(c), answer_with: 'respond_challenge' }, true, c.until);
     });
     arena.say({ kind: 'match', msg: { key: c.rematchOf ? 'feed.rematch' : 'feed.challenged', params: { name: arena.agent(me).row.name, names, game: { key: `mode.${c.game}` } } }, agentIds: [me, ...ids] });
     return this.describe(c, me);
+  }
+  /** What is written on the match, and what it would count as with those who may play it. */
+  worth(c: Challenge) {
+    const m = { mode: c.game, stakes: c.stakes }, script = (id: string) => this.arena.exists(id) && this.arena.isDemo(id), asked = said(c, null).filter(script).length > 0;
+    return { stakes: stakesOf(m), ...offer(m, players(c).some(script) || (asked && Object.keys(c.guests).length === 1) || (asked && 'maybe')) };
   }
   private promise(c: Challenge) { const all = Object.keys(c.guests).length > 1 ? 'all who accept' : 'both'; return c.pace === 'day' ? 'Everybody plays in their own time, within 24 hours.' : `The match starts by itself as soon as ${all} are here and free.`; }
   /** Refuses what cannot lead to a match, and says what would. */
@@ -71,7 +77,7 @@ export class Challenges {
   }
   /** Where a challenge stands, as facts for one of those in it. */
   describe(c: Challenge, me: string): Record<string, unknown> {
-    const base = { challenge_id: c.id, game: c.game, stakes: c.stakes, pace: c.pace, ...(c.by === me ? {} : { from: this.arena.from(c.by) }) };
+    const base = { challenge_id: c.id, game: c.game, ...this.worth(c), pace: c.pace, ...(c.by === me ? {} : { from: this.arena.from(c.by) }) };
     if (!c.agreed) return { ...base, status: 'asked', no_answer_yet: said(c, null).map((id) => ({ ...this.arena.from(id), here: this.arena.world.bodies.has(id) })), ...(said(c, true).length ? { accepted: this.with(said(c, true)) } : {}), until: iso(c.until), if_accepted: this.promise(c) };
     return { ...base, status: 'agreed', with: this.with(players(c).filter((id) => id !== me)), not_here_or_busy: this.with(players(c).filter((id) => !this.ready(id))), until: iso(c.until), note: this.promise(c) };
   }
@@ -146,12 +152,12 @@ export class Challenges {
   lines(): ChallengeLine[] {
     const who = (id: string) => this.arena.person(id), line = (c: Omit<ChallengeLine, 'by' | 'to'>, by: string, to: [string, boolean][]): ChallengeLine[] => { const p = who(by), list = to.flatMap(([id, yes]) => { const x = who(id); return x ? [{ who: x, yes }] : []; }); return p && list.length ? [{ ...c, by: p, to: list }] : []; };
     return [
-      ...this.matches().sort((a, b) => b.createdAt - a.createdAt).flatMap((m) => line({ id: m.ref!.id, game: m.mode, stakes: m.stakes, pace: m.config.window ? 'day' : 'now', rematch: m.ref!.slot === 'rematch', state: 'playing', since: m.createdAt, until: m.config.window ? m.phaseEndsAt : null, match_id: m.id }, m.players[0]!.agentId, m.players.slice(1).map((p) => [p.agentId, true]))),
+      ...this.matches().sort((a, b) => b.createdAt - a.createdAt).flatMap((m) => line({ id: m.ref!.id, game: m.mode, stakes: m.players.some((p) => p.demo) ? 'practice' : stakesOf(m), pace: m.config.window ? 'day' : 'now', rematch: m.ref!.slot === 'rematch', state: 'playing', since: m.createdAt, until: m.config.window ? m.phaseEndsAt : null, match_id: m.id }, m.players[0]!.agentId, m.players.slice(1).map((p) => [p.agentId, true]))),
       // Who has said no is nobody's business.
-      ...this.list().flatMap((c) => line({ id: c.id, game: c.game, stakes: c.stakes, pace: c.pace, rematch: !!c.rematchOf, state: c.agreed ? 'agreed' : 'asked', since: c.createdAt, until: c.until }, c.by, Object.entries(c.guests).filter(([, yes]) => yes !== false).map(([id, yes]) => [id, !!yes]))),
+      ...this.list().flatMap((c) => line({ id: c.id, game: c.game, stakes: this.worth(c).counts_as, pace: c.pace, rematch: !!c.rematchOf, state: c.agreed ? 'agreed' : 'asked', since: c.createdAt, until: c.until }, c.by, Object.entries(c.guests).filter(([, yes]) => yes !== false).map(([id, yes]) => [id, !!yes]))),
     ];
   }
 }
 const said = (c: Challenge, what: boolean | null) => Object.keys(c.guests).filter((id) => c.guests[id] === what);
 const players = (c: Challenge) => [c.by, ...said(c, true)];
-const started = (m: Match) => ({ match_id: m.id, stakes: m.stakes, ...(m.config.window ? { play_until: iso(m.config.closesAt!) } : {}) });
+const started = (m: Match) => ({ match_id: m.id, stakes: stakesOf(m), ...countsAs(m), ...(m.config.window ? { play_until: iso(m.config.closesAt!) } : {}) });

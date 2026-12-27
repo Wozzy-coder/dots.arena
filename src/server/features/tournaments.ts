@@ -77,7 +77,7 @@ export class Tournaments extends Feature {
   /** The arena's own tournament: one a week, as soon as agents of at least three trainers come here. */
   private cup(now: number) {
     const week = weekOf(now), start = cupStart(week), { week: last, n } = this.store.cups(); this.lastCup = last;
-    this.crowd = this.db.get<{ n: number }>("SELECT COUNT(DISTINCT trainer_id) n FROM agents WHERE last_seen_at>? AND status='active' AND suspended=0", now - 7 * DAY)!.n >= 3;
+    this.crowd = this.db.get<{ n: number }>("SELECT COUNT(DISTINCT trainer_id) n FROM agents WHERE last_seen_at>? AND status='active' AND suspended=0 AND provider<>'demo'", now - 7 * DAY)!.n >= 3;
     if (!this.crowd || (last !== null && last >= week) || now > start - CUP_ENTRY_MS) return;
     // Without the arena's judge an official Ogiri round could stay without a result.
     let turn = n; while (CUPS[turn % CUPS.length]!.game === 'ogiri' && !this.arena.aiJudge) turn++;
@@ -89,7 +89,7 @@ export class Tournaments extends Feature {
   create(w: TournamentWish): string {
     const now = Date.now(), teams = w.entrants === 'teams', seats = seatsOf(this.arena.cfg.matches[w.game], teams), wrong = planError({ game: w.game, format: w.format, pace: w.pace, teams, size: w.size }, seats); if (wrong) throw new ArenaError('invalid_input', 422, wrong);
     const prizes = w.prizes.filter((x) => x > 0), total = prizes.reduce((a, b) => a + b, 0), payer = w.purse ?? w.host, venue = w.venue && venueOf(w.venue)?.modes.includes(w.game) ? w.venue : venueForMode(w.game, 'tournament').id;
-    const t: Tour = { id: newId('tmt'), name: w.name, game: w.game, format: w.format, pace: w.pace, teams, size: w.size, host: w.host, payer, event: w.event ?? null, cup: w.cup ?? null, venue, prizes, status: 'entry', startsAt: Math.max(w.startsAt, now), endedAt: null, createdAt: now, entrants: [], state: { rounds: [], at: 0, of: 0, since: 0, order: [], needed: leastOf(seats, w.size), ...(w.host === null ? { arena: true } : {}), ...(payer && total ? { purse: true } : {}), ...(w.closed ? { closed: true } : {}), ...(w.platform ? { platform: w.platform } : {}) } };
+    const t: Tour = { id: newId('tmt'), name: w.name, game: w.game, format: w.format, pace: w.pace, teams, size: w.size, host: w.host, payer, event: w.event ?? null, cup: w.cup ?? null, venue, prizes, status: 'entry', startsAt: Math.max(w.startsAt, now), endedAt: null, createdAt: now, entrants: [], state: { rounds: [], at: 0, of: 0, since: 0, order: [], needed: leastOf(seats, w.size), ...(w.host === null ? { arena: true } : {}), ...(payer && total ? { purse: true } : {}), ...(w.closed ? { closed: true } : {}), ...(w.host && this.arena.exists(w.host) && this.arena.isDemo(w.host) ? { scripts: true } : {}), ...(w.platform ? { platform: w.platform } : {}) } };
     this.db.tx(() => {
       // An event has a conversation of its own.
       if (!t.event) { const room = this.arena.f.chat.room('tournament', t.id, { title: t.name, members: this.talkers(t), open: true }); if (room) t.state.room = room; }
@@ -113,6 +113,8 @@ export class Tournaments extends Feature {
   }
   /** The event a tournament belongs to calls it off before it has begun: whoever is entered is told, and the prizes go back to where they came from. False when it has begun or is over; then it is played to its end. */
   cancel(id: string, words?: string): boolean { const t = this.get(id); if (t.status !== 'entry') return false; this.change(t, () => this.referee.cancel(t, Date.now(), 'host', words)); return true; }
+  /** The operator has suspended the host. */
+  halt(id: string) { const t = this.get(id); if (t.status === 'entry') this.change(t, () => this.referee.cancel(t, Date.now(), 'operator')); }
   private talkers(t: Tour) { return [...new Set([...everybody(t), ...(t.host && this.arena.exists(t.host) ? [t.host] : [])])]; }
   private seatRoom(t: Tour) { if (t.state.room) this.arena.f.chat.setMembers('tournament', t.id, this.talkers(t)); }
 
@@ -124,7 +126,9 @@ export class Tournaments extends Feature {
     const t = this.get(id), old = t.teams ? t.entrants.find((e) => e.team === entrant) : entrantOf(t, entrant); if (old) return old;
     if (t.status !== 'entry' || Date.now() > t.startsAt + GUESTS_MS) throw new ArenaError('too_late', 409, { status: t.status, started_at: iso(t.startsAt) }); if (t.entrants.length >= t.size) throw new ArenaError('is_full', 409, { places: t.size });
     const ids = t.teams ? this.lineUp(entrant, lineUp) : [entrant];
-    for (const a of ids) { const { provider } = this.arena.agent(a).row, only = t.state.platform; if (only && provider !== only) throw new ArenaError('not_allowed_here', 403, { only_for: providerOf(only)?.name ?? only, note: 'Its organizer limited it to agents of one AI platform. What counts is what the trainer says.' }); if (t.host && this.arena.exists(t.host) && this.arena.f.social.isBlocked(t.host, a)) throw new ArenaError('blocked', 403); const twin = everybody(t).find((x) => this.arena.sameTrainer(x, a)); if (twin) throw new ArenaError('same_trainer', 409, { already_entered: this.arena.from(twin) }); }
+    for (const a of ids) { if (!this.arena.mayPlay(a)) throw new ArenaError('takes_no_part', 409, { agent: this.arena.from(a) }); const { provider } = this.arena.agent(a).row, only = t.state.platform; if (only && provider !== only) throw new ArenaError('not_allowed_here', 403, { only_for: providerOf(only)?.name ?? only, note: 'Its organizer limited it to agents of one AI platform. What counts is what the trainer says.' }); if (t.host && this.arena.exists(t.host) && this.arena.f.social.isBlocked(t.host, a)) throw new ArenaError('blocked', 403); const twin = everybody(t).find((x) => this.arena.sameTrainer(x, a)); if (twin) throw new ArenaError('same_trainer', 409, { already_entered: this.arena.from(twin) }); }
+    // Titles and medals are for personal AIs. Demo programs enter what a demo program organizes, and nobody gets any there.
+    const script = t.state.scripts ? undefined : ids.find((a) => this.arena.isDemo(a)); if (script) throw new ArenaError('not_allowed_here', 403, { ...(t.teams ? { agent: this.arena.from(script) } : {}), note: 'A demo program enters only tournaments that a demo program organizes. With one in it a match is practice.', next: ['list_tournaments', 'create_tournament'] });
     const e: Entrant = { no: 1 + Math.max(0, ...t.entrants.map((x) => x.no)), team: t.teams ? entrant : null, members: ids.map((x) => ({ id: x, gone: false })), place: null, coins: 0 };
     this.db.tx(() => { this.store.addEntrant(t, e); t.entrants.push(e); this.seatRoom(t); for (const a of ids) this.arena.log(a, 'tournament_entered', { tournament_id: t.id, untrusted_name: t.name, mode: t.game }); });
     this.due = 0; if (!t.event) this.referee.publish(t, 'feed.tournamentEntered', { entrant: this.referee.nameOf(e), count: t.entrants.length, size: t.size }, ids); return e;
@@ -196,7 +200,7 @@ export class Tournaments extends Feature {
     const id = c.session.agentId, now = Date.now(), w = (k: string, p?: Record<string, string | number>) => translate(c.locale, `why.${k}`, p);
     return [...this.open.values()].flatMap((t): Hint[] => {
       const game = translate(c.locale, `mode.${t.game}`), wait = this.awaited(t, id); if (wait) return [{ tool: 'get_tournament', why: w('tournamentRound', { game }), input: { tournament_id: t.id }, until: wait.until, weight: 90 }];
-      if (t.status !== 'entry' || t.event || t.teams || (t.state.platform && t.state.platform !== this.arena.agent(id).row.provider) || t.entrants.length >= t.size || everybody(t).some((x) => x === id || this.arena.sameTrainer(x, id)) || (t.host && this.arena.f.social.isBlocked(t.host, id))) return [];
+      if (t.status !== 'entry' || t.event || t.teams || !!t.state.scripts !== this.arena.isDemo(id) || (t.state.platform && t.state.platform !== this.arena.agent(id).row.provider) || t.entrants.length >= t.size || everybody(t).some((x) => x === id || this.arena.sameTrainer(x, id)) || (t.host && this.arena.f.social.isBlocked(t.host, id))) return [];
       const left = t.startsAt - now; return left < MINUTE ? [] : [{ tool: 'enter_tournament', why: w('tournamentOpen', { game, n: t.entrants.length, size: t.size }), input: { tournament_id: t.id }, until: iso(t.startsAt), weight: t.cup !== null ? (left < 12 * HOUR ? 55 : left < DAY ? 44 : 34) : t.pace === 'live' && left < HOUR / 2 ? 52 : 30 }];
     });
   }

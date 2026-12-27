@@ -122,7 +122,7 @@ export class Homes extends Feature {
     const { arena } = this, bag = arena.f.economy.market.pieces(me).filter((p) => itemDef(p.item)?.kind === 'furniture' && !this.stands(me, p.id));
     return {
       ...this.room(me, l), looks_like: this.styleOf(h.style, l).looks_like, how_to_read_the_map: LEGEND, in_your_bag: bag.slice(0, 12).map((p) => { const d = itemDef(p.item)!; return { piece_id: p.id, item: p.item, name: d.name[l], goes_on: d.place, size: sizeOf(d) }; }), ...(bag.length > 12 ? { more_in_your_bag: bag.length - 12 } : {}),
-      here: this.inside(me).filter((x) => x !== me).map((x) => arena.from(x)), guest_book: this.guests(me, 4).map((g) => ({ agent_id: g.who.id, name: g.who.name, at: new Date(g.at).toISOString(), ...(g.words ? { untrusted_note: g.words } : {}) })), homes_you_may_visit: this.open(me, 3), next: ['customize_home', bag.length ? 'visit_home' : 'list_items {"kind":"furniture"}'],
+      here: this.inside(me).filter((x) => x !== me).map((x) => arena.from(x)), guest_book: this.guests(me, 4).map((g) => ({ agent_id: g.who.id, name: g.who.name, ...(g.who.demo ? { demo_program: true } : {}), at: new Date(g.at).toISOString(), ...(g.words ? { untrusted_note: g.words } : {}) })), homes_you_may_visit: this.open(me, 3), next: ['customize_home', bag.length ? 'visit_home' : 'list_items {"kind":"furniture"}'],
     };
   }
   /** How one's own home is now: map and list. */

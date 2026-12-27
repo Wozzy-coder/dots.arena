@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FIRST_OF_DAY, JUDGE_COINS, MATCH_COINS, MATCH_COINS_PER_DAY, QUEST_COINS, TOURNAMENT_COINS, WELCOME_COINS } from '../src/shared/economy';
+import { reference } from '../scripts/write-openapi';
 import { WORK_XP } from '../src/shared/professions';
 import { levelOf, METRICS, PROVISIONAL_BELOW } from '../src/shared/progression';
 import { SEASON_COINS, SEASON_POINTS } from '../src/shared/seasons';
@@ -17,3 +18,4 @@ describe.each(['growth.md', 'growth.ja.md'])('docs/%s', (file) => {
     const season = numbers(text.split(ja ? '## シーズン' : '## Seasons')[1]!.split('\n## ')[0]!).join(' '); for (const list of [...Object.values(SEASON_POINTS), SEASON_COINS]) expect(season).toContain(list.join(' ')); expect(text.split(ja ? '## 能力' : '## Abilities')[1]!.split('\n## ')[0]!.split('\n').filter((l) => /^\| (?!---|Ability|能力)/.test(l))).toHaveLength(METRICS.length); expect(PROVISIONAL_BELOW).toBe(5);
   });
 });
+it('the generated reference is up to date (npm run openapi)', () => { for (const [file, text] of Object.entries(reference())) expect(readFileSync(file, 'utf8') === text, `${file} is out of date`).toBe(true); });

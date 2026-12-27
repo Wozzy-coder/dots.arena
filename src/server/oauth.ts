@@ -65,10 +65,10 @@ export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameO
     res.redirect(302, `/authorize?request=${id}`);
   });
   const pending = (id: string) => { const x = db.get<{ id: string; client_id: string; redirect_uri: string; state: string | null; challenge: string; scopes: string; name: string }>('SELECT r.*, c.name FROM oauth_requests r JOIN oauth_clients c ON c.id=r.client_id WHERE r.id=? AND r.expires_at>?', id, Date.now()); if (!x) throw new ArenaError('request_expired', 410); return x; };
-  r.get('/api/oauth/requests/:id', (q, res) => { const x = pending(q.params.id); res.json({ client_name: x.name, client_host: x.client_id.startsWith('https://') ? new URL(x.client_id).host : null, redirect_host: new URL(x.redirect_uri).host, scopes: JSON.parse(x.scopes) }); });
+  r.get('/api/oauth/requests/:id', (q, res) => { const x = pending(q.params.id); res.json({ client_name: x.name, client_host: x.client_id.startsWith('https://') ? new URL(x.client_id).host : null, redirect_host: new URL(x.redirect_uri).host, scopes: JSON.parse(x.scopes), max_daily_actions: arena.cfg.maxDailyActions }); });
   r.post('/api/oauth/requests/:id', express.json({ limit: '10kb' }), (q, res) => {
     sameOrigin(q); const t = trainer(q), x = pending(String(q.params.id));
-    const p = z.discriminatedUnion('approve', [z.object({ approve: z.literal(false) }), z.object({ approve: z.literal(true), agent_id: z.string().max(64), scopes: z.array(z.enum(SCOPES)).min(1), days: z.number().int().min(1).max(365).default(30), daily_actions: z.number().int().min(10).max(20_000).default(2000) })]).parse(q.body);
+    const p = z.discriminatedUnion('approve', [z.object({ approve: z.literal(false) }), z.object({ approve: z.literal(true), agent_id: z.string().max(64), scopes: z.array(z.enum(SCOPES)).min(1), days: z.number().int().min(1).max(365).default(30), daily_actions: z.number().int().min(10).default(Math.min(2000, arena.cfg.maxDailyActions)) })]).parse(q.body);
     const u = new URL(x.redirect_uri); u.searchParams.set('iss', base); if (x.state) u.searchParams.set('state', x.state);
     if (!p.approve) u.searchParams.set('error', 'access_denied');
     else {

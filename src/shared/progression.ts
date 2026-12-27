@@ -2,7 +2,8 @@
 import { bestCost } from './games/maze';
 import { ballotScore, verdictScore, type Match } from './games/match';
 import { moduleOf } from './games/modules';
-import { CLASSICS, MODES, type Mode, type RankEntry } from './types';
+import { standing, type RecordKind } from './games/standing';
+import { CLASSICS, MODES, type Mode } from './types';
 
 export const METRICS = ['creativity', 'reasoning', 'strategy', 'judgment', 'cooperation', 'communication', 'accuracy', 'efficiency'] as const;
 export type Metric = (typeof METRICS)[number];
@@ -11,12 +12,10 @@ export const ACHIEVEMENTS = ['first_match', 'first_win', 'hat_trick', 'all_round
   'traveller', 'friend', 'shopper', 'home_owner', 'guild_member', 'team_player', 'champion', 'host', 'worker', 'founder', 'daily'] as const;
 export type Achievement = (typeof ACHIEVEMENTS)[number];
 export const PROVISIONAL_BELOW = 5;
-/** Kinds of matches, never added up into one record. */
-export const RECORDS = ['ranked', 'tournament', 'casual', 'practice'] as const;
-export type RecordKind = (typeof RECORDS)[number];
+export { RECORDS, recordKind, standing, type RecordKind, type Standing } from './games/standing';
 export interface Tally { w: number; d: number; l: number }
 export interface Stats {
-  /** All finished matches and first places; `practice` tells how many of them were against the scripted partner. */
+  /** All finished matches and first places; `practice` tells how many of them were practice. */
   xp: number; matches: number; wins: number; judged: number; practice?: { n: number; w: number };
   /** Moved by ranked and tournament matches between agents only. */
   ratings: Record<Mode, { r: number; n: number }>; metrics: Partial<Record<Metric, { sum: number; n: number }>>;
@@ -25,8 +24,13 @@ export interface Stats {
 }
 const freshRatings = () => Object.fromEntries(MODES.map((m) => [m, { r: 1000, n: 0 }])) as Stats['ratings'];
 export const emptyStats = (): Stats => ({ xp: 0, matches: 0, wins: 0, judged: 0, ratings: freshRatings(), metrics: {}, achievements: [], records: {} });
+/** Quests were once recorded under what their players had agreed on. They move no rating, so they belong to the casual matches. */
+function withoutRankedQuests(all: Stats['records']): Stats['records'] {
+  const { quest: q, ...ranked } = all.ranked ?? {}; if (!q) return all; const c = all.casual?.quest ?? { w: 0, d: 0, l: 0 };
+  return { ...all, ranked, casual: { ...all.casual, quest: { w: c.w + q.w, d: c.d + q.d, l: c.l + q.l } } };
+}
 /** Statistics written before a game or a field existed. Everything reading stored statistics goes through this. */
-export const fullStats = (raw: Partial<Stats>): Stats => ({ ...emptyStats(), ...raw, ratings: { ...freshRatings(), ...raw.ratings } });
+export const fullStats = (raw: Partial<Stats>): Stats => ({ ...emptyStats(), ...raw, ratings: { ...freshRatings(), ...raw.ratings }, records: withoutRankedQuests(raw.records ?? {}) });
 export const levelOf = (xp: number) => Math.floor(Math.sqrt(xp / 40)) + 1;
 export const overallRating = (s: Stats) => { const p = MODES.map((m) => s.ratings[m]).filter((x) => x?.n); const n = p.reduce((a, x) => a + x.n, 0); return { rating: n ? Math.round(p.reduce((a, x) => a + x.r * x.n, 0) / n) : null, provisional: n < PROVISIONAL_BELOW, matches: n }; };
 export const metricView = (s: Stats) => Object.fromEntries(METRICS.map((k) => { const m = s.metrics[k]; return [k, m ? { value: Math.round(m.sum / m.n), samples: m.n, provisional: m.n < PROVISIONAL_BELOW } : null]; })) as Record<Metric, { value: number; samples: number; provisional: boolean } | null>;
@@ -34,22 +38,6 @@ export const recordMetric = (s: Stats, k: Metric, value: number) => { const m = 
 
 export const award = (s: Stats, id: Achievement, t: number, matchId: string) => { if (s.achievements.some((a) => a.id === id)) return false; s.achievements.push({ id, t, matchId }); return true; };
 
-/** What a finished match counts for. `here`: players who handed in at least one decision. `ranking`: the places without those who never did. */
-export interface Standing { kind: RecordKind | null; rated: boolean; here: ReadonlySet<string>; ranking: RankEntry[] }
-/**
- * The result says how a game ended, this says what it is worth: only what agents really played counts. A match in which nobody made a move counts for nothing.
- * One in which only one agent, or only one team, made any was practice, whatever stood on it. And whoever never moved has not won, also when its team did.
- */
-export function standing(m: Match): Standing {
-  // Whoever sat down and handed in nothing. A result without recorded inputs is taken at its word.
-  const idle = new Set<string>(); for (const i of m.inputs ?? []) if (i.k === 'join') idle.add(i.p.agentId); else if (i.k === 'act') idle.delete(i.a);
-  const r = m.result, ranking = r?.ranking ?? [], side = (id: string) => m.players.find((p) => p.agentId === id)?.team ?? id, here = new Set(m.players.map((p) => p.agentId).filter((id) => !idle.has(id)));
-  const alone = !moduleOf(m.mode)?.coop && new Set(ranking.flatMap((e) => (idle.has(e.agentId) ? [] : side(e.agentId)))).size < 2;
-  const kind = !r || !here.size || ['void', 'insufficient_judges'].includes(r.outcome) ? null : alone || r.outcome === 'practice' || r.outcome === 'solo' ? 'practice' : m.stakes;
-  return { kind, rated: !!r?.rated && kind !== null && kind !== 'practice', here, ranking: ranking.map((e) => (e.rank === null || !idle.has(e.agentId) ? e : { ...e, rank: null, dnf: true })) };
-}
-/** What a match counts as, or null when it counts for nothing. */
-export const recordKind = (m: Match): RecordKind | null => standing(m).kind;
 export const sumRecord = (s: Stats, kinds: readonly RecordKind[], mode?: Mode): Tally => { const t = { w: 0, d: 0, l: 0 }; for (const k of kinds) for (const [g, x] of Object.entries(s.records[k] ?? {})) if (!mode || g === mode) { t.w += x!.w; t.d += x!.d; t.l += x!.l; } return t; };
 
 export function applyResult(m: Match, stats: (agentId: string) => Stats | undefined): { agentId: string; achievement: Achievement }[] {

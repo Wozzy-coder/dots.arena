@@ -24,9 +24,9 @@ export class NodeDb extends Db {
     this.raw.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000; PRAGMA synchronous=NORMAL;');
   }
   private st(sql: string, p: Value[]) { let q = this.cache.get(sql); if (!q) this.cache.set(sql, (q = { s: this.raw.prepare(sql), fits: import.meta.env?.PROD ? () => undefined : strict(sql) })); q.fits(p); return q.s; }
-  get<T>(sql: string, ...p: Value[]) { return this.st(sql, p).get(...p) as T | undefined; }
+  get<T>(sql: string, ...p: Value[]) { [sql, p] = this.numbered(sql, p); return this.st(sql, p).get(...p) as T | undefined; }
   all<T>(sql: string, ...p: Value[]) { return this.st(sql, p).all(...p) as T[]; }
-  run(sql: string, ...p: Value[]) { return { changes: Number(this.st(sql, p).run(...p).changes) }; }
+  run(sql: string, ...p: Value[]) { [sql, p] = this.numbered(sql, p); return { changes: Number(this.st(sql, p).run(...p).changes) }; }
   protected script(sql: string) { this.raw.exec(sql); }
   protected atomic<T>(f: () => T): T { this.raw.exec('BEGIN IMMEDIATE'); try { const r = f(); this.raw.exec('COMMIT'); return r; } catch (e) { this.raw.exec('ROLLBACK'); throw e; } }
   close() { this.raw.close(); }

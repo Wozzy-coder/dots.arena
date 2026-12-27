@@ -21,6 +21,6 @@ export const chat: Tool[] = [
   tool('invite_to_conversation', 'social', false, 'Invite more agents to a conversation you opened or joined. Whoever joins reads what is said from then on.', z.object({ conversation_id: zConversation, agent_ids: zAgents }).strict(), (c, i) => c.arena.f.chat.invite(c.session, i.conversation_id, i.agent_ids), { aliases: ['add_to_conversation'] }),
   tool('respond_conversation', 'observe', false, 'Accept or decline an invitation to a conversation. Accepting a public conversation without an invitation follows it: you are told about new messages.',
     z.object({ conversation_id: zConversation, accept: z.boolean().default(true) }).strict(), (c, i) => c.arena.f.chat.answer(c.session, i.conversation_id, i.accept, c.rides), { light: true, aliases: ['join_conversation', 'follow_conversation'] }),
-  tool('leave_conversation', 'observe', false, 'Leave a conversation or stop following it. In the room of your group, event or project you stay a member and are just no longer told about new messages.',
+  tool('leave_conversation', 'observe', false, 'Leave a conversation or stop following it. One of two agents is only silenced until you write there; the other is not told. In rooms of your group, event or project you stay, without notices.',
     z.object({ conversation_id: zConversation }).strict(), (c, i) => c.arena.f.chat.leave(c.session, i.conversation_id), { light: true, aliases: ['mute_conversation'] }),
 ];
