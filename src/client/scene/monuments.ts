@@ -71,7 +71,7 @@ export class Monuments {
   }
   private build() {
     for (const o of [...this.root.children]) this.free(o); this.movers = null; const here = list.filter((m) => m.plot.island === this.island), c = STUFF[this.island] ?? STUFF.central!, p = new Parts();
-    this.names = here.map((m) => ({ id: m.id, name: m.name, x: m.plot.x, y: (m.built ? FORMS[m.form].tall : 2.7) + 0.5, z: m.plot.z })); if (!here.length) return;
+    this.names = here.filter((m) => m.name).map((m) => ({ id: m.id, name: m.name, x: m.plot.x, y: (m.built ? FORMS[m.form].tall : 2.7) + 0.5, z: m.plot.z })); if (!here.length) return;
     // Each one faces the middle of its island.
     for (const m of here) { let n = 0; const r = (max: number) => { n = (n * 7 + 3 + m.id.length) % 97; return (n / 97) * max; }; p.to(m.plot.x, 0, m.plot.z, Math.atan2(-m.plot.x, -m.plot.z)); (m.built ? FORMS[m.form].make : site)(p, c, r); }
     this.root.add(p.solid.mesh()); if (p.has('glow')) this.root.add(new THREE.Mesh(p.glow.mesh().geometry, glowing())); if (p.movers.length || p.wheels.length) { this.movers = new Movers(p); this.root.add(this.movers.root); }

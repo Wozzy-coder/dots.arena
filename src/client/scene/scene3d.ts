@@ -6,16 +6,19 @@ import { AvatarModel, type Pose } from './avatars';
 import { displaysOf, engagedIn, lingers, toldAt, type Display } from './display';
 import type { EngineEvents, EngineOptions, EngineText, FrameInput, Insets, Quality, ViewEngine } from './engine';
 import { viewFor } from './games';
+import { Hands } from './hands';
 import { loadIsland } from './islands';
 import { sea, skyDome } from './kit';
 import { Particles } from './particles';
-import { defaultShots, Rig, type CamMode, type Look, type Shot } from './rig';
+import { defaultShots, Rig, type CameraEvents, type CamMode, type Look, type Shot } from './rig';
 import { Solids } from './solid';
 import { Monuments } from './monuments';
 import type { IslandScene, Placement, VenueView, ViewFrame } from './view';
 
-interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; /** half the width of the bubble */ half: number; seen: number; moved: number; /** the game it is drawn in, and what it says there */ view: VenueView | null; venue: VenueId | null; says?: string }
-interface Sign { venue: Venue; at: { x: number; y: number; z: number }; root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string; half: number }
+interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; /** half the width of the bubble, and the height of it with the name */ half: number; high: number; /** how far it sinks to keep clear of what lies at the top */ sink: number; seen: number; moved: number; /** the game it is drawn in, and what it says there */ view: VenueView | null; venue: VenueId | null; says?: string }
+interface Sign { venue: Venue; at: { x: number; y: number; z: number }; root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string; half: number; high: number }
+interface Box { x: number; y: number; w: number; h: number }
+const meet = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 /** Everything that belongs to the island on the screen and goes away with it. */
 interface Stage { def: IslandDef; land: IslandScene; root: THREE.Group; water: ReturnType<typeof sea> | null; views: { venue: Venue; mode: Venue['modes'][number]; view: VenueView }[]; signs: Map<VenueId, Sign>; monuments: Monuments; plates: Map<string, HTMLElement>; since: number }
 const FALLBACK: Avatar = { shape: 'round', color: '#c9c3d8', accent: '#fff1d6', eyes: 'dot', accessory: 'none', image: null };
@@ -29,13 +32,13 @@ export function webglAvailable() { try { const c = document.createElement('canva
 export class Scene3D implements ViewEngine {
   readonly kind = '3d'; private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private rig = new Rig(); private hemi = new THREE.HemisphereLight('#e6f7ff', '#ffe2b8', 1.75); private sun = new THREE.DirectionalLight('#fff3dc', 2.5); private sunFrom: [number, number, number] = [42, 78, 40]; private fx = new Particles();
   private at: Stage | null = null; private want: IslandId | null = null; private retryAt = 0; private gone = false; private veil: HTMLElement;
-  private actors = new Map<string, Actor>(); private labels: HTMLElement; private board: HTMLElement; private boardH = 0; private under = 90; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private opt: EngineOptions = { quality: 'auto', still: false, labels: true }; private q: Quality = 'medium'; private scale = 1; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' };
-  private time = 0; private n = 0; private fps = 60; private slow = 0; private frames = 0; private celebrated = new Set<string>(); private replaying = false; private ptr = new Map<number, { x: number; y: number }>(); private drag = 0; private pinch = 0; private ro: ResizeObserver; private off: (() => void)[] = []; private occupied: { x: number; y: number; w: number; h: number }[] = [];
+  private actors = new Map<string, Actor>(); private labels: HTMLElement; private board: HTMLElement; /** size of the card above the venue, and where it stands when it does not follow the venue */ private card = { w: 0, h: 0, top: 104, at: null as { x: number; y: number } | null }; /** what somebody says needs the room of the card */ private crowd = false; /** where the controls of the page lie over the scene */ private hud: Box[] = []; private asked = 0; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private opt: EngineOptions = { quality: 'auto', still: false, labels: true }; private q: Quality = 'medium'; private scale = 1; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' };
+  private time = 0; private n = 0; private fps = 60; private slow = 0; private frames = 0; private celebrated = new Set<string>(); private replaying = false; private hands: Hands; private ro: ResizeObserver; /** the place under the spot the visitor moved the camera to */ private over: VenueId | null = null; private occupied: Box[] = [];
 
-  constructor(private host: HTMLElement, private ev: EngineEvents) {
+  constructor(private host: HTMLElement, private ev: EngineEvents & CameraEvents) {
     this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); this.r.shadowMap.type = THREE.PCFShadowMap; this.r.domElement.className = 'scene-canvas'; this.r.domElement.tabIndex = 0; host.append(this.r.domElement); this.labels = el('labels', host); this.board = el('stage-board', this.labels); this.board.hidden = true; this.veil = el('veil', host);
     this.scene.fog = new THREE.Fog('#d9f0ea', 170, 420); this.sun.castShadow = true; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 4; this.scene.add(this.hemi, this.sun, this.sun.target, this.fx.mesh);
-    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.bind(); this.applyQuality('medium'); this.resize();
+    this.hands = this.grip(); this.ro = new ResizeObserver(() => { this.resize(); if (this.at) this.r.render(this.scene, this.rig.camera); }); this.ro.observe(host); this.applyQuality('medium'); this.resize();
   }
 
   // ---------- islands ----------
@@ -48,7 +51,7 @@ export class Scene3D implements ViewEngine {
     } catch (e) { console.error(e); if (this.want === id) { this.want = null; this.retryAt = performance.now() + 4000; } } finally { if (this.want === id || !this.want) this.veil.dataset.on = 'false'; }
   }
   private leave() {
-    const { at } = this; for (const a of this.actors.values()) { a.model.dispose(); a.label.remove(); } this.actors.clear(); this.fx.clear(); if (!at) return;
+    const { at } = this; for (const a of this.actors.values()) { a.model.dispose(); a.label.remove(); } this.actors.clear(); this.fx.clear(); this.over = null; if (!at) return;
     for (const v of at.views) v.view.dispose?.(); for (const s of at.signs.values()) s.root.remove(); for (const e of at.plates.values()) e.remove(); free(at.root); this.at = null;
   }
   private enter(def: IslandDef, land: IslandScene) {
@@ -58,44 +61,51 @@ export class Scene3D implements ViewEngine {
     (this.scene.fog as THREE.Fog).color.set(air.fog); this.hemi.color.set(air.hemi.up); this.hemi.groundColor.set(air.hemi.down); this.hemi.intensity = air.hemi.power; this.sun.color.set(air.sun.color); this.sun.intensity = air.sun.power; this.sunFrom = air.sun.from;
     for (const v of def.venues) {
       if (v.kind === 'room') continue; const e = el('sign', this.labels, 'button') as HTMLButtonElement, o = land.signs?.[v.id]; e.type = 'button'; e.dataset.venue = v.id; e.onclick = () => this.ev.onVenue(v.id);
-      signs.set(v.id, { venue: v, at: { x: o?.x ?? v.center.x, y: o?.y ?? 3.2, z: o?.z ?? v.center.z }, root: e, title: el('sign-title', e, 'span'), sub: el('sign-sub', e, 'span'), key: '', half: 80 });
+      signs.set(v.id, { venue: v, at: { x: o?.x ?? v.center.x, y: o?.y ?? 3.2, z: o?.z ?? v.center.z }, root: e, title: el('sign-title', e, 'span'), sub: el('sign-sub', e, 'span'), key: '', half: 80, high: 44 });
     }
-    this.rig.solids = solids; this.rig.shots = { ...defaultShots(def), ...land.shots } as Record<string, Shot>; if (this.frames) this.rig.arrive(); this.at = { def, land, root, water, views, signs, monuments, plates: new Map(), since: this.time }; land.quality?.(this.q);
+    this.rig.solids = solids; this.rig.reach = def.walkR; this.rig.shots = { ...defaultShots(def), ...land.shots } as Record<string, Shot>; if (this.frames) this.rig.arrive(); this.at = { def, land, root, water, views, signs, monuments, plates: new Map(), since: this.time }; land.quality?.(this.q);
   }
   get mode() { return this.rig.mode; }
-  private bind() {
-    const c = this.r.domElement, on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { c.addEventListener(k, f as EventListener, o); this.off.push(() => c.removeEventListener(k, f as EventListener)); };
-    on('pointerdown', (e) => { c.setPointerCapture(e.pointerId); this.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.ptr.size === 1) this.drag = 0; this.pinch = 0; });
-    on('pointermove', (e) => { const p = this.ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; this.drag += Math.abs(dx) + Math.abs(dy); if (this.ptr.size === 1) this.rig.orbit(dx * 0.006, dy * 0.005); else { const [a, b] = [...this.ptr.values()] as [{ x: number; y: number }, { x: number; y: number }], d = Math.hypot(a.x - b.x, a.y - b.y); if (this.pinch) this.rig.zoom(this.pinch / d); this.pinch = d; } });
-    const up = (e: PointerEvent) => { const was = this.ptr.delete(e.pointerId); if (was && e.type === 'pointerup' && this.drag < 7 && !this.ptr.size) { const r = c.getBoundingClientRect(); this.pick(e.clientX - r.left, e.clientY - r.top); } this.pinch = 0; }; on('pointerup', up); on('pointercancel', up);
-    on('wheel', (e) => { e.preventDefault(); this.rig.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0022)); }, { passive: false });
-    on('keydown', (e) => { const k: Record<string, () => void> = { ArrowLeft: () => this.rig.orbit(0.12, 0), ArrowRight: () => this.rig.orbit(-0.12, 0), ArrowUp: () => this.rig.orbit(0, 0.09), ArrowDown: () => this.rig.orbit(0, -0.09), '+': () => this.rig.zoom(0.88), '=': () => this.rig.zoom(0.88), '-': () => this.rig.zoom(1.14) }; if (k[e.key]) { e.preventDefault(); k[e.key]!(); } });
+  /** The camera follows the hand. Moving it lets go of the place or the agent it was at, and says so. */
+  private grip() {
+    const { rig } = this, moved = (was: CamMode) => { this.over = (this.at && terrainOf(this.at.def.id).venueAt(rig.spot)) ?? null; if (was !== 'free') this.ev.onFree(); };
+    return new Hands(this.host, this.r.domElement, {
+      loose: () => rig.mode === 'free', turn: (dx, dy) => rig.orbit(dx * 0.006, dy * 0.005), slide: (dx, dy, held) => { const was = rig.mode; rig.slide(dx, dy, this.h, held); moved(was); },
+      zoom: (k, at) => { if (at && rig.mode === 'free') rig.zoomAt(k, at.x - (this.w + this.inset.left - this.inset.right) / 2, at.y - (this.h + this.inset.top - this.inset.bottom) / 2, this.h); else rig.zoom(k); },
+      pick: ({ x, y }, twice) => { const p = this.pick(x, y), was = rig.mode; if (p && twice) { rig.visit(p.x, p.z); moved(was); } },
+    }, false);
   }
-  private pick(x: number, y: number) {
-    let best = '', bd = 44; for (const [k, a] of this.actors) { if (k.startsWith('r:')) continue; this.world(a, 0.9); const p = this.project(V); if (!p) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = k; } } if (best) return this.ev.onAgent(best);
-    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.rig.camera); const o = ray.ray; if (o.direction.y >= 0) return; const t = -o.origin.y / o.direction.y, v = this.at && terrainOf(this.at.def.id).venueAt({ x: o.origin.x + o.direction.x * t, z: o.origin.z + o.direction.z * t }); if (v) this.ev.onVenue(v);
+  /** Chooses the agent or the place there; else answers with the spot on the ground. */
+  private pick(x: number, y: number): { x: number; z: number } | null {
+    let best = '', bd = 44; for (const [k, a] of this.actors) { if (k.startsWith('r:')) continue; this.world(a, 0.9); const p = this.project(V); if (!p) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = k; } } if (best) { this.ev.onAgent(best); return null; }
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.rig.camera); const o = ray.ray; if (o.direction.y >= 0) return null; const t = -o.origin.y / o.direction.y, p = { x: o.origin.x + o.direction.x * t, z: o.origin.z + o.direction.z * t }, v = this.at && terrainOf(this.at.def.id).venueAt(p); if (!v) return p; this.ev.onVenue(v); return null;
   }
   private world(a: Actor, up: number) { if (a.saddle) { a.saddle.getWorldPosition(V); V.y += up; } else V.set(a.x, a.y + up * a.s, a.z); return V; }
   private project(v: THREE.Vector3) { v.project(this.rig.camera); return v.z > 1 || v.z < -1 ? null : { x: (v.x * 0.5 + 0.5) * this.w, y: (0.5 - v.y * 0.5) * this.h }; }
 
-  aim(x: Partial<Shot>) { this.rig.fixed = x; } setMode(m: CamMode) { this.rig.set(m); } setOverhead(on: boolean) { this.rig.overhead = on; } setLook(l: Look) { this.rig.look = l; } setText(t: EngineText) { this.tx = t; this.at?.signs.forEach((s) => (s.key = '')); this.r.domElement.setAttribute('aria-label', t.t('a11y.scene')); this.r.domElement.setAttribute('role', 'img'); }
-  setInsets(i: Insets) { this.inset = i; this.resize(); }
+  aim(x: Partial<Shot>) { this.rig.fixed = x; } setMode(m: CamMode) { this.rig.set(m); this.survey(); } setOverhead(on: boolean) { this.rig.overhead = on; } setLook(l: Look) { this.rig.look = l; } setText(t: EngineText) { this.tx = t; this.at?.signs.forEach((s) => (s.key = '')); this.r.domElement.setAttribute('aria-label', `${t.t('a11y.scene')} ${t.t('cam.hint.keys')}`); this.r.domElement.setAttribute('role', 'img'); }
+  setInsets(i: Insets) { this.inset = i; this.resize(); this.measure(); }
   setOptions(o: EngineOptions) { const q = this.opt.quality !== o.quality; this.opt = o; this.rig.still = o.still; if (q || !this.frames) this.applyQuality(o.quality === 'auto' ? 'medium' : o.quality); }
   private applyQuality(q: Quality) {
     this.q = q; this.scale = 1; this.r.shadowMap.enabled = q !== 'low'; const s = q === 'high' ? 2048 : 1024; if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.sun.shadow.mapSize.set(s, s); } this.sun.castShadow = q !== 'low'; this.at?.land.quality?.(q);
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); this.resize();
   }
   resize() {
-    const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight), { left, right, top, bottom } = this.inset, cap = this.q === 'high' ? 2 : this.q === 'medium' ? 1.5 : 1; this.w = w; this.h = h; this.r.setPixelRatio(Math.min(devicePixelRatio, cap) * this.scale); this.r.setSize(w, h);
+    const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight), { left, right, top, bottom } = this.inset, cap = this.q === 'high' ? 2 : this.q === 'medium' ? 1.5 : 1, ratio = Math.min(devicePixelRatio, cap) * this.scale;
+    // Setting the size empties the picture, so only when it is another one.
+    if (w !== this.w || h !== this.h || ratio !== this.r.getPixelRatio()) { this.w = w; this.h = h; this.r.setPixelRatio(ratio); this.r.setSize(w, h); this.measure(); }
     const fw = Math.max(120, w - left - right), fh = Math.max(120, h - top - bottom); this.rig.aspect = fw / fh; const c = this.rig.camera; c.aspect = w / h; c.fov = 2 * Math.atan(Math.tan((this.rig.fov * Math.PI) / 360) * (h / fh)) * (180 / Math.PI); c.setViewOffset(w, h, (right - left) / 2, (bottom - top) / 2, w, h); c.updateProjectionMatrix();
   }
+  /** After a change of the layout words break differently, and the controls lie somewhere else. */
+  private measure() { this.survey(); this.board.dataset.text = ''; for (const a of this.actors.values()) a.text = '\0'; this.at?.signs.forEach((s) => (s.key = '')); }
+  private survey() { this.asked = this.time; const o = this.host.getBoundingClientRect(); this.hud = [...(this.host.parentElement?.querySelectorAll('.top > *, .tools, .dock, .panel, .deck > *, .player, .toast, .news > *') ?? [])].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height).map((b) => ({ x: b.x - o.x, y: b.y - o.y, w: b.width, h: b.height })); }
   /** Automatic mode trades resolution first, shadows second. It never touches the simulation. */
   private adapt(dt: number) { this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; if (this.opt.quality !== 'auto' || ++this.frames < 40) return; this.slow = this.fps < 34 ? this.slow + dt : Math.max(0, this.slow - dt); if (this.slow > 1.5) { this.slow = 0; this.frames = 1; if (this.scale > 0.75) { this.scale -= 0.25; this.resize(); } else if (this.q !== 'low') this.applyQuality('low'); } }
 
   private actor(key: string, avatar: Avatar, at: { x: number; y: number; z: number }) {
     let a = this.actors.get(key);
     if (a && !a.model.is(avatar)) { a.model.dispose(); a.model = new AvatarModel(avatar); this.scene.add(a.model.root); a.saddle = null; }
-    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', half: 0, seen: 0, moved: -9, view: null, venue: null }; this.scene.add(a.model.root); this.actors.set(key, a); this.puff(key, at); }
+    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', half: 0, high: 0, sink: 0, seen: 0, moved: -9, view: null, venue: null }; this.scene.add(a.model.root); this.actors.set(key, a); this.puff(key, at); }
     return a;
   }
   /** Somebody comes to or leaves this island. Nothing is shown while the island itself has just been opened. */
@@ -106,7 +116,7 @@ export class Scene3D implements ViewEngine {
   frame(f: FrameInput) { const t = performance.now(); this.draw(f); this.cpu += (performance.now() - t - this.cpu) * 0.05; }
   private draw(f: FrameInput) {
     if (this.want !== f.island) void this.goTo(f.island); const { at } = this;
-    const dt = Math.min(f.dt, 0.1), still = this.opt.still, { snap } = f; this.time += dt; this.n++; this.adapt(f.dt); if (!at) { this.r.render(this.scene, this.rig.camera); return; }
+    const dt = Math.min(f.dt, 0.1), still = this.opt.still, { snap } = f; this.time += dt; this.n++; if (this.time - this.asked > 0.5) this.survey(); this.adapt(f.dt); if (!at) { this.r.render(this.scene, this.rig.camera); return; }
     const D = displaysOf(at.def.venues.map((v) => v.id), snap.matches, f.clock, f.replay, f.focus, f.star), place = new Map<string, Placement & { view: VenueView; venue: VenueId }>(), views = new Map(snap.agents.filter((a) => a.island === at.def.id).map((a) => [a.id, a])), all = new Map(snap.agents.map((a) => [a.id, a])), busy = engagedIn(snap.matches); this.replaying = !!f.replay;
     const names = new Map([...(f.replay?.match.players ?? []), ...[...D.values()].flatMap((d) => d.match.players)].map((p) => [p.agentId, p.name]));
     for (const { venue, mode, view } of at.views) {
@@ -156,41 +166,57 @@ export class Scene3D implements ViewEngine {
   private light() { const fog = this.scene.fog as THREE.Fog; fog.near = this.rig.cur.r + 60; fog.far = this.rig.cur.r + 320; const c = this.rig.cur, half = Math.min(72, Math.max(16, Math.ceil((c.r * 0.62) / 8) * 8)), s = this.sun.shadow.camera, step = (half * 2) / this.sun.shadow.mapSize.x, sx = Math.round(c.x / step) * step, sz = Math.round(c.z / step) * step; this.sun.target.position.set(sx, 0, sz); const [ux, uy, uz] = this.sunFrom; this.sun.position.set(sx + ux, uy, sz + uz); if (s.right !== half) { s.left = s.bottom = -half; s.right = s.top = half; s.near = 5; s.far = 190; s.updateProjectionMatrix(); } }
 
   // ---------- HTML labels: always textContent, never markup ----------
-  private put(e: HTMLElement, x: number, y: number, show: boolean, w = 0, h = 0, solid = true) {
-    if (show && solid) { const b = { x: x - w / 2, y: y - h, w, h }; if (this.occupied.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y)) show = false; else this.occupied.push(b); }
+  private put(e: HTMLElement, x: number, y: number, show: boolean, w = 0, h = 0, solid = true, clear = false) {
+    if (show && solid) { const b = { x: x - w / 2, y: y - h, w, h }, hit = (o: Box) => meet(o, b); if (this.occupied.some(hit) || (clear && this.hud.some(hit))) show = false; else this.occupied.push(b); }
     e.style.visibility = show ? 'visible' : 'hidden'; if (show) e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`; return show;
   }
   private drawLabels(f: FrameInput, at: Stage, D: Map<VenueId, Display>, views: Map<string, FrameInput['snap']['agents'][number]>) {
-    this.occupied = []; const { mode } = this.rig, follow = this.followed(), cam = this.rig.camera.position, r = this.rig.cur.r, far = r > 58 && !follow, small = this.w <= 700;
+    this.occupied = []; const { mode } = this.rig, moved = mode === 'free', on = moved ? this.over : mode, follow = this.followed(), cam = this.rig.camera.position, r = this.rig.cur.r, far = r > 58 && !follow, small = this.w <= 700, L = this.inset.left, R = this.w - this.inset.right;
+    const d = on ? D.get(on) : undefined, card = d && !(moved && far) ? at.views.find((v) => v.venue.id === on && v.mode === d.match.mode)?.view.card?.(d, this.tx) : null;
     const list = [...this.actors].map(([k, a]) => {
       const ghost = k.startsWith('r:'), id = ghost ? k.slice(2) : k, v = views.get(id), line = ghost ? null : v?.bubble; let text = line ? line.text ?? (line.msg ? this.tx.msg(line.msg) : '') : '', think = false;
-      if (a.says && (mode === a.venue || k === follow)) text = a.says;
+      if (a.says && (on === a.venue || k === follow)) text = a.says;
       if (!text && !ghost && v?.thinking && !far) { text = '…'; think = true; }
       return { k, a, v, ghost, id, text, think, d: this.world(a, 1.75).distanceTo(cam) };
     }).sort((a, b) => Number(b.k === follow) - Number(a.k === follow) || Number(!!b.text && !b.think) - Number(!!a.text && !a.think) || a.d - b.d);
+    if (this.board.hidden === !!card) this.board.hidden = !card;
+    const said = card ? `${card.text}\n\n${card.note ?? ''}` : '';
+    if (card && this.board.dataset.text !== said) { this.board.dataset.text = said; const [head, ...rest] = card.text.split('\n'), part = (tag: string, text: string) => { const e = document.createElement(tag); e.textContent = text; return e; }; this.board.replaceChildren(part('small', head!), part('span', rest.join('\n')), ...(card.note ? [part('p', card.note)] : [])); this.seat(L, R); }
+    const c = this.card, spot = card && (card.at ? this.project(V.set(card.at.x, card.at.y, card.at.z)) : { x: (L + R) / 2, y: 0 }), wide = c.w / 2 + 8, cx = c.at?.x ?? Math.max(L + wide, Math.min(R - wide, spot?.x ?? 0)), cy = c.at?.y ?? Math.max(spot?.y ?? 0, c.h + c.top);
+    const board = spot && { x: cx - c.w / 2, y: cy - c.h, w: c.w, h: c.h + 6 }, head = this.hud.filter((b) => b.y + b.h < 130), give = this.crowd ? 24 : 30; this.crowd = false;
     const tag = ({ k, a, d, v, ghost, id, text, think }: (typeof list)[number]) => {
       const name = v?.name ?? (a.venue && D.get(a.venue)?.match.players.find((p) => p.agentId === id)?.name) ?? '', p = this.project(this.world(a, (a.saddle ? 1.55 : 2.05) + a.model.tall)); if (a.name.textContent !== name) a.name.textContent = name; a.label.dataset.state = v && !ghost ? v.presence : 'replay'; a.label.dataset.mine = String(!!v?.mine);
-      if (a.text !== text) { a.text = text; a.bubble.textContent = text; a.bubble.hidden = !text; a.bubble.dataset.think = String(think); a.half = a.bubble.offsetWidth / 2; }
+      if (a.text !== text) { a.text = text; a.bubble.textContent = text; a.bubble.hidden = !text; a.bubble.dataset.think = String(think); a.half = a.bubble.offsetWidth / 2; a.high = a.label.offsetHeight; }
       // Near the edge of the screen the bubble moves inward, and its tip stays above the head.
-      if (text && p) { const half = a.half + 8, dx = Math.max(half, Math.min(this.w - half, p.x)) - p.x, most = Math.max(0, half - 26); a.bubble.style.setProperty('--dx', `${Math.max(-most, Math.min(most, dx)).toFixed(1)}px`); }
+      if (text && p) {
+        const half = a.half + 8, most = Math.max(0, half - 26), dx = Math.max(-most, Math.min(most, Math.max(L + half, Math.min(R - half, p.x)) - p.x)); a.bubble.style.setProperty('--dx', `${dx.toFixed(1)}px`);
+        // It sinks a little to keep clear of the header and of the card; where that is not enough, the card makes room as long as somebody speaks.
+        if (!think) { const b = { x: p.x + dx - a.half, y: p.y - a.high, w: a.half * 2, h: a.high }, need = (o: Box) => (meet(o, b) ? o.y + o.h + 4 - b.y : 0), low = board ? need(board) : 0; let to = Math.max(0, 4 - b.y, ...head.map(need)); if (low > give) this.crowd = true; else to = Math.max(to, low); a.sink += (Math.min(30, to) - a.sink) * (this.opt.still ? 1 : 0.2); p.y += a.sink; }
+      }
       const w = Math.max(48, name.length * 9 + 20), hidden = k === follow && this.rig.look === 'eyes', shown = this.put(a.label, p?.x ?? 0, p?.y ?? 0, !!p && !hidden && (text ? this.opt.labels || !think : this.opt.labels && d < 190 && !(far && small)), text ? Math.min(230, w + text.length * 8) : w, text ? 62 : 22); a.name.hidden = !this.opt.labels; a.label.style.zIndex = shown ? String(text && !think ? 950 : Math.max(1, 900 - Math.round(d))) : '0';
     };
     // What somebody says goes first, then the signs, then everybody else's names.
     for (const x of list) if (x.text && !x.think) tag(x);
     for (const [id, s] of at.signs) {
-      const v = s.venue, d = D.get(id), near = mode === id || (!far && mode !== 'home'), game = d?.match.mode ?? v.modes[0]; V.set(s.at.x, s.at.y, s.at.z); const p = this.project(V), sub = d ? this.tx.t(`phase.${d.match.phase}`) : '', key = `${id}${sub}${game}`;
-      if (key !== s.key) { s.key = key; s.title.textContent = this.name(at.def, v); s.sub.textContent = game ? `${this.tx.t(`mode.${game}`)}${sub && this.w > 700 ? ` · ${sub}` : ''}` : ''; s.sub.hidden = !game; s.root.dataset.live = String(!!d && !['lobby', 'void', 'finished'].includes(d.match.phase)); s.half = s.root.offsetWidth / 2 + 6; }
-      this.put(s.root, p && p.x > -s.half && p.x < this.w + s.half ? Math.max(s.half, Math.min(this.w - s.half, p.x)) : p?.x ?? 0, p?.y ?? 0, !!p && !near, this.w > 700 ? 150 : 104, game ? 44 : 28);
+      const v = s.venue, d = D.get(id), near = mode === id || (moved ? !!card && on === id : !far && mode !== 'home'), game = d?.match.mode ?? v.modes[0]; V.set(s.at.x, s.at.y, s.at.z); const p = this.project(V), sub = d ? this.tx.t(`phase.${d.match.phase}`) : '', key = `${id}${sub}${game}`;
+      if (key !== s.key) { s.key = key; s.title.textContent = this.name(at.def, v); s.sub.textContent = game ? `${this.tx.t(`mode.${game}`)}${sub && this.w > 700 ? ` · ${sub}` : ''}` : ''; s.sub.hidden = !game; s.root.dataset.live = String(!!d && !['lobby', 'void', 'finished'].includes(d.match.phase)); s.half = s.root.offsetWidth / 2 + 4; s.high = s.root.offsetHeight + 8; }
+      const seen = !!p && p.x > L - s.half && p.x < R + s.half && p.y > s.high - 4 && p.y < this.h + s.high;
+      this.put(s.root, seen ? Math.max(L + s.half, Math.min(R - s.half, p.x)) : 0, seen ? p.y : 0, seen && !near, s.half * 2, s.high, true, true);
     }
-    const d = D.get(mode), wide = this.w > 900, card = d ? at.views.find((v) => v.venue.id === mode && v.mode === d.match.mode)?.view.card?.(d, this.tx) : null; if (this.board.hidden === !!card) this.board.hidden = !card;
-    if (card) { V.set(card.at.x, card.at.y, card.at.z); const p = this.project(V); if (this.board.dataset.text !== card.text) { this.board.dataset.text = card.text; const [head, ...rest] = card.text.split('\n'), small = document.createElement('small'), body = document.createElement('span'); small.textContent = head!; body.textContent = rest.join('\n'); this.board.replaceChildren(small, body); this.boardH = this.board.offsetHeight; this.under = (this.host.parentElement?.querySelector('.chipline')?.getBoundingClientRect().bottom ?? 90) - this.host.getBoundingClientRect().top; } /* stays below the header when the camera moves in */ this.put(this.board, wide ? p?.x ?? 0 : this.w / 2, wide ? Math.max(p?.y ?? 0, this.boardH + 104) : this.boardH + this.under + 10, !!p, 0, 0, false); }
+    // Names that would lie behind the card are left out.
+    if (card && this.put(this.board, cx, cy, !!board && !this.crowd, 0, 0, false)) this.occupied.push(board!);
     for (const x of list) if (!x.text || x.think) tag(x);
     // Names of monuments, for whoever stands near enough to read them.
     const left = new Set(at.plates.keys()); for (const m of at.monuments.names) { left.delete(m.id); let e = at.plates.get(m.id); if (!e) at.plates.set(m.id, (e = el('plate', this.labels))); if (e.textContent !== m.name) e.textContent = m.name; V.set(m.x, m.y, m.z); const p = this.project(V); this.put(e, p?.x ?? 0, p?.y ?? 0, !!p && V.set(m.x, m.y, m.z).distanceTo(cam) < 46, m.name.length * 8 + 24, 24); }
     for (const k of left) { at.plates.get(k)!.remove(); at.plates.delete(k); }
   }
+  /** The card floats above its venue and stays below the header when the camera moves in. On a phone it stands still: under the header, or beside it when the phone lies on its side. */
+  private seat(L: number, R: number) {
+    const o = this.host.getBoundingClientRect(), box = (q: string) => this.host.parentElement?.querySelector(q)?.getBoundingClientRect(), head = box('.chipline'), tools = box('.tools'), low = this.h <= 500, from = Math.max(head?.right ?? 0, box('.worlds')?.right ?? 0) - o.x, side = (tools && tools.left - o.x > from ? Math.min(R, tools.left - o.x) : R) - from - 16, beside = low && side > 150;
+    this.board.style.maxWidth = beside ? `${side}px` : ''; const w = this.board.offsetWidth, h = this.board.offsetHeight, top = (head?.bottom ?? 90) - o.y + 10; this.card = { w, h, top, at: beside ? { x: from + 8 + side / 2, y: h + 8 } : low || this.w <= 900 ? { x: (L + R) / 2, y: h + top } : null };
+  }
   /** Places of the built-in islands are translated; an island that agents added brings its own names. */
   private name(def: IslandDef, v: Venue) { const k = `venue.${v.id}`, t = this.tx.t(k); return t !== k ? t : this.tx.t(`venue.kind.${v.kind}`); }
-  stats() { const { render: i, memory } = this.r.info; return { fps: Math.round(this.fps), cpuMs: +this.cpu.toFixed(2), calls: i.calls, triangles: i.triangles, quality: `${this.q}×${this.scale}`, island: this.at?.def.id ?? '', geometries: memory.geometries, textures: memory.textures }; }
-  dispose() { this.gone = true; this.ro.disconnect(); this.off.forEach((o) => o()); this.leave(); free(this.fx.mesh); this.r.dispose(); this.r.domElement.remove(); this.labels.remove(); this.veil.remove(); }
+  stats() { const { render: i, memory } = this.r.info, { x, y, z, theta, phi, r } = this.rig.cur; return { view: { x, y, z, theta, phi, r }, fps: Math.round(this.fps), cpuMs: +this.cpu.toFixed(2), calls: i.calls, triangles: i.triangles, quality: `${this.q}×${this.scale}`, island: this.at?.def.id ?? '', geometries: memory.geometries, textures: memory.textures }; }
+  dispose() { this.gone = true; this.ro.disconnect(); this.hands.dispose(); this.leave(); free(this.fx.mesh); this.r.dispose(); this.r.domElement.remove(); this.labels.remove(); this.veil.remove(); }
 }

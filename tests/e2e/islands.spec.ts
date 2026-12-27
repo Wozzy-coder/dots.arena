@@ -27,7 +27,7 @@ for (const [game, rivals, phone, locale] of GAMES) test(`an agent plays a whole 
   test.setTimeout(120_000); const base = baseURL!, t = T(locale === 'ja-JP' ? 'ja' : 'en'), owner = await trainer(base), c = await browser.newContext({ locale, viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 768 } }), p = await c.newPage(), seen = watch(p); let over = false;
   await p.goto(`${base}/agent#invite=${await owner.invite(await owner.agent(`Page ${game}`))}&rest`); await p.locator('.games').getByRole('button', { name: t(`mode.${game}`), exact: true }).click();
   const others = Promise.all(Array.from({ length: rivals }, async (_, i) => rival((await newAgent(base, `${game} ${i + 1}`)).a, game, () => over)));
-  const turn = p.locator(`.turn[data-mode=${game}]`), result = p.locator('.result', { hasText: t(`mode.${game}`) }), checked = new Set<string>(); await expect(turn).toBeVisible({ timeout: 30_000 }); await p.getByRole('button', { name: t('console.rest') }).click();
+  const turn = p.locator(`.turn[data-mode=${game}]:not([data-judge])`), result = p.locator('.result', { hasText: t(`mode.${game}`) }), checked = new Set<string>(); await expect(turn).toBeVisible({ timeout: 30_000 }); await p.getByRole('button', { name: t('console.rest') }).click();
   while (!(await result.count())) {
     await expect(turn.or(result).first()).toBeVisible({ timeout: 60_000 }); if (!(await turn.count())) continue;
     const head = await turn.locator('h2').innerText(), kind = (await turn.locator('select, textarea, input').evaluateAll((l) => l.map((x) => (x as HTMLInputElement).name))).filter((n) => !/^T\d|^Q\d/.test(n)).join(); if (!checked.has(kind)) { checked.add(kind); await noRawKeys(p); await noOverflow(p); await accessible(p, `${game}: ${head}`); }

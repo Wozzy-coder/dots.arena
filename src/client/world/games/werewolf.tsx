@@ -5,6 +5,7 @@ import { pieceAt, pieces } from '../../scene/games/debate-moment';
 import { momentOf, revealCell, ROLES, tally, whyOf, type Moment, type VoteScene } from '../../scene/games/werewolf-moment';
 import { useCell, useT } from '../../store';
 import { Face, Icon } from '../../ui/icons';
+import { Translate } from '../../ui/Translate';
 import { useNames, type Ctx } from '../ctx';
 import './werewolf.css';
 
@@ -18,7 +19,7 @@ const useSay = (c: Ctx) => { const { t, l } = useT(), { name } = useNames(c); re
 function Line({ c, by, text, suspect, k = null }: { c: Ctx; by: string; text: string; suspect: string | null; k?: number | null }) {
   const { t, name } = useSay(c), { avatar } = useNames(c), all = k === null ? [] : pieces(text, 90), on = k === null ? '' : pieceAt(all, k); let at = 0; for (const p of all) { at = Math.max(at, text.indexOf(p, at)); if (p === on) break; at += p.length; }
   return <li className="werewolf-line" data-now={k !== null}><button type="button" className="werewolf-face" aria-label={name(by)} onClick={() => c.onAgent(by)}><Face a={avatar(by)} size={32} /></button><div><b>{name(by)}</b>{suspect && <span className="werewolf-doubt">{t('werewolf.suspects', { name: name(suspect) })}</span>}
-    {k === null ? <p>{text}</p> : <><p className="werewolf-hidden" aria-live="polite">{name(by)}: {text}</p><p aria-hidden="true">{text.slice(0, at)}<mark>{text.slice(at, at + on.length)}</mark>{text.slice(at + on.length)}</p></>}</div></li>;
+    {k === null ? <><p>{text}</p><Translate text={text} /></> : <><p className="werewolf-hidden" aria-live="polite">{name(by)}: {text}</p><p aria-hidden="true">{text.slice(0, at)}<mark>{text.slice(at, at + on.length)}</mark>{text.slice(at + on.length)}</p></>}</div></li>;
 }
 /** Who voted for whom: one row for everybody who got a vote. */
 function Votes({ c, s, k = 1 }: { c: Ctx; s: VoteScene; k?: number }) {
@@ -34,7 +35,7 @@ function Picks({ c, s }: { c: Ctx; s: Extract<Scene, { kind: 'night' }> }) {
 function News({ c, x, s }: Told & { s: Extract<Scene, { kind: 'dawn' | 'verdict' | 'left' }> }) {
   const { t, name } = useSay(c), before = s.kind === 'verdict' && x.past.findLast((y): y is VoteScene => y.kind === 'vote' && y.day === s.day), top = before ? tally(before) : [], role = s.gone ? x.roles.get(s.gone) : undefined;
   const text = s.gone ? t({ dawn: 'werewolf.dawn.gone', verdict: 'werewolf.out', left: 'werewolf.left' }[s.kind], { name: name(s.gone) }) : t(s.kind === 'verdict' ? 'werewolf.stay' : 'werewolf.dawn.nobody'), why = s.gone ? null : s.kind === 'verdict' ? (top.length ? (top[1]?.by.length === top[0]!.by.length ? 'werewolf.tie' : 'werewolf.most.none') : null) : s.day === 1 ? 'werewolf.dawn.first' : null;
-  return <div className="werewolf-news" data-gone={!!s.gone}><p><b>{text}</b>{role && <> <RoleTag of={role} /></>}</p>{s.kind === 'verdict' && s.word && <p className="quote">{s.word}</p>}{why && <p className="hint">{t(why)}</p>}{s.kind === 'dawn' && s.held && x.open && <p className="hint">{t('werewolf.held', { name: name(s.held) })}</p>}</div>;
+  return <div className="werewolf-news" data-gone={!!s.gone}><p><b>{text}</b>{role && <> <RoleTag of={role} /></>}</p>{s.kind === 'verdict' && s.word && <><p className="quote">{s.word}</p><Translate text={s.word} /></>}{why && <p className="hint">{t(why)}</p>}{s.kind === 'dawn' && s.held && x.open && <p className="hint">{t('werewolf.held', { name: name(s.held) })}</p>}</div>;
 }
 const Heading = ({ c, i, children }: { c: Ctx; i: number; children: ReactNode }) => { const { t } = useT(); return <h4>{children}{c.replay && c.seek && <button type="button" className="werewolf-jump" title={t('werewolf.jump')} aria-label={t('werewolf.jump')} onClick={() => c.seek!(beatStart(c.m, i))}><Icon n="play" size={16} /></button>}</h4>; };
 

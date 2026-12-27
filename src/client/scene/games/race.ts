@@ -3,8 +3,10 @@ import { TRACK } from '../../../shared/world/land/central';
 import type { Track } from '../../../shared/world/terrain';
 import { HorseModel } from '../avatars';
 import { COUNTDOWN_MS, courseOf, raceState, type Display, type Runner } from '../display';
+import type { EngineText } from '../engine';
 import type { Shot } from '../rig';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
+import { storyCard } from './story';
 
 /** Creation Race: the recorded run of every horse, on whatever oval the venue has. */
 export class RaceView implements VenueView {
@@ -23,6 +25,7 @@ export class RaceView implements VenueView {
       place(r.agentId, { x: r.x, y: 0, z: r.z, heading: r.heading, scale: 1, pose: { moving: false, emote: null, seated: true, mood: won ? 'win' : null }, saddle: h.saddle });
     });
   }
+  card(d: Display, tx: EngineText) { return storyCard(tx.t, d); }
   facing(id: string) { const r = this.runners.find((x) => x.agentId === id); return r ? { body: r.heading, ahead: r.ahead } : null; }
   /** Follows the leaders from the outside of the track, and waits at the line for the finish. */
   shot(d: Display): Partial<Shot> | null {

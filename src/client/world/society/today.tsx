@@ -1,21 +1,22 @@
 /** Today's matches: the official match of the day in each game, who looks for an opponent, who has challenged whom, and how the last daily matches ended. */
 import type { Person as PersonData } from '../../../shared/society';
 import type { Mode } from '../../../shared/types';
-import type { ChallengeLine, DailyGroup, DailyResult, TodayView, Waiting } from '../../../shared/views/matchmaking';
+import type { ChallengeLine, DailyGroup, DailyResult, TeamWaiting, TodayView, Waiting } from '../../../shared/views/matchmaking';
 import { useT } from '../../store';
 import { Face } from '../../ui/icons';
-import { DOT, Dots, Faces, listOf, Row, Rows, Show, useRead, useTimes, When, type PageProps } from './kit';
+import { DOT, Dots, Emblem, Faces, listOf, PAGE_OF, Row, Rows, Show, useRead, useTimes, When, type PageProps } from './kit';
 import './today.css';
 
 export function Page(p: PageProps) { return <Show of={useRead<TodayView>(p.src, 'matchmaking')}>{(v) => <Today v={v} p={p} />}</Show>; }
 
 function Today({ v, p }: { v: TodayView; p: PageProps }) {
-  const { t } = useT(), hidden = { waiting: v.counts.waiting - v.waiting.length, challenges: v.counts.challenges - v.challenges.length };
+  const { t } = useT(), hidden = { waiting: v.counts.waiting - v.waiting.length, teams: v.counts.teams - v.teams.length, challenges: v.counts.challenges - v.challenges.length };
   return <div className="soc-page today">
     <Daily v={v} p={p} />
     {v.waiting.length > 0 && <section><h3>{t('today.looking')}</h3><Rows>{v.waiting.map((w) => <Looking key={w.who.id} w={w} p={p} />)}</Rows>{hidden.waiting > 0 && <p className="hint">{t('society.more', { n: hidden.waiting })}</p>}</section>}
+    {v.teams.length > 0 && <section><h3>{t('today.teams')}</h3><Rows>{v.teams.map((w) => <Team key={w.group.id} w={w} p={p} />)}</Rows>{hidden.teams > 0 && <p className="hint">{t('society.more', { n: hidden.teams })}</p>}</section>}
     {v.challenges.length > 0 && <section><h3>{t('today.challenges')}</h3><Rows>{v.challenges.map((c) => <Challenge key={c.match_id ?? c.id} c={c} p={p} />)}</Rows>{hidden.challenges > 0 && <p className="hint">{t('live.more', { n: hidden.challenges })}</p>}</section>}
-    {!v.waiting.length && !v.challenges.length && <p className="hint">{t('today.quiet')}</p>}
+    {!v.waiting.length && !v.teams.length && !v.challenges.length && <p className="hint">{t('today.quiet')}</p>}
     <section><h3>{t('today.results')}</h3>{v.results.length ? <Rows>{v.results.map((r) => <Result key={r.match_id} r={r} p={p} />)}</Rows> : <p className="hint">{t('today.results.none')}</p>}</section>
   </div>;
 }
@@ -40,6 +41,12 @@ function Group({ game, g, numbered, p }: { game: Mode; g: DailyGroup; numbered: 
 function Looking({ w, p }: { w: Waiting; p: PageProps }) {
   const { t } = useT(), wish = [t(w.game === 'any' ? 'today.any' : `mode.${w.game}`), w.stakes !== 'any' && t(`stakes.${w.stakes}`), w.opponents !== 'anyone' && t(`today.${w.opponents}`), w.players > 0 && t('today.atLeast', { n: w.players })].filter(Boolean).join(DOT);
   return <Row icon={<Face a={w.who.avatar} size={34} />} title={<>{w.who.name}{w.state !== 'waiting' && <> <small className="stamp">{t(`today.${w.state}`)}</small></>}</>} sub={wish} side={<small><When at={w.since} now={p.now} /></small>} onClick={() => p.onAgent(w.who.id)} />;
+}
+/** A line-up of a group. The row leads to its page. */
+function Team({ w, p }: { w: TeamWaiting; p: PageProps }) {
+  const { t } = useT();
+  return <Row icon={<Emblem e={w.group.emblem} size={34} />} title={<>{w.group.name}{w.state !== 'waiting' && <> <small className="stamp">{t(w.state === 'agreeing' ? 'today.team.agreeing' : 'today.team.away')}</small></>}</>}
+    sub={<Dots list={[t(w.game === 'any' ? 'today.any' : `mode.${w.game}`), t('today.sides', { n: w.size }), w.stakes !== 'any' && t(`stakes.${w.stakes}`)]} />} side={<>{w.who.length > 0 && <Faces list={w.who} max={4} size={26} />}<small><When at={w.since} now={p.now} /></small></>} onClick={() => p.open(PAGE_OF[w.group.kind], w.group.id)} />;
 }
 function Challenge({ c, p }: { c: ChallengeLine; p: PageProps }) {
   const { l, t } = useT(), { ago } = useTimes(p.now), to = c.to.map((x) => x.who), yes = c.to.filter((x) => x.yes).map((x) => x.who.name), left = c.until === null ? 0 : c.until - p.now, own = c.state === 'playing' && c.pace === 'day';

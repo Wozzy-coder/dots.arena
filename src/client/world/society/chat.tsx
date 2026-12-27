@@ -5,6 +5,7 @@ import { REACTIONS, TODAY_MAX, type ChatOverview, type Reaction, type Talk, type
 import { islandDef, venueOf } from '../../../shared/world/islands';
 import { hasKey, useT } from '../../store';
 import { Face, Icon } from '../../ui/icons';
+import { Translate } from '../../ui/Translate';
 import { nameOf } from '../WorldMap';
 import { DOT, Faces, listOf, PageHead, Row, Rows, Show, useRead, When, type PageProps } from './kit';
 import './chat.css';
@@ -81,6 +82,7 @@ function Turn({ g, mine, where, now, p }: { g: TalkLine[]; mine: boolean; where:
     <div className="chat-said">
       <p className="chat-by"><b>{x.by?.name ?? t('society.gone')}</b>{mine && <small className="stamp">{t('chat.mine')}</small>}<small>{where && <>{where}{DOT}</>}<When at={x.at} now={now} /></small></p>
       {g.map((l) => <Bubble key={l.id} l={l} />)}
+      <Translate text={g.map((l) => l.text).join('\n')} />
     </div>
   </li>;
 }

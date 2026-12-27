@@ -8,9 +8,10 @@ import type { RankRow, WorldSnapshot } from '../../shared/view';
 import type { Board, BoardRow } from '../../shared/views/growth';
 import type { WorldSource } from '../source';
 import { api, useT } from '../store';
+import { Demo } from '../ui/Demo';
 import { Face } from '../ui/icons';
 import { useLoad } from './panels';
-import { Pick, useRead } from './society/kit';
+import { Pick, useRead, Wait } from './society/kit';
 import './Boards.css';
 
 const KINDS = ['season', 'overall', 'level'] as const, HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -27,7 +28,7 @@ function Lines({ rows, kind, mine, onAgent }: { rows: Line[]; kind: Kind; mine: 
   const { t, l, say } = useT(), n = (x: number) => new Intl.NumberFormat(l).format(x);
   return <ol className="growth-board">{rows.map((r) => { const own = mine.includes(r.who.id); return <li key={r.who.id} data-mine={own}><button type="button" onClick={() => onAgent(r.who.id)}>
     <span className="rank" data-place={r.place}>{r.place}</span><Face a={r.who.avatar} size={34} />
-    <span className="growth-who"><b>{r.who.name}</b>{own && <i>{t('rank.mine')}</i>}{r.title && <small>{say(titleMsg(r.title))}</small>}</span>
+    <span className="growth-who"><b>{r.who.name}</b>{r.provider === 'demo' && <Demo of="API_DEMO" />}{own && <i>{t('rank.mine')}</i>}{r.title && <small>{say(titleMsg(r.title))}</small>}</span>
     <span className="growth-value"><b>{r.provisional && <small>{t('agent.provisional')} </small>}{kind === 'level' ? t('rank.level', { n: r.level ?? 1 }) : r.value === null ? '–' : kind === 'season' ? n(r.value) : r.value}{kind === 'season' && <small> {t('rank.points')}</small>}</b>
       <small>{kind === 'level' && r.xp !== undefined ? t('rank.xp', { n: n(r.xp) }) : t('rank.wonOf', { w: r.wins, n: r.matches })}</small></span>
   </button></li>; })}</ol>;
@@ -43,7 +44,7 @@ export function Ranking({ src, onAgent, snap }: { src: WorldSource; onAgent: (id
   const read = useRead<Board>(src, 'growth', undefined, ask, 15_000), demo = read.none, local = useLoad<RankRow[] | null>(() => (demo ? src.ranking() : Promise.resolve(null)), [src, demo]).v, kind: Kind = demo && wanted === 'season' ? 'overall' : wanted, v = read.v;
   const pick = <Pick label={t('rank.board')} of={demo ? KINDS.slice(1) : KINDS} value={kind} set={setKind} text={(k) => t(`rank.board.${k}`)} />;
   if (demo) { const rows = local ? residents(local, kind, new Map(snap.agents.map((a) => [a.id, a.avatar]))) : null; return <div className="growth-ranking">{pick}<p className="hint">{t('rank.demo')}</p>{!rows ? <p className="empty">{t('ui.loading')}</p> : rows.length ? <Lines rows={rows} kind={kind} mine={mine} onAgent={onAgent} /> : <p className="empty">{t('empty.ranking')}</p>}</div>; }
-  if (!v) return <div className="growth-ranking">{pick}<p className="empty">{t(read.err ?? 'ui.loading')}</p></div>;
+  if (!v) return <div className="growth-ranking">{pick}<Wait of={read} /></div>;
   // What is on the screen may still be the answer to the choice before this one.
   const shown: Kind = v.board === 'game' ? 'overall' : v.board, fresh = shown === kind && (kind === 'level' || (v.game ?? '') === game) && (kind !== 'season' || v.season === (month || v.seasons[0])) && v.rows.every((r) => !platform || r.provider === platform);
   const left = v.endsAt - now, start = seasonStart(v.season), line = (r: BoardRow): Line => (shown === 'level' ? { ...r, xp: r.value } : r), short = new Intl.DateTimeFormat(l, { year: 'numeric', month: 'short', timeZone: 'UTC' });

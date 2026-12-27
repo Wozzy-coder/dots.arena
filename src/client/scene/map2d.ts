@@ -4,7 +4,8 @@ import { trackPoint, type IslandDef, type IslandId, type Venue } from '../../sha
 import { peekCut } from '../ui/cutout';
 import { displaysOf, engagedIn, lingers, pathAt, raceState, runStep, type Display } from './display';
 import type { EngineEvents, EngineOptions, EngineText, FrameInput, Insets, ViewEngine } from './engine';
-import type { CamMode, Look } from './rig';
+import { Hands } from './hands';
+import type { CameraEvents, CamMode, Look } from './rig';
 
 const INK = '#2b2d4f';
 interface Look2D { water: string; shoal: string; beach: string; land: string; road: string; plaza: string; accent: string; wall: string; ink: string }
@@ -20,14 +21,26 @@ const KIND: Record<string, string> = { tree: '#6fbf73', oak: '#5f8f4a', pine: '#
 const ROOMS: Record<HomeStyle, readonly [string, string, string, string]> = { seaside: ['#a9e6e4', '#f3dfb8', '#e2c793', '#4fb0bd'], timber: ['#a9b98a', '#dcb98f', '#c9a274', '#6b442c'], loft: ['#a893b5', '#d5cac6', '#bfb2b0', '#8a4a3c'], observatory: ['#33407f', '#a59ccb', '#8f86ba', '#d9b23a'] };
 /** Flat map used when WebGL is unavailable or when the visitor prefers it. Same data, no 3D. */
 export class Map2D implements ViewEngine {
-  readonly kind = '2d'; mode: CamMode = 'home'; private c = document.createElement('canvas'); private g = this.c.getContext('2d')!; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private o: EngineOptions = { quality: 'auto', still: false, labels: true }; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' }; private view = { x: 0, z: 0, s: 5 }; private island: IslandId = ''; private spots: { id: string; x: number; z: number }[] = []; private ro: ResizeObserver; private fps = 60; private hearts: { id: string; t: number }[] = [];
-  constructor(private host: HTMLElement, private ev: EngineEvents) {
-    this.c.className = 'scene-canvas'; this.c.tabIndex = 0; this.c.setAttribute('role', 'img'); host.append(this.c); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.resize();
-    this.c.onclick = (e) => { const r = this.c.getBoundingClientRect(), x = (e.clientX - r.left - this.cx()) / this.view.s + this.view.x, z = (e.clientY - r.top - this.cy()) / this.view.s + this.view.z, a = this.spots.map((s) => ({ s, d: Math.hypot(s.x - x, s.z - z) * this.view.s })).sort((p, q) => p.d - q.d)[0]; if (a && a.d < 26) return ev.onAgent(a.s.id); const v = this.island && terrainOf(this.island).venueAt({ x, z }); if (v) this.ev.onVenue(v); };
+  readonly kind = '2d'; mode: CamMode = 'home'; private c = document.createElement('canvas'); private g = this.c.getContext('2d')!; private w = 1; private h = 1; private inset: Insets = { left: 0, right: 0, top: 0, bottom: 0 }; private o: EngineOptions = { quality: 'auto', still: false, labels: true }; private tx: EngineText = { t: (k) => k, msg: () => '', prompt: () => '' }; private view = { x: 0, z: 0, s: 5 }; private island: IslandId = ''; private spots: { id: string; x: number; z: number }[] = []; private ro: ResizeObserver; private fps = 60; private hearts: { id: string; t: number }[] = []; /** closer than usual, and the spot the visitor has moved to */ private near = 1; private own: { x: number; z: number; s: number } | null = null; private hands: Hands; private last: FrameInput | null = null;
+  constructor(private host: HTMLElement, private ev: EngineEvents & CameraEvents) {
+    this.c.className = 'scene-canvas'; this.c.tabIndex = 0; this.c.setAttribute('role', 'img'); host.append(this.c); this.ro = new ResizeObserver(() => { this.resize(); if (this.last) this.frame({ ...this.last, dt: 1 / 60 }); }); this.ro.observe(host); this.resize();
+    this.hands = new Hands(host, this.c, {
+      loose: () => !!this.own, turn: () => {}, slide: (dx, dy, held) => this.slide(dx, dy, held),
+      zoom: (k, at) => { if (!this.own) { this.near = Math.max(0.6, Math.min(4, this.near / k)); return; } const v = this.view, s = Math.max(2, Math.min(60, this.own.s / k)), q = this.own.s / s; this.own.s = s; if (at) { this.slide((this.cx() - at.x) * (1 - q), (this.cy() - at.y) * (1 - q), true); v.s = s; } },
+      pick: ({ x, y }, twice) => {
+        const p = { x: (x - this.cx()) / this.view.s + this.view.x, z: (y - this.cy()) / this.view.s + this.view.z }, a = this.spots.map((s) => ({ s, d: Math.hypot(s.x - p.x, s.z - p.z) * this.view.s })).sort((m, n) => m.d - n.d)[0]; if (a && a.d < 26) return ev.onAgent(a.s.id);
+        const v = this.island && terrainOf(this.island).venueAt(p); if (v) return ev.onVenue(v); if (twice) { this.slide((this.view.x - p.x) * this.view.s, (this.view.z - p.z) * this.view.s, false); this.own!.s = Math.min(60, this.own!.s * 1.6); }
+      },
+    }, true);
+  }
+  /** Moves the map by pixels of the screen, but never off the island. The first move lets go of the place or the agent. */
+  private slide(dx: number, dy: number, held: boolean) {
+    const { view: v } = this, first = !this.own, o = (this.own ??= { ...v }), reach = Math.max(islandDef(this.island)?.walkR ?? 57, Math.hypot(o.x, o.z)), x = o.x - dx / v.s, z = o.z - dy / v.s, far = Math.min(1, reach / (Math.hypot(x, z) || 1)); if (held) { v.x += x * far - o.x; v.z += z * far - o.z; } o.x = x * far; o.z = z * far;
+    if (first) { this.mode = 'free'; this.ev.onFree(); }
   }
   private cx() { return (this.w + this.inset.left - this.inset.right) / 2; } private cy() { return (this.h + this.inset.top - this.inset.bottom) / 2; }
   private resize() { this.w = Math.max(1, this.host.clientWidth); this.h = Math.max(1, this.host.clientHeight); const d = Math.min(2, devicePixelRatio); this.c.width = this.w * d; this.c.height = this.h * d; this.c.style.width = `${this.w}px`; this.c.style.height = `${this.h}px`; this.g.setTransform(d, 0, 0, d, 0, 0); }
-  setMode(m: CamMode) { this.mode = m; } setOverhead() {} setLook(_l: Look) {} setInsets(i: Insets) { this.inset = i; } setOptions(o: EngineOptions) { this.o = o; } setText(t: EngineText) { this.tx = t; } cheer(id: string) { this.hearts.push({ id, t: performance.now() }); } stats() { return { fps: Math.round(this.fps), calls: 0, triangles: 0, quality: '2D', island: this.island }; } dispose() { this.ro.disconnect(); this.c.remove(); }
+  setMode(m: CamMode) { if (m === 'free') { this.own ??= { ...this.view }; } else this.own = null; this.mode = m; this.near = 1; } setOverhead() {} setLook(_l: Look) {} setInsets(i: Insets) { this.inset = i; } setOptions(o: EngineOptions) { this.o = o; } setText(t: EngineText) { this.tx = t; } cheer(id: string) { this.hearts.push({ id, t: performance.now() }); } stats() { return { view: { ...this.view }, fps: Math.round(this.fps), calls: 0, triangles: 0, quality: '2D', island: this.island }; } dispose() { this.ro.disconnect(); this.hands.dispose(); this.c.remove(); }
   private span(def: IslandDef) { const v = def.venues.find((x) => x.id === this.mode); return isHome(def.id) ? 13 : !v ? def.waterR * 2.06 : v.ground?.kind === 'track' ? 66 : Math.max(20, v.radius * 2.5); }
   /** A room without its roof: rugs, furniture and what hangs on the back wall, everything in its own colours and on the cells it covers. */
   private room(owner: string, S: number, X: (x: number) => number, Z: (z: number) => number) {
@@ -41,8 +54,8 @@ export class Map2D implements ViewEngine {
     }
   }
   frame(f: FrameInput) {
-    const def = islandDef(f.island); if (!def) return; const { g } = this, look = LOOKS[def.theme] ?? LOOKS.central!; if (this.island !== def.id) { this.island = def.id; this.view.s = 3; this.ev.onReady?.(def.id); }
-    const here = f.snap.agents.filter((a) => a.island === def.id), D = displaysOf(def.venues.map((v) => v.id), f.snap.matches, f.clock, f.replay, f.focus, f.star), pos = new Map(here.map((a) => [a.id, { x: a.x, z: a.z }])); this.fps += (1 / Math.max(f.dt, 0.001) - this.fps) * 0.05; this.c.setAttribute('aria-label', this.tx.t('a11y.map', { n: here.length }));
+    const def = islandDef(f.island); if (!def) return; const { g } = this, look = LOOKS[def.theme] ?? LOOKS.central!; if (this.island !== def.id) { this.island = def.id; this.view.s = 3; if (this.own) this.own = { x: 0, z: 0, s: 5 }; this.ev.onReady?.(def.id); } this.last = f;
+    const here = f.snap.agents.filter((a) => a.island === def.id), D = displaysOf(def.venues.map((v) => v.id), f.snap.matches, f.clock, f.replay, f.focus, f.star), pos = new Map(here.map((a) => [a.id, { x: a.x, z: a.z }])); this.fps += (1 / Math.max(f.dt, 0.001) - this.fps) * 0.05; this.c.setAttribute('aria-label', `${this.tx.t('a11y.map', { n: here.length })}. ${this.tx.t('cam.hint.flat')}`);
     const boardOf = (v: Venue, d: Display, author: string | null) => { const b = v.ground?.kind === 'boards' ? v.ground.boards : []; return b[author === null ? 0 : Math.max(0, d.match.players.findIndex((p) => p.agentId === author)) % b.length]; };
     const cell = (v: Venue, d: Display, author: string | null, x: number, y: number, n: number) => { const b = boardOf(v, d, author)!, c = (b.size * b.cell) / n; return { x: b.x + (x + 0.5) * c, z: b.z + (y + 0.5) * c, c }; };
     // A match holds nobody back who has done their part: whoever plays elsewhere, and a few seconds after the finish everybody, is drawn where they really are.
@@ -54,7 +67,7 @@ export class Map2D implements ViewEngine {
       else if (m.boards && v.ground?.kind === 'boards' && held(d)) for (const b of m.boards) for (const r of b.runs) { const p = pathAt(r.path, runStep(m, r, d)); put(d, r.agentId, cell(v, d, b.author, p.x, p.y, b.maze.size)); }
       else if ((m.mode === 'ogiri' || m.game) && !['lobby', 'void'].includes(m.phase) && held(d)) m.players.forEach((p, i) => put(d, p.agentId, v.players[i % v.players.length]!));
     }
-    const agent = this.mode.startsWith('agent:') ? pos.get(this.mode.slice(6)) : null, target = agent ?? def.venues.find((v) => v.id === this.mode)?.center ?? { x: 0, z: 0 }, span = agent ? 30 : this.span(def), fw = this.w - this.inset.left - this.inset.right, fh = this.h - this.inset.top - this.inset.bottom, s = Math.max(2, Math.min(fw / span, fh / span)), k = this.o.still ? 1 : 1 - Math.exp(-f.dt * 5); this.view.x += (target.x - this.view.x) * k; this.view.z += (target.z - this.view.z) * k; this.view.s += (s - this.view.s) * k;
+    const { own } = this, agent = this.mode.startsWith('agent:') ? pos.get(this.mode.slice(6)) : null, target = own ?? agent ?? def.venues.find((v) => v.id === this.mode)?.center ?? { x: 0, z: 0 }, span = agent ? 30 : this.span(def), fw = this.w - this.inset.left - this.inset.right, fh = this.h - this.inset.top - this.inset.bottom, s = own?.s ?? Math.max(2, Math.min(fw / span, fh / span) * this.near), k = this.o.still ? 1 : 1 - Math.exp(-f.dt * 5); this.view.x += (target.x - this.view.x) * k; this.view.z += (target.z - this.view.z) * k; this.view.s += (s - this.view.s) * k;
     const S = this.view.s, X = (x: number) => (x - this.view.x) * S + this.cx(), Z = (z: number) => (z - this.view.z) * S + this.cy(), circle = (x: number, z: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(X(x), Z(z), Math.max(0.5, r * S), 0, 7); g.fill(); };
     g.fillStyle = look.water; g.fillRect(0, 0, this.w, this.h); circle(0, 0, def.waterR + 1.5, look.shoal); circle(0, 0, def.waterR - 1.5, look.beach); if (isHome(def.id)) this.room(ownerOfHome(def.id), S, X, Z); else circle(0, 0, def.waterR - 9, look.land);
     g.strokeStyle = look.road; g.lineCap = 'round'; g.lineWidth = 3.2 * S; for (const [a, b, bend] of def.paths) { const dx = b.x - a.x, dz = b.z - a.z; g.beginPath(); g.moveTo(X(a.x), Z(a.z)); g.quadraticCurveTo(X((a.x + b.x) / 2 - dz * bend), Z((a.z + b.z) / 2 + dx * bend), X(b.x), Z(b.z)); g.stroke(); } g.lineCap = 'butt';

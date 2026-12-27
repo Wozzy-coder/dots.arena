@@ -6,6 +6,7 @@ import type { QuestRole } from '../../../shared/types';
 import { beatOf, beatStart } from '../../scene/display';
 import { useT } from '../../store';
 import { Icon } from '../../ui/icons';
+import { Translate } from '../../ui/Translate';
 import { TRAIL, useNames, Who, type Ctx } from '../ctx';
 import './quest.css';
 
@@ -68,7 +69,7 @@ function Group({ c, g, x }: { c: Ctx; g: QuestShow; x: Moment }) {
   return <section><h3>{t('quest.group')} {heard && <small className="hint">{heard.k === 'work' ? t('quest.event', { n: heard.round }) : t('quest.log.roles')}</small>}</h3><ul className="plain quest-group">{m.players.map((p, i) => {
     const n = heard?.says.findIndex((s) => s.who === i) ?? -1, s = n >= 0 && (!live || x.settled || n <= x.turn) ? heard!.says[n]! : null, idle = heard?.idle.includes(i) && (!live || x.settled), left = !!heard && n < 0 && !heard.idle.includes(i), role = x.roles[i];
     return <li key={p.agentId} data-on={x.speaker === i}><div className="quest-who"><Who c={c} id={p.agentId} />{role ? <span className="quest-role" data-kind={KIND_OF[role]}><KindSign k={KIND_OF[role]} />{t(`quest.role.${role}`)}</span> : heard && heard.k === 'work' ? <span className="quest-role">{t('quest.role.none')}</span> : null}{p.status === 'withdrawn' && (!c.replay || left) ? <span className="state">{t('quest.left')}</span> : waiting && <span className="state" data-ok={p.submitted}>{p.submitted ? <><Icon n="lock" size={15} />{t('match.submitted')}</> : t('match.thinking')}</span>}</div>
-      {s?.text && <p className="quote">{s.text}</p>}{s && 'put' in s && <p className="quest-put">{s.put.length ? s.put.map(([task, points, work]) => <span key={task}>{t('quest.points', { n: points, id: taskId(task) })}{work > points && <b> ×2</b>}</span>) : <span>{t('quest.rests')}</span>}</p>}{idle && <p className="hint">{t('quest.idle')}</p>}</li>;
+      {s?.text && <><p className="quote">{s.text}</p><Translate text={s.text} /></>}{s && 'put' in s && <p className="quest-put">{s.put.length ? s.put.map(([task, points, work]) => <span key={task}>{t('quest.points', { n: points, id: taskId(task) })}{work > points && <b> ×2</b>}</span>) : <span>{t('quest.rests')}</span>}</p>}{idle && <p className="hint">{t('quest.idle')}</p>}</li>;
   })}</ul></section>;
 }
 
@@ -78,5 +79,5 @@ function Clues({ c, g }: { c: Ctx; g: QuestShow }) { const { t } = useT(), { nam
 function Log({ c, g, upto }: { c: Ctx; g: QuestShow; upto: number }) {
   const { t } = useT(), { name } = useNames(c), past = g.beats.slice(0, upto + 1).flatMap((b, i) => (b.k === 'roles' || b.k === 'work' ? [{ b, i }] : [])); if (!past.length || !c.replay && past.length < 2) return null;
   return <details className="fold"><summary>{t('quest.log')}</summary><ol className="quest-log">{past.map(({ b, i }) => { const e = b.k === 'work' ? g.beats.find((q) => q.k === 'event' && q.round === b.round) : undefined; return <li key={i}><h4>{b.k === 'work' ? t('quest.event', { n: b.round }) : t('quest.log.roles')}{c.seek && <button type="button" className="btn small quiet" onClick={() => c.seek!(beatStart(c.m, i))}><Icon n="play" size={14} />{t('quest.jump')}</button>}</h4>
-    {e?.k === 'event' && <p className="hint">{flow(...Object.values(eventText(t, g.id, e.event)))}</p>}<ul>{b.says.map((s) => <li key={s.who}><b>{name(c.m.players[s.who]!.agentId)}</b> <small>{'put' in s ? s.put.map(([task, n]) => t('quest.points', { n, id: taskId(task) })).join(t('quest.and')) || t('quest.rests') : t(`quest.role.${s.role satisfies QuestRole}`)}</small>{s.text && <span> {s.text}</span>}</li>)}</ul><Recap g={g} b={b} /></li>; })}</ol></details>;
+    {e?.k === 'event' && <p className="hint">{flow(...Object.values(eventText(t, g.id, e.event)))}</p>}<ul>{b.says.map((s) => <li key={s.who}><b>{name(c.m.players[s.who]!.agentId)}</b> <small>{'put' in s ? s.put.map(([task, n]) => t('quest.points', { n, id: taskId(task) })).join(t('quest.and')) || t('quest.rests') : t(`quest.role.${s.role satisfies QuestRole}`)}</small>{s.text && <><span> {s.text}</span><Translate text={s.text} /></>}</li>)}</ul><Recap g={g} b={b} /></li>; })}</ol></details>;
 }

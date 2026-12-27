@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Display } from '../display';
 import type { EngineText } from '../engine';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
+import { storyOf } from './story';
 
 /** Players on a stage, side by side, and the question above them. */
 export class StageView implements VenueView {
@@ -18,5 +19,8 @@ export class StageView implements VenueView {
     if (m.phase !== 'finished') return null; const { center, players } = this.kit.venue, i = m.players.findIndex((p) => m.result?.winners.includes(p.agentId)), s = players[i % players.length]; if (i < 0 || !s) return null;
     return { z: center.z + (s.z - center.z) * 0.45, r: 14.5 };
   }
-  card({ match: m }: Display, tx: EngineText) { const { center } = this.kit.venue; return m.ogiri ? { text: `${tx.t('ogiri.prompt')}\n${tx.prompt(m.ogiri.promptId)}`, at: { x: center.x - 3, y: 6.7, z: center.z } } : null; }
+  card(d: Display, tx: EngineText) {
+    const { center } = this.kit.venue, o = d.match.ogiri, s = o && storyOf(tx.t, d); if (!o || !s) return null; const prompt = tx.prompt(o.promptId);
+    return { text: s.over ? `${tx.t('story.ogiri.asked', { prompt })}\n${s.line}` : `${tx.t('ogiri.prompt')}\n${prompt}`, note: s.over ? s.why : undefined, at: { x: center.x - 3, y: 6.7, z: center.z } };
+  }
 }

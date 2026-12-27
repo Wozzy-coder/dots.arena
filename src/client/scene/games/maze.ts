@@ -3,8 +3,11 @@ import type { SpectatorMatch } from '../../../shared/games/match';
 import { generateBoard, generateGround, RUN_SIZE, type Maze } from '../../../shared/games/maze';
 import type { Board } from '../../../shared/world/terrain';
 import { pathAt, runStep, type Display } from '../display';
+import type { EngineText } from '../engine';
 import { C } from '../kit';
+import type { Shot } from '../rig';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
+import { storyCard } from './story';
 
 /** A piece of hedge with soft upper edges. Its underside is never seen: 18 triangles instead of the 108 of a rounded box, and there are 700 of them. */
 function hedge(w: number, h: number, d: number, r = 0.08) {
@@ -20,14 +23,20 @@ const IDLE: Record<'board' | 'ground', () => Maze> = { board: () => generateBoar
 interface Shown { slot: number; maze: Maze; runs: NonNullable<SpectatorMatch['boards']>[number]['runs'] }
 /** Mazes of any size on fixed plots. While nothing is played, an empty maze stands there. */
 export class MazeView implements VenueView {
-  root = new THREE.Group(); private key = ''; private walls: THREE.InstancedMesh; private mud: THREE.InstancedMesh; private gems: THREE.InstancedMesh; private warps: THREE.InstancedMesh; private trail: THREE.InstancedMesh; private trailKey = ''; private ends: { goal: THREE.Group; start: THREE.Object3D }[] = []; private shown: Shown[] = []; private idle?: Maze; private turns = new Map<string, number>();
+  root = new THREE.Group(); private key = ''; private walls: THREE.InstancedMesh; private mud: THREE.InstancedMesh; private gems: THREE.InstancedMesh; private warps: THREE.InstancedMesh; private trail: THREE.InstancedMesh; private trailKey = ''; private ends: { goal: THREE.Group; start: THREE.Object3D }[] = []; private shown: Shown[] = []; private idle?: Maze; private turns = new Map<string, number>(); /** width of the free part of the screen, as a share of its height */ private wide = 1.6;
   constructor(private boards: readonly Board[], private o: { height: number; colors: readonly string[]; scale: number; idle: keyof typeof IDLE; trim?: string }) {
     const n = boards.length * (2 * RUN_SIZE * RUN_SIZE + 2 * RUN_SIZE), mesh = (g: THREE.BufferGeometry, m: THREE.Material, count: number) => { const x = new THREE.InstancedMesh(g, m, count); x.count = 0; x.frustumCulled = false; this.root.add(x); return x; }, std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
-    this.walls = mesh(hedge(1.26, o.height, 0.26), std('#ffffff', { roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true;
+    this.walls = mesh(hedge(1.26, o.height, 0.26), std('#ffffff', { roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true; this.walls.onBeforeRender = (_r, _s, cam) => { const c = cam as THREE.PerspectiveCamera; if (c.isPerspectiveCamera) this.wide = c.aspect * Math.max(1, Math.tan((c.fov * Math.PI) / 360) / Math.tan((17 * Math.PI) / 180)) * (c.view?.enabled ? 1 - (2 * Math.abs(c.view.offsetX)) / c.view.fullWidth : 1); };
     this.mud = mesh(new THREE.BoxGeometry(1, 0.05, 1), std('#b98d68', { roughness: 1 }), KINDS.mud); this.mud.receiveShadow = true; this.gems = mesh(new THREE.OctahedronGeometry(0.42, 0), std('#ff5d8f', { roughness: 0.25, emissive: '#ff5d8f', emissiveIntensity: 0.35, flatShading: true }), KINDS.gem); this.gems.castShadow = true;
     this.warps = mesh(new THREE.TorusGeometry(0.33, 0.09, 8, 26).rotateX(Math.PI / 2), std('#7a5cf0', { emissive: '#7a5cf0', emissiveIntensity: 0.6 }), 2 * boards.length); this.trail = mesh(new THREE.CylinderGeometry(1, 1, 0.03, 12), std('#ffffff'), KINDS.trail);
     for (let i = 0; i < boards.length; i++) { const goal = new THREE.Group(), add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => { const m = new THREE.Mesh(geo, std(color)); m.position.set(x, y, z); m.castShadow = true; goal.add(m); };
       add(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 28), C.gold, 0, 0.17, 0); add(new THREE.CylinderGeometry(0.05, 0.05, o.height + 1.6, 8), C.ink, 0.3, (o.height + 1.6) / 2, 0.3); add(new THREE.BoxGeometry(0.8, 0.5, 0.05), o.trim ?? C.coral, 0.3 - 0.42, o.height + 1.3, 0.3); const start = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.05, 8, 28).rotateX(Math.PI / 2), std(C.turq)); this.ends.push({ goal, start }); this.root.add(goal, start); }
+  }
+  card(d: Display, tx: EngineText) { return storyCard(tx.t, d); }
+  /** All boards in the picture, whatever the shape of the screen. On a wide one the upper quarter belongs to the card. */
+  shot(): Partial<Shot> {
+    const b = this.boards, x0 = Math.min(...b.map((q) => q.x)), x1 = Math.max(...b.map((q) => q.x + q.size * q.cell)), z0 = Math.min(...b.map((q) => q.z)), z1 = Math.max(...b.map((q) => q.z + q.size * q.cell)), phi = 0.44, room = this.wide < 0.8 ? 1 : 0.76;
+    const r = Math.max(((x1 - x0) * 1.12 + 1) / (0.611 * this.wide), ((z1 - z0) * Math.cos(phi) + 1.5) / (0.611 * room)); return { x: (x0 + x1) / 2, y: 0, z: (z0 + z1) / 2 - ((1 - room) * 0.45 * 0.611 * r) / Math.cos(phi), theta: 0, phi, r };
   }
   private at(b: Board, m: Maze, x: number, y: number) { const c = (b.size * b.cell) / m.size; return { x: b.x + (x + 0.5) * c, z: b.z + (y + 0.5) * c, c }; }
   private slot(m: SpectatorMatch, author: string | null) { return author === null ? 0 : Math.max(0, m.players.findIndex((p) => p.agentId === author)) % this.boards.length; }

@@ -6,6 +6,7 @@ import { beatStart } from '../../scene/display';
 import { leanOf, momentOf, pieceAt, pieces, SIDES, type Moment } from '../../scene/games/debate-moment';
 import { api, errorKey, hasKey, settingsCell, useCell, useT } from '../../store';
 import { Icon } from '../../ui/icons';
+import { Translate } from '../../ui/Translate';
 import { useNames, Who, type Ctx } from '../ctx';
 import './debate.css';
 
@@ -22,7 +23,7 @@ function Scale({ m, still, label }: { m: Moment; still: boolean; label: string }
 }
 /** A speech. While it is being given, the part that is just said stands out, the same as in the bubble on the stage. */
 function Words({ text, k }: { text: string; k: number | null }) {
-  if (k === null) return <p className="debate-words">{text}</p>;
+  if (k === null) return <><p className="debate-words">{text}</p><Translate text={text} /></>;
   const all = pieces(text), on = pieceAt(all, k); let at = 0; for (const p of all) { at = Math.max(at, text.indexOf(p, at)); if (p === on) break; at += p.length; }
   // A screen reader hears the whole speech once, not again with every part that lights up.
   return <><p className="debate-hidden" aria-live="polite">{text}</p><p className="debate-words" aria-hidden="true">{text.slice(0, at)}<mark>{text.slice(at, at + on.length)}</mark>{text.slice(at + on.length)}</p></>;

@@ -1,0 +1,11 @@
+/* The log of the live tab, favourites who are away, and the way to sign in from a report. */
+.panels-log-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; } .panels-log .btn.small, .panels-away + .btn.small { min-height: 40px; } .panels-log > .btn, .panels-away + .btn { justify-self: start; } .panels-log [aria-disabled='true'] { background: none; color: var(--ink-2); font-weight: 500; cursor: default; }
+.panels-log .check { align-items: center; min-height: 40px; font-size: 14px; } .panels-log .check input { margin: 0; }
+.panels-lines li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-top: 2px dotted var(--line); } .panels-lines li > div { display: grid; min-width: 0; flex: 1; } .panels-lines p { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.panels-mark { display: grid; place-items: center; width: 40px; min-height: 40px; flex: none; color: var(--turq-ink); } .panels-mark button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.panels-lines .panels-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; color: var(--ink-2); font-size: 12.5px; } .panels-foot span { display: flex; flex-wrap: wrap; gap: 0 16px; } .panels-foot .link { margin: 0; font-size: 13px; }
+.people b .stamp { display: inline-block; margin-left: 4px; vertical-align: middle; white-space: nowrap; }
+.panels-signin { display: inline-flex; align-items: center; margin: 0; }
+/* Who is ahead, or who won and why: the first thing below the name of a race, a maze or an ogiri match. */
+.story { display: grid; gap: 2px; padding: 11px 15px 12px; border-radius: 18px; background: #e9e4fb; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; word-break: auto-phrase; text-wrap: pretty; } .story b { font-size: 17px; line-height: 1.4; } .story small { color: var(--ink-2); font-size: 13px; } .story p { font-size: 14.5px; line-height: 1.5; } .story[data-over='true'] { background: #ffeeb8; }
+@media (forced-colors: active) { .story { border: 1px solid; } }

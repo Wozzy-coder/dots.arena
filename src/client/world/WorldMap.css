@@ -3,5 +3,7 @@
 .map-news span { display: grid; min-width: 0; line-height: 1.35; } .map-news :is(b, small) { overflow-wrap: anywhere; } .map-news small { color: var(--ink-2); }
 @media (hover: hover) { .map-news button:hover { background: #fbe9cb; } }
 /* On the narrowest phones the islands need more sea between them. */
-@media (max-width: 899px) { .modal .worldmap { aspect-ratio: 10 / 12; } }
+@media (max-width: 899px) and (min-height: 500.1px), (max-width: 539px) { .modal .worldmap { aspect-ratio: 10 / 12; } }
 @media (max-width: 360px) { .modal .worldmap { aspect-ratio: 10 / 15; } .modal .isle > b { padding: 1px 7px; font-size: 12px; } }
+/* On a phone held sideways the whole map fits on the screen at once. */
+@media (max-height: 500px) and (min-width: 540px) { .modal:has(.worldmap) { width: min(780px, calc(100vw - 24px)); } .modal .worldmap { aspect-ratio: auto; height: calc(100dvh - 146px); min-height: 230px; } .modal .worldmap li { width: 17%; min-width: 118px; } .modal .isle .stack { display: none; } .modal .isle > b { font-size: 12.5px; } }

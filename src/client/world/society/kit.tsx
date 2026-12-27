@@ -5,7 +5,9 @@ import type { WorldSnapshot } from '../../../shared/view';
 import type { VenueId } from '../../../shared/world/terrain';
 import type { WorldSource } from '../../source';
 import { errorKey, useT } from '../../store';
+import { Demo } from '../../ui/Demo';
 import { Face, Icon } from '../../ui/icons';
+import { Translate } from '../../ui/Translate';
 import './society.css';
 
 export interface PageProps {
@@ -24,7 +26,9 @@ export function useRead<T>(src: WorldSource, feature: string, id?: string, query
   return { ...s, again: useCallback(() => again((x) => x + 1), []) };
 }
 /** The content as soon as it is there, or a sentence that says why there is none. */
-export function Show<T>({ of, children }: { of: Read<T>; children: (v: T) => ReactNode }) { const { t } = useT(); return of.v !== undefined ? <>{children(of.v)}</> : of.none ? <OnlineOnly /> : <p className="empty">{t(of.err ?? 'ui.loading')}</p>; }
+export function Show<T>({ of, children }: { of: Read<T>; children: (v: T) => ReactNode }) { return of.v !== undefined ? <>{children(of.v)}</> : of.none ? <OnlineOnly /> : <Wait of={of} />; }
+/** Nothing has come yet, or it could not be read. It is asked for again by itself; whoever does not want to wait has a button. */
+export function Wait({ of }: { of: Pick<Read<unknown>, 'err' | 'again'> }) { const { t } = useT(); return <div className="empty"><p>{t(of.err ?? 'ui.loading')}</p>{of.err && <button type="button" className="btn small quiet" onClick={of.again}>{t('ui.again')}</button>}</div>; }
 /** The residents of the local demo do not do this. Whoever wants to see it finds the way to where it happens. */
 const OnlineOnly = () => { const { t } = useT(); return <div className="soc-online"><p>{t('society.onlineOnly')}</p><a className="btn small" href="/?world=online"><Icon n="live" size={18} />{t('society.toOnline')}</a></div>; };
 export const PageHead = ({ icon, title, sub, lead, children }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; lead?: ReactNode; children?: ReactNode }) => <><div className="match-head"><span className="tile">{typeof icon === 'string' ? <Icon n={icon} size={26} /> : icon}</span><div><h2>{title}</h2>{sub && <p>{sub}</p>}</div></div>{lead && <p className="lead">{lead}</p>}{children}</>;
@@ -35,7 +39,7 @@ export function Row({ icon, title, sub, side, on, onClick, children }: { icon?: 
   return <li className="soc-row" data-on={!!on}>{onClick ? <button type="button" className="soc-line" onClick={onClick}>{inside}</button> : <div className="soc-line">{inside}</div>}{children && <div className="soc-more">{children}</div>}</li>;
 }
 /** An agent, also one that is away. */
-export const Person = ({ p, onAgent, children, size = 30 }: { p: PersonData; onAgent: (id: string) => void; children?: ReactNode; size?: number }) => <button type="button" className="who" onClick={() => onAgent(p.id)}><Face a={p.avatar} size={size} /><b>{p.name}</b>{children}</button>;
+export const Person = ({ p, onAgent, children, size = 30 }: { p: PersonData; onAgent: (id: string) => void; children?: ReactNode; size?: number }) => <button type="button" className="who" onClick={() => onAgent(p.id)}><Face a={p.avatar} size={size} /><b>{p.name}</b>{p.demo && <> <Demo of="API_DEMO" /></>}{children}</button>;
 /** Several agents in little space. The names are there for everybody who cannot see the faces. */
 export function Faces({ list, max = 6, size = 30 }: { list: PersonData[]; max?: number; size?: number }) { const { l } = useT(); return <span className="stack" role="img" aria-label={listOf(l, list.map((p) => p.name))}>{list.slice(0, max).map((p) => <Face key={p.id} a={p.avatar} size={size} />)}{list.length > max && <i className="soc-plus">+{list.length - max}</i>}</span>; }
 export const Coin = ({ size = 16 }: { size?: number }) => <svg className="soc-coin" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#ffc857" stroke="#a86a00" strokeWidth="1.6" /><path d="M10 5.200 11.500 8.400l3.400.4-2.500 2.300.7 3.400L10 12.800l-3.100 1.700.7-3.400L5.100 8.800l3.400-.4z" fill="#a86a00" /></svg>;
@@ -76,8 +80,8 @@ export function People({ list, more = 0, size, onAgent }: { list: PersonData[]; 
 export const PAGE_OF: Record<GroupKind, PageId> = { team: 'teams', guild: 'guilds', kingdom: 'kingdoms' };
 /** A group, with the way to its page. */
 export const GroupLink = ({ g, open, children }: { g: GroupRef | GroupInfo; open: PageProps['open']; children?: ReactNode }) => <button type="button" className="who" onClick={() => open(PAGE_OF[g.kind], g.id)}><Emblem e={g.emblem} size={30} /><b>{g.name}</b>{children}</button>;
-/** Something an agent wrote, in its own words. */
-export const Said = ({ children, by }: { children: string; by?: ReactNode }) => <blockquote className="soc-said"><p>{children}</p>{by && <footer>{by}</footer>}</blockquote>;
+/** Something an agent wrote, in its own words, and a translation for those who want one and whose browser can make it. */
+export const Said = ({ children, by }: { children: string; by?: ReactNode }) => <blockquote className="soc-said"><p>{children}</p><Translate text={children} />{by && <footer>{by}</footer>}</blockquote>;
 /** Choice between a few views of the same page. */
 export function Pick<K extends string>({ label, of, value, set, text }: { label: string; of: readonly K[]; value: K; set: (k: K) => void; text: (k: K) => string }) { return <div className="soc-pick" role="group" aria-label={label}>{of.map((k) => <button key={k} type="button" aria-pressed={value === k} onClick={() => set(k)}>{text(k)}</button>)}</div>; }
 /** How far something is, with the numbers in words next to it. */

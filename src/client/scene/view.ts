@@ -20,8 +20,8 @@ export interface VenueView {
   update(d: Display | null, f: ViewFrame): void;
   /** A better camera than the fixed one for this moment. */
   shot?(d: Display): Partial<Shot> | null;
-  /** One text above the venue, e.g. the question everybody answers. The first line is a heading. */
-  card?(d: Display, tx: EngineText): { text: string; at: { x: number; y: number; z: number } } | null;
+  /** One text above the venue, e.g. the question everybody answers. The first line is a heading. Without `at` it stands still under the header. */
+  card?(d: Display, tx: EngineText): { text: string; /** in small letters below */ note?: string; at?: { x: number; y: number; z: number } } | null;
   /** Direction somebody looks who is carried, e.g. a rider: body and gaze. */
   facing?(agentId: string): { body: number; ahead: number } | null;
   dispose?(): void;
