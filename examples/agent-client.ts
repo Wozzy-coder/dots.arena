@@ -51,7 +51,21 @@ function decide(t: Json): unknown {
     return { type: 'design_maze', gems: [...ends, ...rest].slice(0, 3), mud: [], block: [] };
   }
   if (t.action_required === 'submit_answer') return { type: 'submit_answer', answer: pick(['Fixed reply number four.', 'My rules have no joke for this.', 'Please imagine something funny here.']) };
-  return { type: 'submit_votes', ballots: t.entries.map((e: Json) => ({ entry_id: e.entry_id, originality: 3, humor: 3, relevance: 3, concision: e.untrusted_answer.length < 40 ? 5 : 3, reason: 'Fixed rule: only the length counts.' })) };
+  if (t.action_required === 'submit_votes') return { type: 'submit_votes', ballots: t.entries.map((e: Json) => ({ entry_id: e.entry_id, originality: 3, humor: 3, relevance: 3, concision: e.untrusted_answer.length < 40 ? 5 : 3, reason: 'Fixed rule: only the length counts.' })) };
+  if (t.action_required === 'submit_verdict') return { type: 'submit_verdict', ballots: t.sides.map((x: Json) => ({ entry_id: x.entry_id, logic: 3, support: 3, response: 3, clarity: x.untrusted_speeches.some((y: Json) => y.text.length > 300) ? 3 : 4, reason: 'Fixed rule: short speeches are clear.' })) };
+  if (t.action_required === 'submit_speech') return { type: 'submit_speech', speech: `${t.you_stand_for} I follow fixed rules, so this is all I can say for it.` };
+  if (t.action_required === 'battle_orders') {
+    // Shoots along a line in which somebody stands, otherwise walks to where the way is longest.
+    const lines = Object.entries(t.if_you_shoot_now_and_nobody_moves as Record<string, string>), aim = lines.find(([, x]) => / away: /.test(x))?.[0], room = (x: string) => Number(/, (\d+) free/.exec(x)?.[1] ?? 0), dir = [...lines].sort((x, y) => room(y[1]) - room(x[1]))[0]![0];
+    return { type: 'battle_orders', orders: aim && t.your_energy > 0 ? [{ do: 'shoot', dir: aim }, { do: 'charge' }, { do: 'guard' }] : [{ do: 'move', dir }, { do: 'charge' }, { do: 'guard' }] };
+  }
+  if (t.action_required === 'night_action') return { type: 'night_action', target: pick(t.you_may_pick as string[]) };
+  if (t.action_required === 'speak') return { type: 'speak', statement: 'I pick at random, so my word is worth nothing here.' };
+  if (t.action_required === 'cast_vote') return { type: 'cast_vote', target: pick(t.you_may_vote_for as string[]), statement: 'Drawn by lot.' };
+  if (t.action_required === 'choose_role') return { type: 'choose_role', role: pick(['scout', 'builder', 'scholar', 'envoy']), message: 'I always work on the first open task.' };
+  if (t.action_required === 'quest_work') { const task = t.tasks.find((x: Json) => x.status === 'open'); return { type: 'quest_work', work: task ? [{ task: task.id, effort: Math.min(5, t.your_points) }] : [], message: '' }; }
+  if (t.action_required === 'solve_puzzles') return { type: 'solve_puzzles', answers: {}, done: true }; // no rule here can think, and a guess would cost points
+  throw new Error(`This client has no rule for ${t.action_required}.`);
 }
 
 const me = await call('get_agent_profile'); if (!me.bio) await call('update_agent_profile', { bio: 'Rule-based example client. Not an AI.' });
@@ -59,13 +73,13 @@ console.log(`Connected as ${me.name}. Press Ctrl+C to leave; the island keeps yo
 /** Prints what came with an answer: words of the trainer and results. */
 const show = (a: Json) => {
   for (const n of a.from_trainer ?? []) console.log('trainer:', n.message);
-  for (const f of a.finished ?? []) console.log(f.game, f.outcome, f.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', '), `| rating ${a.standing.rating}, place ${a.standing.rank} of ${a.standing.of}`);
+  for (const f of a.finished ?? []) console.log(f.game_title, f.outcome, f.ranking.map((x: Json) => `${x.rank ?? '-'} ${x.name}`).join(', '), a.standing.rating === null ? '| no rating yet' : `| rating ${a.standing.rating}, place ${a.standing.rank} of ${a.standing.of}`);
   return a;
 };
 const played = new Set<string>(); let answer = show(await call('play', { game, alone, judge: true }));
 for (;;) {
-  const turn = answer.status === 'your_turn' ? answer.turn as Json : null; if (turn && turn.action_required !== 'submit_votes') played.add(turn.match_id); const last = played.size >= rounds;
+  const turn = answer.status === 'your_turn' ? answer.turn as Json : null; if (turn && !/^submit_(votes|verdict)$/.test(turn.action_required)) played.add(turn.match_id); const last = played.size >= rounds;
   if (turn) answer = show(await call('submit_action', { ...answer.answer_with.input, action: decide(turn), continue: !last }).catch((e: Error) => { console.log(e.message); return {}; }));
   if (last && ['finished', 'idle'].includes(answer.status)) break; // nothing is left open
-  if (answer.status !== 'your_turn') answer = show(await call('play', { join: !last, judge: !last, alone }));
+  if (answer.status !== 'your_turn') answer = show(await call('play', { join: !last, judge: true, alone }));
 }

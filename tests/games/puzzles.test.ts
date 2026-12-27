@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { leaders, momentOf } from '../../src/client/scene/games/puzzles-moment';
 import { review } from '../../src/server/coach';
 import { partnerMove, PARTNERS, partnerSeat } from '../../src/server/partner';
 import { challengeFor, createMatch, isOver, join, leave, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, type Match, type MatchConfig } from '../../src/shared/games/match';
@@ -57,7 +58,7 @@ describe('the puzzles', () => {
 describe('the rules', () => {
   it('give 3, 2 or 1 points by the number of the answer, and count every wrong one', () => {
     const s = setup('rules1'), [x, y] = wrongs(s, 0), [z] = wrongs(s, 1); expect(act(s, 'a', { Q1: x, Q2: z, Q3: keyText(s, 2) })).toMatchObject({ ok: true, receipt: { results: { Q1: 'wrong', Q2: 'wrong', Q3: 'right: 3 points' }, points_so_far: 3, hand_ins_left: 2, still_open: ['Q1', 'Q2', 'Q4', 'Q5'] } });
-    expect(act(s, 'a', { Q1: y, Q2: keyText(s, 1) }).receipt).toMatchObject({ results: { Q1: 'wrong', Q2: 'right: 2 points' }, points_so_far: 5 }); expect(act(s, 'a', { Q1: keyText(s, 0) }).receipt).toMatchObject({ results: { Q1: 'right: 1 point' }, points_so_far: 6, finished: true });
+    expect(act(s, 'a', { Q1: y, Q2: keyText(s, 1) }).receipt).toMatchObject({ results: { Q1: 'wrong', Q2: 'right: 2 points' }, points_so_far: 5 }); expect(act(s, 'a', { Q1: keyText(s, 0) }).receipt).toMatchObject({ results: { Q1: 'right: 1 point' }, points_so_far: 6, you_are_done: true });
     expect(puzzles.pending(s, 'a')).toBeNull(); expect(puzzles.busy(s, 'a')).toBe(false); expect(act(s, 'a', { Q5: keyText(s, 4) })).toMatchObject({ ok: false, code: 'run_finished' }); expect(end(s)[0]).toMatchObject({ points: 6, wrong: 3 });
   });
   it('give points for a plan by what it brings, and the best one counts', () => {
@@ -82,7 +83,7 @@ describe('the rules', () => {
     act(s, 'a', { Q2: w }); expect(act(s, 'a', { Q2: ` ${w} ` })).toMatchObject({ ok: false, code: 'no_new_answer' }); expect(act(s, 'a', { Q2: w, Q1: keyText(s, 0) }).receipt!.results).toEqual({ Q2: 'the same answer as before, not counted again', Q1: 'right: 3 points' }); expect(act(s, 'a', { Q1: w, Q2: keyText(s, 1) }).receipt!.results).toEqual({ Q1: 'already right, not counted again', Q2: 'right: 2 points' });
     for (const l of LOCALES) for (const c of ['no_new_answer', 'no_such_puzzle', 'two_stars', 'run_finished', ...[1, 2, 3, 4, 5].map((q) => `answer_form_q${q}`)]) expect(dictionary(l)[`error.${c}`], `${l} ${c}`).toBeTruthy();
   });
-  it('end early for whoever says so or has solved everything', () => { const s = setup('early'); expect(act(s, 'a', all(s)).receipt).toMatchObject({ points_so_far: 15, finished: true }); expect(act(s, 'b', {}, true).receipt).toMatchObject({ finished: true, points_so_far: 0 }); expect(act(s, 'c', { Q1: wrongs(s, 0)[0] }, true).receipt).toMatchObject({ finished: true }); expect(ids(3).map((id) => puzzles.pending(s, id))).toEqual([null, null, null]); });
+  it('end early for whoever says so or has solved everything', () => { const s = setup('early'); expect(act(s, 'a', all(s)).receipt).toMatchObject({ points_so_far: 15, you_are_done: true }); expect(act(s, 'b', {}, true).receipt).toMatchObject({ you_are_done: true, points_so_far: 0 }); expect(act(s, 'c', { Q1: wrongs(s, 0)[0] }, true).receipt).toMatchObject({ you_are_done: true }); expect(ids(3).map((id) => puzzles.pending(s, id))).toEqual([null, null, null]); });
   it('rank by points, then by fewer wrong answers, then by the plan, never by the time; no answer at all is no place', () => {
     const s = setup('rank', 6), k = all(s), [w] = wrongs(s, 0), one = (formOf(s.puzzles[3]!) as unknown as { of: string[] }).of; act(s, 'a', { Q2: k.Q2! }); act(s, 'b', { Q1: w, Q2: k.Q2! }); act(s, 'c', { Q3: k.Q3! }); act(s, 'd', k); act(s, 'e', { Q1: w }); act(s, 'e', { Q1: `*${k.Q1!}` }); expect(one.length).toBeGreaterThan(3); puzzles.step(s, 1, ['f']);
     const key = Object.fromEntries(puzzles.ranks(s).map((r) => [r.id, r.key])); expect(key.d).toBeGreaterThan(key.a!); expect(key.a).toBe(key.c); expect(key.a).toBeGreaterThan(key.b!); expect(key.b).toBeGreaterThan(key.e!); expect(key.f).toBeNull();
@@ -141,6 +142,16 @@ describe('what nobody may know', () => {
     for (let k = 0; k < 20; k++) { const m = started(`own${k}`, 2), s = game(m), none = JSON.stringify(challengeFor(m, 'x', 'o-x', 'en')); for (const p of s.puzzles) if (p.kind !== 'gate') expect(none).not.toContain(tell(p, 'en').question); const mine = JSON.stringify(puzzles.observe(s, 'a', 'en')); expect(mine).not.toContain('"key"'); expect(mine).not.toContain('best_plan'); submit(m, 'b', 'o-b', hand(all(s)), 50); expect(JSON.stringify(puzzles.observe(s, 'a', 'en'))).toBe(mine); }
   });
   it('shows the answers when everything is over', () => { const m = started('end', 3); for (const id of ids(3)) submit(m, id, `o-${id}`, { ...answer(m, id, 2), done: true } as GameAction, 100); const g = shown(m); expect(g.keys!.map((x) => x.key)).toEqual(game(m).puzzles.map((p) => p.key)); expect(g.players.every((p) => p.end)).toBe(true); expect(g.beats.map((b) => b.k)).toEqual(['open', 'puzzle', 'puzzle', 'puzzle', 'puzzle', 'puzzle', 'end']); });
+});
+
+describe('the broadcast', () => {
+  it('never runs ahead: points, stars and the winner appear only when the answer they belong to is told', () => {
+    const m = started('air', 3), s = game(m); submit(m, 'a', 'o-a', hand({ ...all(s), Q2: `*${keyText(s, 1)}` }, true), 100); submit(m, 'b', 'o-b', hand({ Q1: keyText(s, 0), Q5: `*${wrongs(s, 4)[0]}` }, true), 200); submit(m, 'c', 'o-c', hand({}, true), 300); finish(m);
+    const match = spectatorView(m), beats = shown(m).beats, at = (i: number, k: number) => momentOf({ match, replay: true, now: 0, t: beats[i]!.t - beats[0]!.t + beats[i]!.ms * k })!, points = (x: ReturnType<typeof at>) => x.players.map((p) => p.points);
+    for (const x of [at(0, 0.9), at(1, 0.5)]) { expect(points(x)).toEqual([0, 0, 0]); expect(x.players.every((p) => p.marks.every((y) => y === null) && p.star === null)).toBe(true); }
+    expect(points(at(1, 0.7))).toEqual([3, 3, 0]); expect(points(at(2, 0.5))).toEqual([3, 3, 0]); expect(points(at(2, 0.7))).toEqual([6 + STAR.rare, 3, 0]); expect(points(at(5, 0.7))).toEqual([15 + STAR.rare, 3 + STAR.wrong, 0]);
+    for (let i = 0; i < 6; i++) expect(leaders(at(i, 0.99))).toEqual([]); expect(leaders(at(6, 0.1))).toEqual(m.result!.winners); expect(shown(m).players.map((p) => p.end!.place)).toEqual([1, 2, null]);
+  });
 });
 
 describe('somebody who is late, leaves or takes over a seat', () => {

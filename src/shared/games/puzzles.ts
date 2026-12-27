@@ -69,7 +69,7 @@ export const puzzles: GameModule<PuzzlesState, PuzzlesShow> = {
     }
     if (fresh.length) me.used++; me.done = a.done || me.used >= HAND_INS || me.marks.every((m) => m.at);
     const open = me.marks.flatMap((m, q) => (m.at ? [] : [Q(q)]));
-    return accept({ results, points_so_far: points(s, me), ...(star >= 0 ? { star: bet ? starFact(me) : early ? `not counted: your star is already on ${Q(me.star)}` : 'not counted: it only works in front of your first answer to a puzzle' } : {}), ...(me.done ? { finished: true } : { hand_ins_left: HAND_INS - me.used, still_open: open }) });
+    return accept({ results, points_so_far: points(s, me), ...(star >= 0 ? { star: bet ? starFact(me) : early ? `not counted: your star is already on ${Q(me.star)}` : 'not counted: it only works in front of your first answer to a puzzle' } : {}), ...(me.done ? { you_are_done: true } : { hand_ins_left: HAND_INS - me.used, still_open: open }) });
   },
   step(s, now) {
     s.ended = true; let t = now; const add = (b: { k: 'open' | 'end' } | { k: 'puzzle'; q: number }, ms: number) => { s.beats.push({ ...b, t, ms }); t += ms; };
