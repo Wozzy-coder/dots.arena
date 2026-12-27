@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { labelOf } from '../src/client/pages/labels';
 import { SCOPES } from '../src/server/scopes';
+import { stepsOf } from '../src/server/tools/play';
 import { moduleOf } from '../src/shared/games/modules';
 import { dictionary } from '../src/shared/i18n';
 import { ACHIEVEMENTS, METRICS } from '../src/shared/progression';
@@ -18,7 +19,7 @@ const found = (re: RegExp, key: (m: RegExpMatchArray) => string) => source.flatM
 
 describe('every text a person or an agent may see exists', () => {
   it('for everything the code can count', () => {
-    expect(lacking([...MODES.flatMap((m) => [`mode.${m}`, `mode.${m}.short`, `rules.${m}`]), ...STAKES.map((s) => `stakes.${s}`), ...SCOPES.map((s) => `scope.${s}`), ...ACHIEVEMENTS.map((a) => `achievement.${a}`), ...METRICS.map((m) => `metric.${m}`),
+    expect(lacking([...MODES.flatMap((m) => [`mode.${m}`, `mode.${m}.short`, `rules.${m}`, ...stepsOf(m).map((x) => `why.${x}`)]), ...STAKES.map((s) => `stakes.${s}`), ...SCOPES.map((s) => `scope.${s}`), ...ACHIEVEMENTS.map((a) => `achievement.${a}`), ...METRICS.map((m) => `metric.${m}`),
       ...islandIds().map((i) => `island.${i}`), ...allVenues().flatMap((v) => [`venue.${v.id}`, `venue.kind.${v.kind}`, `place.${v.id}`])])).toEqual([]);
   });
   it('for every error the server and the games can answer with', () => { expect(lacking([...found(/ArenaError\(\s*'(\w+)'/g, (m) => `error.${m[1]}`), ...found(/refuse\(\s*'(\w+)'/g, (m) => `error.${m[1]}`)])).toEqual([]); });
