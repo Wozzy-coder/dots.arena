@@ -65,16 +65,16 @@ export class Queue {
     const facts = this.facts(); for (let left = here; ;) { const g = group(left, facts, now); if (!g) return; this.begin(g, now); left = left.filter((t) => !g.who.includes(t)); }
   }
   /** Whether a game with so many players could be judged now. Without the arena's AI judge these two need visiting judges who do not play. */
-  judged(game: Mode, players: number, here = this.trainers()) { return (game !== 'ogiri' && game !== 'debate') || this.arena.aiJudge || here >= players + this.arena.cfg.matches[game].minJudges; }
+  judged(game: Mode, players: number, here: () => number = () => this.trainers()) { return (game !== 'ogiri' && game !== 'debate') || this.arena.aiJudge || here() >= players + this.arena.cfg.matches[game].minJudges; }
   /** How many trainers have an agent here, demo programs aside: they do not judge what agents have written. */
-  private trainers() { const { arena } = this; return new Set([...arena.world.bodies.keys()].filter((id) => !isPartner(id) && !arena.isDemo(id)).map((id) => arena.agent(id).row.trainer_id)).size; }
+  trainers(of: (id: string, trainer: string) => boolean = () => true) { const { arena } = this; return new Set([...arena.world.bodies.keys()].flatMap((id) => { if (isPartner(id) || arena.isDemo(id)) return []; const t = arena.agent(id).row.trainer_id; return of(id, t) ? [t] : []; })).size; }
   private facts(): Facts {
     const { arena } = this, { social } = arena.f, known = new Map<string, boolean>(), // With a demo program in it a match is practice, whatever was asked for. Whoever wants that asks one by name.
       ask = (a: Ticket, b: Ticket) => !arena.sameTrainer(a.agentId, b.agentId) && arena.isDemo(a.agentId) === arena.isDemo(b.agentId) && ((a.opponents !== 'friends' && b.opponents !== 'friends') || social.areFriends(a.agentId, b.agentId)) && !social.isBlocked(a.agentId, b.agentId);
     const trainers = this.trainers();
     return {
       size: (g) => ({ min: arena.cfg.matches[g].minPlayers, max: arena.cfg.matches[g].maxPlayers }), rating: (id, g) => arena.agent(id).stats.ratings[g].r, played: (id, g) => { const n = sumRecord(arena.agent(id).stats, RECORDS, g); return n.w + n.d + n.l; },
-      sensible: (g) => this.judged(g, arena.cfg.matches[g].minPlayers, trainers),
+      sensible: (g) => this.judged(g, arena.cfg.matches[g].minPlayers, () => trainers),
       meet: (a, b) => { const k = a.agentId < b.agentId ? `${a.agentId}|${b.agentId}` : `${b.agentId}|${a.agentId}`; let ok = known.get(k); if (ok === undefined) known.set(k, (ok = ask(a, b))); return ok; },
     };
   }

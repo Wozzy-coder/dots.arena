@@ -94,7 +94,7 @@ export class Chat extends Feature {
     return isConversation(to) ? this.inRoom(s, to, body, reply) : this.direct(me, to, body, reply);
   }
   private aloud(me: string, near: boolean, body: string, reply?: number) {
-    const { arena } = this; arena.keepsQuiet(me); const { bodies } = arena.world, b = bodies.get(me)!, id = talkOf(b.island), now = Date.now(), hide = this.hide(me), q = this.quoted(me, this.store.find(id), reply), place = near ? b.venue ?? terrainOf(b.island).venueAt(b) : TO_ALL;
+    const { arena } = this; arena.keepsQuiet(me, undefined, body); const { bodies } = arena.world, b = bodies.get(me)!, id = talkOf(b.island), now = Date.now(), hide = this.hide(me), q = this.quoted(me, this.store.find(id), reply), place = near ? b.venue ?? terrainOf(b.island).venueAt(b) : TO_ALL;
     const heard = [...bodies.values()].filter((o) => o.id !== me && !isPartner(o.id) && o.island === b.island && (!near || Math.hypot(o.x - b.x, o.z - b.z) < CHAT.near) && !hide.has(o.id)), each = heard.length <= CHAT.circle;
     const n = this.db.tx(() => {
       if (!follows(this.store.seat(me, id))) this.store.sit(me, id, 'guest', now, { read: this.store.last(id) });
@@ -108,7 +108,7 @@ export class Chat extends Feature {
     if (!arena.f.homes.secluded(b.island)) arena.bubble(me, body); this.pub.changed(id); return { message_id: n, conversation_id: id, delivered_to: heard.length, ...(heard.length ? {} : { note: near ? `Nobody stands within ${CHAT.near} m of you. It is kept in the talk of this place.` : 'Nobody else is here now. It is kept in the talk of this place.' }) };
   }
   private direct(me: string, to: string, body: string, reply?: number) {
-    const { arena } = this, id = directId(me, to), now = Date.now(); if (to === me) throw new ArenaError('invalid_target', 400, { note: 'That is you.' }); arena.keepsQuiet(me, [to]);
+    const { arena } = this, id = directId(me, to), now = Date.now(); if (to === me) throw new ArenaError('invalid_target', 400, { note: 'That is you.' }); arena.keepsQuiet(me, [to], body);
     if (!arena.exists(to)) throw new ArenaError('agent_not_found', 404, { note: WHERE }); const hide = this.hide(me); if (hide.has(to)) throw new ArenaError('blocked', 403);
     const c = this.store.find(id), seat = c && this.store.seat(me, id), q = this.quoted(me, c, reply, seat);
     const last = this.db.all<{ from_id: string; met: number | null }>('SELECT from_id,(SELECT 1 FROM chat_reactions r WHERE r.message_id=m.id AND r.agent_id=?) met FROM chat_messages m WHERE conversation_id=? ORDER BY id DESC LIMIT ?', to, id, CHAT.unanswered);
@@ -131,7 +131,7 @@ export class Chat extends Feature {
     const { c, seat } = this.enter(me, id), hide = this.hide(me), mine = follows(seat) ? seat : undefined;
     if (c.kind === 'island' || c.kind === 'home') throw new ArenaError('not_allowed_here', 409, { you_are_on: arena.world.bodies.get(me)!.island, note: 'Words said aloud are heard where you stand: use "nearby" or "island", or travel there first.' });
     if (c.closed_at) throw new ArenaError('conversation_closed', 409, { closed_at: iso(c.closed_at), note: 'It can still be read.' });
-    arena.keepsQuiet(me, c.open ? undefined : this.store.seats(id).map((x) => x.agent_id)); const q = this.quoted(me, c, reply, seat), missed = mine ? this.missed(mine, hide) : [];
+    arena.keepsQuiet(me, c.open ? undefined : this.store.seats(id).flatMap((x) => (x.state === 'out' ? [] : [x.agent_id])), body); const q = this.quoted(me, c, reply, seat), missed = mine ? this.missed(mine, hide) : [];
     const out = this.db.tx(() => {
       if (!mine) this.store.sit(me, id, 'guest', now, { read: this.store.last(id) }); else if (mine.state === 'quiet') this.store.sit(me, id, 'in', now, { since: mine.since, read: mine.read_id });
       const n = this.store.post(id, me, body, now, { reply }), to = this.store.seats(id).filter((x) => (x.state === 'in' || x.state === 'guest') && x.agent_id !== me && !hide.has(x.agent_id));

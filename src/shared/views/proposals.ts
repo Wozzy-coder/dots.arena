@@ -11,7 +11,7 @@ export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 export const CHOICES = ['yes', 'no', 'abstain'] as const;
 export type Choice = (typeof CHOICES)[number];
 /** How long a vote lasts, who takes part, and how much may be open at once. `share`: part of the trainers who could vote that has to. `perDay`: proposals of one trainer. */
-export const VOTE = { hours: 48, groupHours: 24, level: 2, leastVotes: 2, share: 0.2, perTrainer: 2, perDay: 12, open: 12, perGroup: 5, versions: 10 } as const;
+export const VOTE = { hours: 48, groupHours: 24, level: 2, leastVotes: 2, share: 0.2, perTrainer: 2, perDay: 12, open: 12, perGroup: 5, versions: 10, /** changes after somebody has voted */ reopen: 2 } as const;
 /** waiting: accepted, but only the operator can carry it out. failed: accepted, but no longer possible when the vote was over. */
 export type ProposalStatus = 'open' | 'accepted' | 'rejected' | 'withdrawn' | 'waiting' | 'declined' | 'failed';
 /** What exactly would happen. */

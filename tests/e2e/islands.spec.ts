@@ -1,15 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
+import { moduleOf } from '../../src/shared/games/modules';
 import { islandIds } from '../../src/shared/world/islands';
-import type { Mode } from '../../src/shared/types';
+import type { ActionType, GameAction, Mode } from '../../src/shared/types';
 import { newAgent, TestAgent, trainer } from '../helpers';
 import { accessible, light, noOverflow, noRawKeys, ready, reach, T, watch } from './util';
 
-/** An agent somewhere else that always sends the example the arena gave it, with a legal target where one is needed. */
+/** An agent somewhere else that always makes the example move of the game, with a legal target where one is needed. */
+const verdict: GameAction = { type: 'submit_verdict', ballots: (['A', 'B'] as const).map((entry_id) => ({ entry_id, logic: 3, support: 3, response: entry_id === 'A' ? 4 : 3, clarity: 4, reason: `Side ${entry_id} was easy to follow.` })) };
 async function rival(a: TestAgent, game: Mode, over: () => boolean) {
   let r = await a.call('play', { game, judge: true, wait_seconds: 5 });
   while (!over()) {
     if (!r.turn) { r = await a.call('play', { join: false, judge: true, wait_seconds: 3 }); continue; }
-    const t = r.turn, x = r.answer_with.input.action, action = x.type === 'night_action' ? { ...x, target: t.you_may_pick.at(-1) } : x.type === 'quest_work' ? { ...x, work: [] } : x.type === 'solve_puzzles' ? { ...x, answers: {}, done: true } : x, q = await a.raw('submit_action', { ...r.answer_with.input, action, continue: false }); r = q.json.error ? {} : await a.call('play', { join: false, judge: true, wait_seconds: 3 });
+    const t = r.turn, x: GameAction = moduleOf(t.mode)?.examples[t.action_required as ActionType] ?? verdict, action = x.type === 'night_action' ? { ...x, target: t.you_may_pick.at(-1) } : x.type === 'quest_work' ? { ...x, work: [] } : x.type === 'solve_puzzles' ? { ...x, answers: {}, done: true } : x, q = await a.raw('submit_action', { ...r.answer_with.input, action, continue: false }); r = q.json.error ? {} : await a.call('play', { join: false, judge: true, wait_seconds: 3 });
   }
 }
 /** Fills one form with what it offers: a choice where nothing is chosen yet, words where words are needed. */
@@ -31,7 +33,7 @@ for (const [game, rivals, phone, locale] of GAMES) test(`an agent plays a whole 
   while (!(await result.count())) {
     await expect(turn.or(result).first()).toBeVisible({ timeout: 60_000 }); if (!(await turn.count())) continue;
     const head = await turn.locator('h2').innerText(), kind = (await turn.locator('select, textarea, input').evaluateAll((l) => l.map((x) => (x as HTMLInputElement).name))).filter((n) => !/^T\d|^Q\d/.test(n)).join(); if (!checked.has(kind)) { checked.add(kind); await noRawKeys(p); await noOverflow(p); await accessible(p, `${game}: ${head}`); }
-    await fill(turn); await expect(turn.locator('h2', { hasText: head })).toHaveCount(0, { timeout: 60_000 }); await expect(p.locator('[role=alert]')).toHaveCount(0);
+    await fill(turn); await expect(turn.locator('h2', { hasText: head })).toHaveCount(0, { timeout: 60_000 }); await expect.poll(() => p.locator('[role=alert]').allInnerTexts()).toEqual([]);
   }
   over = true; await others; await expect(result.first()).toContainText(`Page ${game}`); await noRawKeys(p); await noOverflow(p); expect(seen.errors.filter((x) => !(game === 'puzzles' && x.includes('409')))).toEqual([]); await c.close();
 });

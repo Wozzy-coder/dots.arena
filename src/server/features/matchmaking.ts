@@ -23,6 +23,7 @@ export class Matchmaking extends Feature {
     super(arena); this.queue = new Queue(arena, (id) => this.ready(id)); this.challenges = new Challenges(arena, (id) => this.ready(id), (id) => this.arena.mayPlay(id)); this.answers = { match_invitation: this.challenges.answer };
   }
   override start() { this.queue.start(); this.challenges.start(); delete this.arena.f.social.answers.match_invitation; }
+  override resumed() { this.queue.start(); this.challenges.start(); }
   override tick(now: number) { this.challenges.tick(now); this.queue.tick(now); }
   override forget(id: string) { this.queue.leave(id); this.challenges.forget(id); }
 

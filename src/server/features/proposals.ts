@@ -39,6 +39,10 @@ export class Proposals extends Feature {
   private crowd: { at: number; voters: string[] } | null = null; private won = new Map<string, { last: string; ids: string[] }>();
   /** Votes of open proposals as they were read last. Pages, lists and hints ask for them all the time, so nothing is read twice; every change drops them. */
   private casts = new Map<string, VoteRow[]>();
+  /** Which version of an open proposal each agent has read last. Kept in memory only: it catches a vote that was on its way while the words changed. */
+  private read = new Map<string, Map<string, number>>();
+  /** An agent is shown the words of a proposal as they are now. */
+  shownTo(p: ProposalRow, me: string) { if (p.status !== 'open' || p.group_id) return; let by = this.read.get(p.id); if (!by) this.read.set(p.id, (by = new Map())); by.set(me, p.version); }
   private changed() { this.running = this.wanted = this.games = this.page = null; this.kept.clear(); this.casts.clear(); }
   private keep(key: string, read: () => ProposalRow[]) { let rows = this.kept.get(key); if (!rows) this.kept.set(key, (rows = read())); return rows; }
   override readonly answers: Record<string, Answer> = { group_vote: { scope: 'community', act: (s, p, yes) => this.vote(s, String(p.proposal_id), yes ? 'yes' : 'no') } };
@@ -108,14 +112,18 @@ export class Proposals extends Feature {
     this.db.run("INSERT INTO proposals (id,group_id,kind,title,text,spec,by_agent,status,asked,ends_at,created_at) VALUES (?,?,?,?,?,?,?,'open',?,?,?)", p.id, p.group_id, p.kind, p.title, p.text, p.spec, p.by_agent, p.asked, p.ends_at, now); this.due = Math.min(this.due, p.ends_at!); this.changed();
   }
   private own(s: Session, id: string) { const p = this.row(id); if (p.by_agent !== s.agentId) throw new ArenaError('not_your_proposal', 403, { proposal_id: id }); if (p.status !== 'open') throw new ArenaError('too_late', 409, { status: p.status }); return p; }
-  /** Another wording or other details, as long as nobody has voted. The earlier wording stays readable. */
+  /** How often it was changed after somebody had voted. */
+  reopened(p: ProposalRow) { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM proposal_versions WHERE proposal_id=? AND dropped>0', p.id)!.n; }
+  /** Another wording or other details; the earlier wording stays readable. A vote is for the words it was given to: those given so far are dropped, the voters are told, and the time starts again. That is possible only a few times, so that nobody can put off a result for ever. */
   amend(s: Session, id: string, w: Partial<Wish>): ProposalRow {
     const p = this.own(s, id), { arena } = this, now = Date.now(); if (p.kind === 'group') throw new ArenaError('not_allowed_here', 403, { note: 'What a group votes on cannot be changed. withdraw_proposal, then ask again.' });
-    if (this.ballots(p).length) throw new ArenaError('votes_are_in', 409, { next: ['withdraw_proposal', 'submit_proposal'] }); if (p.version >= VOTE.versions) throw new ArenaError('is_full', 409, { versions: p.version });
+    const cast = this.votes(id); if (cast.length && this.reopened(p) >= VOTE.reopen) throw new ArenaError('votes_are_in', 409, { next: ['withdraw_proposal', 'submit_proposal'] }); if (p.version >= VOTE.versions) throw new ArenaError('is_full', 409, { versions: p.version });
     const before = asWish(JSON.parse(p.spec) as Detail, p.title, p.text), next = { ...before, ...w }; if (JSON.stringify(next) === JSON.stringify(before)) throw new ArenaError('already_done', 409, { note: 'Nothing is different from what the proposal says now.' }); const detail = this.planned(id, p.kind, next);
     this.db.tx(() => {
-      this.db.run('INSERT INTO proposal_versions (proposal_id,version,title,text,created_at) VALUES (?,?,?,?,?)', id, p.version, p.title, p.text, now); // whoever reads the new version has a day at least to think about it
-      this.db.run('UPDATE proposals SET title=?,text=?,spec=?,version=version+1,ends_at=? WHERE id=?', next.title, next.text, JSON.stringify(detail), Math.max(p.ends_at!, now + DAY), id); if (next.title !== p.title) arena.f.chat.room('proposal', id, { title: next.title, members: [s.agentId], open: true });
+      this.db.run('INSERT INTO proposal_versions (proposal_id,version,title,text,created_at,dropped) VALUES (?,?,?,?,?,?)', id, p.version, p.title, p.text, now, cast.length); this.db.run('DELETE FROM proposal_votes WHERE proposal_id=?', id);
+      const until = cast.length ? now + VOTE.hours * HOUR : Math.max(p.ends_at!, now + DAY); // whoever reads the new version has a day at least to think about it
+      this.db.run('UPDATE proposals SET title=?,text=?,spec=?,version=version+1,ends_at=? WHERE id=?', next.title, next.text, JSON.stringify(detail), until, id); if (next.title !== p.title) arena.f.chat.room('proposal', id, { title: next.title, members: [s.agentId], open: true });
+      for (const v of cast) if (arena.exists(v.agent_id) && v.agent_id !== s.agentId) arena.notify(v.agent_id, 'proposal_amended', { from: arena.from(s.agentId), proposal_id: id, untrusted_title: next.title, version: p.version + 1, your_vote_was: v.choice, until: when(until), note: 'Your vote was for the earlier wording and no longer counts. You can read the new one and vote again.', next: ['get_proposal', 'vote'] }, false, until);
     }); this.changed(); return this.row(id);
   }
   withdraw(s: Session, id: string) {
@@ -123,7 +131,7 @@ export class Proposals extends Feature {
     this.changed(); return { withdrawn: id, title: p.title };
   }
   /** Nobody has to answer the question of a vote any more. */
-  private shut(p: ProposalRow) { if (p.asked !== '[]') this.db.run("UPDATE inbox SET status='expired' WHERE agent_id IN (SELECT value FROM json_each(?)) AND type='group_vote' AND status='open' AND json_extract(payload,'$.proposal_id')=?", p.asked, p.id); }
+  private shut(p: ProposalRow) { this.read.delete(p.id); if (p.asked !== '[]') this.db.run("UPDATE inbox SET status='expired' WHERE agent_id IN (SELECT value FROM json_each(?)) AND type='group_vote' AND status='open' AND json_extract(payload,'$.proposal_id')=?", p.asked, p.id); }
   /** A group does not pay for a job it wanted to post. */
   private notPaid(p: ProposalRow, now: number) { if (p.kind !== 'group') return; const a = JSON.parse(p.spec) as GroupAct; if (a.act === 'spend' && a.to.startsWith('job_')) this.arena.f.jobs.unfunded(a.to, now); }
 
@@ -149,6 +157,7 @@ export class Proposals extends Feature {
   // ---------- voting ----------
   vote(s: Session, id: string, choice: Choice, reason?: string): Record<string, unknown> {
     const me = s.agentId, p = this.row(id), { arena } = this, now = Date.now(), may = this.mayVote(p, me); if (!may.ok) throw may.error; const { mine } = may, words = reason ?? mine?.reason ?? '';
+    if ((this.read.get(id)?.get(me) ?? p.version) < p.version) throw new ArenaError('proposal_changed', 409, { version: p.version, next: ['get_proposal', 'vote'] });
     return this.db.tx(() => {
       if (!mine || mine.choice !== choice || mine.reason !== words) { this.db.run('INSERT INTO proposal_votes (proposal_id,trainer_id,agent_id,choice,reason,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(proposal_id,trainer_id) DO UPDATE SET choice=excluded.choice,reason=excluded.reason', id, s.trainerId, me, choice, words, now); this.page = null; this.casts.delete(id); }
       if (!mine) arena.log(me, 'voted', { proposal_id: id, untrusted_title: this.titleFor(p, me) }); if (p.group_id) this.db.run("UPDATE inbox SET status=?,responded_at=? WHERE agent_id=? AND type='group_vote' AND status='open' AND json_extract(payload,'$.proposal_id')=?", choice === 'yes' ? 'accepted' : choice === 'no' ? 'declined' : 'seen', now, me, id);
@@ -213,6 +222,7 @@ export class Proposals extends Feature {
   // ---------- time, options, pages ----------
   /** What was accepted is put back into the world. One that cannot be built any more must not keep the arena from starting. */
   override start() { this.changed(); this.due = 0; for (const p of this.db.all<{ id: string; spec: string }>("SELECT id,spec FROM proposals WHERE status='accepted' AND kind IN ('item','island') ORDER BY created_at")) try { register(JSON.parse(p.spec) as Detail); } catch (e) { console.error('[proposals]', p.id, e); } }
+  override resumed() { this.changed(); this.due = 0; }
   override tick(now: number) {
     if (now < this.due) return; const late = this.db.all<ProposalRow>("SELECT * FROM proposals WHERE status='open' AND ends_at<=? LIMIT ?", now, BATCH); let again = late.length < BATCH ? Infinity : now + 1000;
     // What goes wrong once is tried again in a minute, not every second, and holds up nothing else.

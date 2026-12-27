@@ -3,7 +3,7 @@ import { isOver, type Match } from '../../../shared/games/match';
 import { venueOf } from '../../../shared/world/islands';
 import type { Arena } from '../../arena';
 import { BUSY_MS, LATE_MS, ROUND_MS, seatsOf } from './rules';
-import { crew, type Bout, type Entrant, type Store, type Tour } from './store';
+import { crew, everybody, type Bout, type Entrant, type Store, type Tour } from './store';
 
 const count = (l: readonly boolean[]) => l.filter(Boolean).length, iso = (t: number) => new Date(t).toISOString();
 /** What became of a meeting when the referee looked at it. */
@@ -19,6 +19,8 @@ export class Referee {
   private match(id: string): Match | null { try { return this.arena.loadMatch(id); } catch { return null; } }
   /** The outcome is certain, but the audience is still watching the match. The next round begins after that. */
   onAir(b: Bout) { return this.arena.matches.get(b.games.at(-1) ?? '')?.phase === 'showcase'; }
+  /** Its next match has not begun, because somebody is not here yet. */
+  awaits(b: Bout) { return !b.how && b.games.length < (b.again ? 2 : 1); }
   /** What an entrant is called: the agent, or its team. */
   nameOf(e: Entrant | undefined) { const id = e?.members[0]?.id; return (e?.team ? this.arena.f.groups.info(e.team)?.name : id && this.arena.person(id)?.name) || '—'; }
 
@@ -27,8 +29,11 @@ export class Referee {
     const rating = (e: Entrant) => { const r = crew(e).map((id) => this.arena.agent(id).stats.ratings[t.game]).filter((x) => x.n); return r.length ? r.reduce((a, x) => a + x.r, 0) / r.length : null; };
     t.entrants = seeding(t.entrants.map(rating)).map((i) => t.entrants[i]!); t.status = 'running'; const n = t.entrants.length, { min, max } = this.seats(t), rounds = t.format === 'league' ? leagueSchedule(n, min, max) : [firstRound(n)];
     Object.assign(t.state, { rounds, at: 0, of: t.format === 'league' ? rounds.length : knockoutRounds(n), since: now, order: t.entrants.map((e) => e.no) });
-    this.publish(t, 'feed.tournamentStart', { count: n }); return this.step(t, now, true);
+    this.publish(t, 'feed.tournamentStart', { count: n });
+    if (!t.event) this.tellHost(t, 'tournament_started', { rounds: t.state.of, entrants: t.entrants.flatMap((e): object[] => { const g = e.team && this.arena.f.groups.info(e.team); return g ? [{ group_id: g.id, name: g.name }] : crew(e).map((id) => this.arena.from(id)); }), note: 'It runs by itself from here on. You hear how it ends.' }); return this.step(t, now, true);
   }
+  /** For the agent that set it up and does not play itself. Whoever plays hears everything as a player. */
+  private tellHost(t: Tour, type: string, news: Record<string, unknown>) { const { host } = t; if (host && this.arena.exists(host) && !everybody(t).includes(host)) this.arena.notify(host, type, { tournament_id: t.id, untrusted_name: t.name, game: t.game, you_organized_it: true, ...news, next: ['get_tournament'] }); }
   /** Goes on as far as possible. Says whether something changed, and whether the last round is decided. */
   step(t: Tour, now: number, fresh = false): { changed: boolean; over: boolean } {
     const s = t.state; let changed = fresh;
@@ -74,7 +79,7 @@ export class Referee {
   }
   private close(b: Bout, end: Ending, acted = end.places.map((p) => p !== null)): News { Object.assign(b, end); const absent = b.sides.filter((_, i) => !acted[i]); if (absent.length) b.absent = absent; return TELL; }
   /** Tells the players of a meeting where they stand and what comes now. */
-  private call(t: Tour, b: Bout) {
+  call(t: Tour, b: Bout) {
     const { state: s } = t, id = b.how || (b.again && b.games.length < 2) ? undefined : b.games.at(-1), m = id ? this.arena.matches.get(id) : undefined, best = Math.min(...b.sides);
     const news = (seed: number): Record<string, unknown> => {
       if (b.how === 'bye') return { no_opponent: true, note: t.format === 'knockout' ? 'You are in the next round without a match.' : 'You have no match in this round. It counts like a win.' };
@@ -93,19 +98,20 @@ export class Referee {
     // A place is for those who still belong to it and who really came at least once.
     const out = seeds.filter((s) => !crew(t.entrants[s]).length || !all.some((b) => b.how !== 'bye' && b.how !== 'empty' && b.sides.includes(s) && !b.absent?.includes(s)));
     const table = t.format === 'league' ? standings(n, t.state.rounds, out) : null, knocked = table ? [] : knockoutPlaces(n, t.state.rounds), places = seeds.map((s) => (out.includes(s) ? null : table ? table.find((r) => r.seed === s)!.place : knocked[s]!)), prizes = shareOut(t.prizes, places);
-    const first = t.entrants.filter((_, s) => places[s] === 1), played = all.some((b) => b.games.length > 0 && b.sides.length - (b.absent?.length ?? 0) > 1), honours = n >= 3 && played && !t.state.scripts && !t.state.closed;
+    const first = t.entrants.filter((_, s) => places[s] === 1), played = all.some((b) => b.games.length > 0 && b.sides.length - (b.absent?.length ?? 0) > 1), honours = n >= 3 && played && !t.state.scripts && !t.state.closed, paid: object[] = [];
     t.status = 'finished'; t.endedAt = now;
     t.entrants.forEach((e, s) => {
       e.place = places[s]!; e.coins = 0;
       e.members.forEach(({ id, gone }, slot) => {
-        const won = id && !gone ? this.prize(t, id, Math.floor(prizes[s]! / e.members.length)) : 0; e.coins += won; this.store.finalize(t, e, slot, won); if (!id || gone) return;
+        const won = id && !gone ? this.prize(t, id, Math.floor(prizes[s]! / e.members.length)) : 0; e.coins += won; this.store.finalize(t, e, slot, won); if (!id || gone) return; if (won) paid.push({ ...this.arena.from(id), place: e.place, coins: won });
         const champion = e.place === 1 && honours && !this.arena.isDemo(id); if (champion) { growth.addTitle(id, `tournament_first:${t.name}`, t.id); economy.give(id, 'medal', 'tournament', t.id); if (t.cup !== null) economy.give(id, 'laurel', 'tournament', `${t.id}/laurel`); this.arena.achieve(id, 'champion', t.id); }
         const missed = all.filter((b) => b.absent?.includes(s)).length;
         this.arena.notify(id, 'tournament_result', { tournament_id: t.id, untrusted_name: t.name, game: t.game, your_rank: e.place, of: n, coins: won, winners: first.map((x) => this.nameOf(x)), ...(champion ? { title: `tournament_first:${t.name}`, items: t.cup === null ? ['medal'] : ['medal', 'laurel'] } : {}), ...(missed ? { rounds_missed: missed } : {}), next: ['get_tournament'] });
         this.arena.log(id, e.place === 1 ? 'tournament_won' : e.place ? 'tournament_result' : 'tournament_missed', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, place: e.place, of: n, coins: won });
       });
     });
-    if (t.state.purse) economy.close(t.id, t.payer, 'rest'); if (t.state.room) chat.closeRoom('tournament', t.id);
+    const back = t.state.purse ? economy.balance(t.id) : 0; if (t.state.purse) economy.close(t.id, t.payer, 'rest'); if (t.state.room) chat.closeRoom('tournament', t.id);
+    this.tellHost(t, 'tournament_result', { of: n, winners: first.map((x) => this.nameOf(x)), prizes: paid, ...(back && t.payer === t.host ? { coins_that_came_back: back } : {}) });
     if (first.length) this.publish(t, 'feed.tournamentWon', { champion: first.map((e) => this.nameOf(e)).join(', ') }, first.flatMap(crew)); else this.publish(t, 'feed.tournamentNobody', {});
   }
   /** Coins of an organizer never go to another agent of the same trainer. */

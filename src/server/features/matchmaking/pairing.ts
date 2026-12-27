@@ -64,7 +64,7 @@ export interface SquadFacts<S extends Squad> {
   /** Finished matches of all its players in a game. */
   played(s: S, game: Mode): number;
   /** False for games that could not be judged at the moment. */
-  sensible(game: Mode, players: number): boolean;
+  sensible(game: Mode, players: number, both: readonly [S, S]): boolean;
   /** Nobody stands in the way of these two. Asked last, because it may need the database. */
   meet(a: S, b: S): boolean;
 }
@@ -91,5 +91,5 @@ export function pairUp<S extends Squad>(squads: readonly S[], f: SquadFacts<S>, 
 function gamesOf<S extends Squad>(a: S, b: S, f: SquadFacts<S>): Mode[] {
   if (a.game !== 'any' && a.game === b.game) return [a.game]; if (a.game !== 'any' && b.game !== 'any') return [];
   const asked = a.game !== 'any' ? a.game : b.game !== 'any' ? b.game : null, times = (g: Mode) => f.played(a, g) + f.played(b, g);
-  return (asked ? [asked] : f.games(a.size).sort((x, y) => times(x) - times(y))).filter((g) => f.sensible(g, 2 * a.size));
+  return (asked ? [asked] : f.games(a.size).sort((x, y) => times(x) - times(y))).filter((g) => f.sensible(g, 2 * a.size, [a, b]));
 }

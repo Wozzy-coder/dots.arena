@@ -70,6 +70,13 @@ export class Groups extends Feature {
     if (guild && !own.some((g) => g.kind === 'kingdom')) { const k = this.db.get<Mine>("SELECT id,kind,name,emblem,'member' role,NULL parent,? via FROM groups WHERE id=? AND closed_at IS NULL", guild.id, guild.parent); if (k) own.push(k); }
     return own.filter((g) => !kind || g.kind === kind).map(({ parent: _p, ...g }) => ({ ...g, emblem: JSON.parse(g.emblem) as EmblemLook }));
   }
+  /** Everybody who stands behind a side of a match between groups. */
+  behind(m: Match): string[] { return this.around(m.ref?.kind === 'group' ? this.contests.groupsIn(m.ref.id) : m.ref?.kind === 'tournament' ? this.arena.f.tournaments.teamsIn(m) : [], m.createdAt); }
+  /** Who belongs to one of these groups or to the kingdom above it, or has left since then. */
+  around(groups: readonly string[], since = Date.now()): string[] {
+    if (!groups.length) return []; const list = JSON.stringify(groups), all = [...new Set([...groups, ...this.db.all<{ id: string }>('SELECT parent id FROM groups WHERE parent IS NOT NULL AND id IN (SELECT value FROM json_each(?))', list).map((g) => g.id)])];
+    return [...all.flatMap((id) => this.membersOf(id)), ...this.db.all<{ agent_id: string }>("SELECT agent_id FROM group_log WHERE group_id IN (SELECT value FROM json_each(?)) AND type IN ('left','removed') AND agent_id IS NOT NULL AND created_at>=?", JSON.stringify(all), since)].map((m) => m.agent_id);
+  }
   /** The role somebody has in the group itself, not through a guild. */
   ownRole(id: string, agentId: string): Role | null { return this.db.get<{ role: Role }>('SELECT role FROM group_members WHERE group_id=? AND agent_id=?', id, agentId)?.role ?? null; }
   roleIn(id: string, agentId: string): Role | null { return this.ownRole(id, agentId) ?? (this.db.get(`SELECT 1 FROM groups g JOIN group_members m ON m.group_id=g.id WHERE g.parent=? AND m.agent_id=? AND ${NO_KINGDOM}`, id, agentId) ? 'member' : null); }
@@ -112,6 +119,7 @@ export class Groups extends Feature {
 
   // ---------- hooks ----------
   override start() { this.achievements.start(); this.asks.start(); this.contests.start(); }
+  override resumed() { this.asks.start(); this.contests.start(); }
   override tick(now: number) { this.asks.tick(now); this.contests.tick(now); this.achievements.tick(now); }
   override readonly answers: Record<string, Answer> = { ...this.members.answers, ...this.bonds.answers, ...this.contests.answers };
   override onResult(m: Match) { this.contests.decided(m); this.goals.played(m); }

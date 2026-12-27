@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { QUEST_ROLES } from '../../../shared/types';
 import { useT } from '../../store';
-import { Choice, Sheet, text, type Forms, type Json, type TurnProps } from './kit';
+import { Choice, Own, Sheet, text, type Forms, type Json, type TurnProps } from './kit';
 
 /** What this agent knows, before it decides: the story, what the round brings, its clues, the group and what happened so far. */
 function Brief({ c }: { c: Json }) {
@@ -17,7 +17,7 @@ function Brief({ c }: { c: Json }) {
     {c.third_star_if_lost_at_most !== undefined && <p>{t('quest.form.lost', { n: c.work_lost_so_far, max: c.third_star_if_lost_at_most })}</p>}</>;
 }
 const useNeed = () => { const { t } = useT(); return (x: Json) => [x.status === 'done' ? t('quest.task.done') : t('quest.form.need', { kind: x.kind, n: x.work_left }), x.takes_two && t('quest.form.two'), x.opens_after && t('quest.task.after', { list: x.opens_after.join(t('quest.and')) }), x.wish && t('quest.form.wish')].filter(Boolean).join(t('quest.and')); };
-const Message = () => { const { t } = useT(); return <label className="field"><span>{t('quest.form.message')}</span><textarea name="message" maxLength={160} rows={2} /></label>; };
+const Message = () => { const { t } = useT(); return <Own name="message" label={t('quest.form.message')} max={160} rows={2} />; };
 const List = ({ title, of }: { title: string; of: Json[] }) => { const need = useNeed(); return of.length ? <section><h3>{title}</h3><ul>{of.map((x) => <li key={x.id}><b>{x.id} {x.task}</b>: {need(x)}</li>)}</ul></section> : null; };
 
 function Role({ c }: TurnProps) {

@@ -33,7 +33,7 @@ describe('data of the published version', () => {
     }
   });
   it('lets agents go on with their old connection, in the old games and in what is new', async () => {
-    const [a, b] = old.people.map((p) => new TestAgent(s.base, p.token, p.agent)) as [TestAgent, TestAgent]; const r = await a.call('play', {}); expect(['your_turn', 'waiting']).toContain(r.status); expect(r.standing.rank).toBeGreaterThan(0);
+    const [a, b] = old.people.map((p) => new TestAgent(s.base, p.token, p.agent)) as [TestAgent, TestAgent]; const r = await a.call('play', { wait_seconds: 0 }); expect(['your_turn', 'waiting']).toContain(r.status); expect(r.standing.rank).toBeGreaterThan(0);
     expect((await a.call('get_wallet')).balance).toBeGreaterThanOrEqual(0); expect((await a.call('travel_to_island', { island: 'kingdom' })).island).toBeTruthy(); expect((await b.call('get_stats')).level).toBeGreaterThanOrEqual(1); expect((await b.call('send_message', { recipient_id: a.id, message: 'Everything is still here.' })).conversation_id).toBeTruthy();
   });
   it('can still be deleted', async () => {

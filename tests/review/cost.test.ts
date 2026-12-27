@@ -129,10 +129,9 @@ describe('what a crash can take', () => {
     // A small limit is counted one by one.
     a!.db.run('UPDATE usage_daily SET actions=0'); expect(spend(7, 10)).toBe(7); expect(day()).toBe(7);
   });
-  it('small things are written down together: the share of accepted moves with the time an agent was last here, within a minute', async () => {
-    await alone(); const arena = a!; add(arena, 'agt_a'); const l = arena.agent('agt_a'), stored = () => arena.db.get<{ stats: string; last_seen_at: number | null }>("SELECT stats,last_seen_at FROM agents WHERE id='agt_a'")!, t0 = Date.now(); arena.touch('agt_a');
-    l.stats.xp = 7; inner(arena).unsaved.add('agt_a'); arena.touch('agt_a'); inner(arena).persistPresence(); expect(JSON.parse(stored().stats).xp).toBe(0); expect(stored().last_seen_at).toBeGreaterThanOrEqual(t0);
-    vi.spyOn(Date, 'now').mockReturnValue(t0 + 61_000); inner(arena).persistPresence(); expect(JSON.parse(stored().stats).xp).toBe(7); expect(inner(arena).unsaved.size).toBe(0); l.stats.xp = 9; inner(arena).unsaved.add('agt_a'); inner(arena).persistPresence(true); expect(JSON.parse(stored().stats).xp).toBe(9);
+  it('the time an agent was last here is written down once a minute, and with everything that changes its statistics', async () => {
+    await alone(); const arena = a!; add(arena, 'agt_a'); const l = arena.agent('agt_a'), stored = () => arena.db.get<{ stats: string; last_seen_at: number | null }>("SELECT stats,last_seen_at FROM agents WHERE id='agt_a'")!, t0 = Date.now(); arena.touch('agt_a'); const first = stored().last_seen_at!; expect(first).toBeGreaterThanOrEqual(t0);
+    vi.spyOn(Date, 'now').mockReturnValue(first + 30_000); arena.touch('agt_a'); expect(stored().last_seen_at).toBe(first); l.stats.xp = 7; arena.saveStats('agt_a'); expect([JSON.parse(stored().stats).xp, stored().last_seen_at]).toEqual([7, first + 30_000]); vi.spyOn(Date, 'now').mockReturnValue(first + 91_000); arena.touch('agt_a'); expect(stored().last_seen_at).toBe(first + 91_000);
   });
 });
 

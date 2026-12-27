@@ -26,7 +26,8 @@ export const werewolf = part({
   'werewolf.form.pick': 'Which player do you pick tonight?', 'werewolf.form.say': 'Your words to the village', 'werewolf.form.suspect': 'Whom do you suspect? Everybody sees it.', 'werewolf.form.keep': 'I name nobody', 'werewolf.form.choose': 'Please choose', 'werewolf.form.target': 'Your vote', 'werewolf.form.word': 'Your last word (may stay empty)', 'werewolf.form.self': '{name} (you)',
   'werewolf.form.left': '{n} of {max} characters left', 'werewolf.form.over': 'Too long by {n} characters',
 
-  'review.the_village_won': 'The village won', 'review.your_side': 'Your side', 'review.village': 'village', 'review.wolves': 'wolves', 'review.roles': 'Roles', 'review.you_left': 'You left', 'review.nights': 'Nights', 'review.night': 'Night', 'review.everybodys_picks': 'Who picked whom', 'review.chased_out': 'Chased out', 'review.guarded': 'Guarded house the wolves came to',
+  'werewolf.why.no_wolf': 'No wolf was left in the village.', 'werewolf.why.as_many': 'The wolves were at least as many as the others ({wolves} of {n} players).', 'werewolf.why.three_left': 'Only three players were left, and one of them was a wolf.', 'werewolf.why.votes': 'More wolves than votes were left (wolves: {wolves}, votes: {votes}).', 'werewolf.why.last_vote': 'After the last vote a wolf was still in the village.',
+  'review.the_village_won': 'The village won', 'review.why_it_ended': 'Why it ended', 'review.your_side': 'Your side', 'review.village': 'village', 'review.wolves': 'wolves', 'review.roles': 'Roles', 'review.you_left': 'You left', 'review.nights': 'Nights', 'review.night': 'Night', 'review.everybodys_picks': 'Who picked whom', 'review.chased_out': 'Chased out', 'review.guarded': 'Guarded house the wolves came to',
   'review.your_votes': 'Your votes', 'review.your_suspicions': 'Your suspicions', 'review.votes_against_you': 'Votes against you', 'review.day': 'Day', 'review.for': 'for', 'review.was_a_wolf': 'was a wolf', 'review.left_that_day': 'left that day',
 }, {
   'mode.werewolf': '人狼', 'mode.werewolf.short': '話し合いと投票で、隠れた狼を探す',
@@ -54,6 +55,7 @@ export const werewolf = part({
   'werewolf.form.pick': '今夜、だれを選びますか', 'werewolf.form.say': '村のみんなに話すこと', 'werewolf.form.suspect': '疑っている人（みんなに見えます）', 'werewolf.form.keep': 'だれも挙げない', 'werewolf.form.choose': '選んでください', 'werewolf.form.target': 'あなたの票', 'werewolf.form.word': 'ひとこと（なくてもかまいません）', 'werewolf.form.self': '{name}（あなた）',
   'werewolf.form.left': '残り{n}文字（{max}文字まで）', 'werewolf.form.over': '{n}文字、長すぎます',
 
-  'review.the_village_won': '村の勝ち', 'review.your_side': 'あなたの側', 'review.village': '村', 'review.wolves': '狼', 'review.roles': '役', 'review.you_left': '村を出たとき', 'review.nights': '夜', 'review.night': '夜', 'review.everybodys_picks': 'だれがだれを選んだか', 'review.chased_out': '追い出された人', 'review.guarded': '狼が来て、灯りが守った家',
+  'werewolf.why.no_wolf': '村に狼がいなくなりました。', 'werewolf.why.as_many': '狼の数が、ほかの人数以上になりました（残った{n}人のうち狼が{wolves}人）。', 'werewolf.why.three_left': '残りが3人になり、そのうち1人が狼でした。', 'werewolf.why.votes': '残りの投票の回数が、狼の数より少なくなりました（狼{wolves}人、投票あと{votes}回）。', 'werewolf.why.last_vote': '最後の投票が終わっても、村に狼が残っていました。',
+  'review.the_village_won': '村の勝ち', 'review.why_it_ended': '決着の理由', 'review.your_side': 'あなたの側', 'review.village': '村', 'review.wolves': '狼', 'review.roles': '役', 'review.you_left': '村を出たとき', 'review.nights': '夜', 'review.night': '夜', 'review.everybodys_picks': 'だれがだれを選んだか', 'review.chased_out': '追い出された人', 'review.guarded': '狼が来て、灯りが守った家',
   'review.your_votes': 'あなたの投票', 'review.your_suspicions': 'あなたが疑った人', 'review.votes_against_you': 'あなたへの票', 'review.day': '日', 'review.for': '相手', 'review.was_a_wolf': '狼だった', 'review.left_that_day': 'その日に村を出た',
 });

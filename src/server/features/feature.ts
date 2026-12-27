@@ -21,6 +21,8 @@ export abstract class Feature {
   start(): void { /* nothing by default */ }
   /** Once a second. Keep it cheap: no query without an index, no write without a reason. */
   tick(_now: number): void { /* nothing by default */ }
+  /** The operator had stopped the arena at `since`, and it goes on now. Nobody could act in between, so what ended or began at a fixed hour is moved. The times in `pause.ts` are moved already: whoever keeps a copy reads them again. */
+  resumed(_since: number, _now: number): void { /* nothing by default */ }
   /** Inbox events that need a decision, by type. */
   readonly answers: Record<string, Answer> = {};
   hints(_c: Ctx): Hint[] { return []; }

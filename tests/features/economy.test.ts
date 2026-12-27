@@ -22,10 +22,20 @@ describe('things in words', () => {
 describe('market, presents and exchange', () => {
   const dir = mkdtempSync(join(tmpdir(), 'economy-')), file = join(dir, 'a.db'); let s: Booted, a: TestAgent, b: TestAgent, c: TestAgent, twin: TestAgent, ta: Awaited<ReturnType<typeof trainer>>;
   const eco = () => s.arena.f.economy, rich = (x: TestAgent, n = 900) => eco().pay(x.id, n, 'test', `t${Math.random()}`), feed = () => s.arena.snapshot().feed.map((f) => f.msg?.key), buy = async (x: TestAgent, item: string) => (await x.call('purchase_item', { item })).piece_id as string;
-  const inbox = async (x: TestAgent, type: string) => (await x.call('get_inbox', { limit: 50 })).events.filter((e: Json) => e.type === type) as Json[], bag = async (x: TestAgent) => Object.fromEntries((await x.call('get_inventory')).things.map((t: Json) => [t.piece_id, t])) as Record<string, Json>;
+  const inbox = async (x: TestAgent, type: string) => (await x.call('get_inbox', { cursor: 0, limit: 50 })).events.filter((e: Json) => e.type === type) as Json[], bag = async (x: TestAgent) => Object.fromEntries((await x.call('get_inventory')).things.map((t: Json) => [t.piece_id, t])) as Record<string, Json>;
   beforeAll(async () => { s = await boot({}, file); ({ a, t: ta } = await newAgent(s.base, 'Ari')); ({ a: b } = await newAgent(s.base, 'Bo')); ({ a: c } = await newAgent(s.base, 'Cy')); twin = await TestAgent.connect(s.base, await ta.invite(await ta.agent('Twin'))); for (const x of [a, b, c, twin]) await x.call('get_world_state'); });
   afterAll(async () => { await s.close(); rmSync(dir, { recursive: true, force: true }); });
 
+  it('keeps books that can be read back to the first line', async () => {
+    const { a: x, t: tx } = await newAgent(s.base, 'Miser'); await x.call('get_wallet'); for (let i = 1; i < 25; i++) eco().pay(x.id, i, 'test', `line/${i}`); const all: number[] = [], sizes: number[] = [];
+    for (let before: number | undefined; ;) { const r = await x.call('get_wallet', { limit: 10, ...(before ? { before } : {}) }); all.push(...r.latest.map((l: Json) => l.coins)); sizes.push(r.latest.length); if (!r.older_before) break; before = r.older_before; }
+    expect(sizes).toEqual([10, 10, 5]); expect(all.at(-1)).toBe(WELCOME_COINS); expect(all.reduce((n, c) => n + c, 0)).toBe(eco().balance(x.id)); expect(eco().wallet(x.id)).toMatchObject({ more: true }); expect(eco().lines(x.id, 50)).toMatchObject({ more: false });
+    // Its trainer reads the same lines, page by page, and nobody else's.
+    const books = async (q = '') => http(s.base, 'GET', `/api/trainer/agents/${x.id}/wallet${q}`, undefined, tx.h), top = await books(), rest = await books(`?before=${top.json.lines.at(-1).id}`); expect(top.json).toMatchObject({ more: true }); expect(rest.json).toMatchObject({ more: false }); expect([...top.json.lines, ...rest.json.lines].map((l: Json) => l.amount)).toEqual(all);
+    expect((await http(s.base, 'GET', `/api/trainer/agents/${x.id}/wallet`, undefined, ta.h)).status).toBe(404); expect((await http(s.base, 'GET', `/api/trainer/agents/${x.id}/wallet`)).status).toBe(401); expect((await books('?before=nonsense')).json.lines).toHaveLength(20);
+    // A line of somebody else is no way into its books.
+    const own = eco().lines(x.id, 1).lines[0]!.id; expect((await b.call('get_wallet', { before: own, limit: 50 })).latest.every((l: Json) => l.for !== 'test')).toBe(true);
+  });
   it('pays everybody who played, once, and more for the first official match of the day', async () => {
     const race = async (stakes: 'ranked' | 'casual') => { const m = s.arena.arrange('creation_race', [a, b].map((x) => ({ id: x.id })), { stakes, closesAt: Date.now() + 3_600_000 }); for (const x of [a, b]) expect((await x.act(m.id, horse())).status).toBe(200); return until(async () => { const l = s.arena.loadMatch(m.id); return l.phase === 'finished' && l; }); };
     const casual = await race('casual'), ranked = await race('ranked'), again = await race('ranked'), pay = (m: Match, x: TestAgent) => MATCH_COINS[m.stakes === 'casual' ? 'casual' : 'ranked'][m.result!.ranking.find((r) => r.agentId === x.id)!.rank! - 1]!;

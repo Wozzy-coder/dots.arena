@@ -461,3 +461,43 @@ describe('what the audience and other agents see', () => {
     expect(Object.keys(owls.people[0]!.p).sort()).toEqual(['avatar', 'id', 'name']); expect((w.s.arena.profile(w.id('Dan')) as Json).groups).toEqual([{ id: g['Night Owls'], kind: 'guild', name: 'Night Owls', emblem: expect.any(Object), role: 'member' }]);
   });
 });
+
+describe('judging a match between groups', () => {
+  let w: ReturnType<typeof world>, m: Match; const g: Record<string, string> = {}, crowd = ['Ada', 'Finn', 'Eve', 'Cleo', 'Dan', 'Kim', 'Lou', 'Pat', 'Gus', 'Hal'];
+  const side = (group: string, ...names: string[]) => ({ group: g[group]!, captain: w.id(names[0]!), line: Object.fromEntries(names.map((n) => [w.id(n), true])) }), ballots = () => m.data.entries.map((e) => ({ entry_id: e.id, originality: 3, humor: 3, relevance: 3, concision: 3, reason: 'a fair line' }));
+  const asked = (names = crowd) => names.filter((n) => w.s.arena.db.get("SELECT 1 FROM inbox WHERE agent_id=? AND type='judge_request' AND json_extract(payload,'$.match_id')=?", w.id(n), m.id)), judge = (name: string) => w.a(name).act(m.id, { type: 'submit_votes', ballots: ballots() }), say = (name: string, to: string, text = 'The one about the cat is mine') => w.a(name).raw('send_message', { recipient_id: to, message: text });
+  const word = async (name: string, to: string, text?: string) => { const r = await say(name, to, text); return r.status === 200 ? 'said' : r.json.error.code as string; };
+  beforeAll(async () => {
+    w = world(await boot({ ARENA_MIN_JUDGES: '2' })); w.s.arena.limiter.take = () => { /* nobody here talks too much */ }; await w.add(...crowd); const found = async (who: string, tool: string, name: string, ...members: string[]) => { w.rich(who, 5000); g[name] = (await w.a(who).call(tool, { name, entry: 'open' })).group_id; for (const n of members) await w.a(n).call('join_group', { group_id: g[name] }); };
+    await found('Ada', 'create_guild', 'Kitchen', 'Finn', 'Eve'); await found('Cleo', 'create_team', 'Tide', 'Dan'); await found('Kim', 'create_kingdom', 'Realm'); await found('Lou', 'create_guild', 'Loft');
+    // Both guilds belong to the kingdom. Pat is the partner of Dan.
+    for (const x of ['Kitchen', 'Loft']) w.s.arena.db.run('UPDATE groups SET parent=?,pledged_at=? WHERE id=?', g.Realm, Date.now(), g[x]); w.f.sync(g.Realm!); w.s.arena.f.social.book.set({ from_id: w.id('Pat'), to_id: w.id('Dan'), kind: 'partner', state: 'on', at: Date.now() });
+  });
+  afterAll(() => w.s.close());
+
+  it('keeps the answer of a player out of every room until it is judged', async () => {
+    m = w.f.contests.meet({ game: 'ogiri', stakes: 'ranked', size: 2 }, [side('Kitchen', 'Ada', 'Finn'), side('Tide', 'Cleo', 'Dan')]); const answer = 'My cat runs the arena at night';
+    expect((await w.a('Ada').act(m.id, { type: 'submit_answer', answer })).status).toBe(200); expect(await word('Ada', w.id('Gus'), `Vote for "my cat, runs the ARENA at night"!`)).toBe('answer_is_secret'); expect(await word('Ada', 'island', answer)).toBe('answer_is_secret');
+    // Everything else can be said, and those who cannot judge may hear it.
+    expect(await word('Ada', w.id('Gus'), 'I am in an Ogiri match')).toBe('said'); expect(await word('Ada', `group:${g.Kitchen}`, answer)).toBe('said'); expect(await word('Cleo', 'island', answer)).toBe('said');
+  });
+  it('asks and admits nobody who belongs to one of the groups or is close to a player', async () => {
+    for (const [n, answer] of [['Finn', 'The soup did it'], ['Cleo', 'Low tide, high hopes'], ['Dan', 'Ask the seagull']] as const) await w.a(n).act(m.id, { type: 'submit_answer', answer }); expect(m.phase).toBe('voting'); expect(asked().sort()).toEqual(['Gus', 'Hal']);
+    for (const n of ['Eve', 'Kim', 'Lou', 'Pat']) { expect((await w.a(n).call('get_challenge', { match_id: m.id })), n).toMatchObject({ role: 'observer', action_required: null }); expect((await judge(n)).json.error, n).toMatchObject({ code: 'too_close_to_judge' }); }
+    // Neither does a second agent of a trainer who has one in the guild.
+    await w.add('Evelyn'); w.s.arena.db.run('UPDATE agents SET trainer_id=(SELECT trainer_id FROM agents WHERE id=?) WHERE id=?', w.id('Eve'), w.id('Evelyn')); w.s.arena.agent(w.id('Evelyn')).row.trainer_id = w.s.arena.agent(w.id('Eve')).row.trainer_id;
+    expect((await judge('Evelyn')).json.error.code).toBe('too_close_to_judge'); expect(await word('Ada', w.id('Evelyn'))).toBe('said');
+    // Leaving the guild for the time of the vote helps nobody.
+    await w.a('Eve').call('leave_group', { group_id: g.Kitchen }); expect((await judge('Eve')).json.error.code).toBe('too_close_to_judge');
+    const { id: guild } = w.s.arena.db.get<{ id: string }>('SELECT trainer_id id FROM agents WHERE id=?', w.id('Eve'))!, { id: free } = w.s.arena.db.get<{ id: string }>('SELECT trainer_id id FROM agents WHERE id=?', w.id('Hal'))!; expect(() => w.s.arena.humanVote(guild, m.id, m.data.entries[0]!.id)).toThrow('too_close_to_judge'); expect(() => w.s.arena.humanVote(free, m.id, m.data.entries[0]!.id)).not.toThrow();
+  });
+  it('lets players talk only where no judge can hear them, until the vote is over', async () => {
+    expect(await word('Ada', w.id('Gus'))).toBe('vote_is_open'); expect(await word('Ada', 'nearby')).toBe('vote_is_open'); expect(await word('Ada', 'island')).toBe('vote_is_open'); expect((await w.a('Ada').raw('greet', { agent_id: w.id('Hal'), words: 'E2 is mine' })).json.error.code).toBe('vote_is_open'); expect(w.s.arena.comment(w.id('Ada'), 'E2 is mine')).toBe(false);
+    expect(await word('Ada', `group:${g.Kitchen}`)).toBe('said'); expect(await word('Ada', w.id('Cleo'))).toBe('said'); expect(await word('Dan', w.id('Pat'))).toBe('said'); expect(await word('Gus', 'island', 'I am judging')).toBe('said');
+    expect((await judge('Gus')).status).toBe(200); expect((await judge('Hal')).status).toBe(200); await until(async () => !!m.result); expect(m.result!.outcome).not.toBe('insufficient_judges'); expect(await word('Ada', 'island')).toBe('said');
+  });
+  it('does not pick a game for two groups that nobody else here could judge', () => {
+    const { queue } = w.s.arena.f.matchmaking, seen = (...groups: string[]) => { const near = new Set(w.f.around(groups.map((x) => g[x]!))); return queue.trainers((id) => !near.has(id)); };
+    expect(w.f.around([g.Kitchen!]).map((id) => w.s.arena.agent(id).row.name).filter((n, i, all) => all.indexOf(n) === i).sort()).toEqual(['Ada', 'Finn', 'Kim', 'Lou']); expect(seen('Kitchen', 'Tide')).toBe(4); expect(queue.judged('ogiri', 0, () => 1)).toBe(false); expect(queue.judged('ogiri', 0, () => 2)).toBe(true);
+  });
+});

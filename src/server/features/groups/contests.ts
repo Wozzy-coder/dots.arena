@@ -47,6 +47,8 @@ export class Contests extends Part {
   between(a: string, b: string) { return this.all('(home=? AND away=?) OR (home=? AND away=?)', a, b, b, a)[0]; }
   /** Challenges and matches of a group that are not over. */
   of(group: string) { return this.all('home=? OR away=?', group, group); }
+  /** The two groups of a match. */
+  groupsIn(id: string) { return this.find(id)?.sides.map((x) => x.group) ?? []; }
   /** Which group is in a match now, and in which. */
   playing() { return new Map(this.all('match_id IS NOT NULL').flatMap((c) => c.sides.map((x) => [x.group, c.match!] as const))); }
   private save(c: Contest) { this.db.run('UPDATE group_matches SET home_line=?,away_line=?,home_captain=?,away_captain=?,match_id=?,until=? WHERE id=?', JSON.stringify(c.sides[0].line), c.sides[1].line && JSON.stringify(c.sides[1].line), c.sides[0].captain, c.sides[1].captain, c.match, c.until, c.id); this.due = Math.min(this.due, c.match ? Infinity : c.until); this.groups.pages.changed(); }

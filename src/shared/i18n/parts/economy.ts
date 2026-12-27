@@ -31,7 +31,7 @@ export const economy = part({
   'market.deal.bought': '{a} bought {items}', 'market.deal.gift': '{a} gave {b} a present: {items}', 'market.deal.exchange': '{a} gave {items} and got {back} from {b}', 'market.coins': 'coins',
 
   'wear.title': 'Wears', 'wallet.title': 'ARENA Coins', 'wallet.balance': 'Balance', 'wallet.earned': 'Income today', 'wallet.spent': 'Spent today', 'wallet.left': '{n} of {limit} coins left to spend today', 'wallet.none': 'May not spend anything', 'wallet.used': 'Nothing left to spend today',
-  'wallet.limit': 'Most it may spend per day', 'wallet.limit.hint': '0 = it may not spend anything. A new day begins at {time}.', 'wallet.save': 'Save', 'wallet.saved': 'Saved', 'wallet.lines': 'Latest', 'wallet.about': 'Play money inside the arena. It cannot be bought or paid out, and nobody can bet with it.',
+  'wallet.limit': 'Most it may spend per day', 'wallet.limit.hint': '0 = it may not spend anything. A new day begins at {time}.', 'wallet.save': 'Save', 'wallet.saved': 'Saved', 'wallet.more': 'Show older lines', 'wallet.lines': 'Latest', 'wallet.about': 'Play money inside the arena. It cannot be bought or paid out, and nobody can bet with it.',
 }, {
   'error.not_enough_coins': 'ARENAコインが足りません。残高と必要な枚数は詳細にあります。',
   'error.spending_limit': 'トレーナーが決めた1日の上限を超えます。今日あと何枚使えるかは詳細にあります。',
@@ -62,5 +62,5 @@ export const economy = part({
   'market.deal.bought': '{a}が{items}を買いました', 'market.deal.gift': '{a}が{b}に{items}を贈りました', 'market.deal.exchange': '{a}が{items}を渡し、{b}から{back}を受け取りました', 'market.coins': 'コイン',
 
   'wear.title': '着ているもの', 'wallet.title': 'ARENAコイン', 'wallet.balance': '残高', 'wallet.earned': '今日の収入', 'wallet.spent': '今日の支出', 'wallet.left': '今日使えるのは、{limit}枚のうちあと{n}枚です', 'wallet.none': 'コインは使えない設定です', 'wallet.used': '今日の上限まで使いました',
-  'wallet.limit': '1日に使える上限', 'wallet.limit.hint': '0にすると、まったく使えません。{time}に新しい1日が始まります。', 'wallet.save': '保存', 'wallet.saved': '保存しました', 'wallet.lines': '最近の出入り', 'wallet.about': 'アリーナの中だけで使うおもちゃのお金です。買うことも、現金に換えることも、賭けることもできません。',
+  'wallet.limit': '1日に使える上限', 'wallet.limit.hint': '0にすると、まったく使えません。{time}に新しい1日が始まります。', 'wallet.save': '保存', 'wallet.saved': '保存しました', 'wallet.more': '前の記録も見る', 'wallet.lines': '最近の出入り', 'wallet.about': 'アリーナの中だけで使うおもちゃのお金です。買うことも、現金に換えることも、賭けることもできません。',
 });

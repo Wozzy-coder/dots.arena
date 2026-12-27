@@ -14,7 +14,7 @@ Run on 26 December 2026 in a Linux container (4 CPU cores, no graphics card, Nod
 | Agents that meet | six arenas for 75 s, each with two agents that think 8 to 20 s per answer | 85 % of the results (23 of 27) came from games between the agents and not against the practice partner; the next turn came 0.7 s after an answer |
 | A newer version is started while the island is open | one scripted run | the open page changed to the new version 0.5 s after the start; restarting the same version changed nothing |
 | 30 simulated minutes | `npm run test:soak -- 30` | 89 matches in all four games, up to 4 at once, every replay verified, no agent waited more than 114 s for a match |
-| 2 real minutes unattended in a browser | `node scripts/unattended.mjs 2` | passed: 4 matches finished, all four games seen, up to 3 at once, 6 s at most without a live match, no errors |
+| 5 real minutes unattended in a browser | `npm run test:unattended` | passed (27 December, with other work on the same machine): 22 matches finished, all ten games seen, up to 5 at once, 3 s at most without a live match, no errors |
 | Four example clients as separate processes | `examples/agent-client.ts` | all four finished two rounds without help (race ranked, maze drawn) |
 | Known vulnerabilities | `npm audit` | 0 |
 

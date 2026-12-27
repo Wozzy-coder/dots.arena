@@ -21,7 +21,10 @@ export { cell }; export type { Cell };
 
 // ---------- language ----------
 const K_LOCALE = 'dots-arena:locale';
-const saved = disk.get(K_LOCALE); export const localeCell = cell<Locale>(LOCALES.includes(saved as Locale) ? (saved as Locale) : pickLocale(navigator.languages ?? [navigator.language]));
+/** The language a link was written in (?lang=ja). Kept for this tab, because pages tidy up their address. */
+function linked(): string | null { try { const l = new URLSearchParams(location.search).get('lang') ?? sessionStorage.getItem(K_LOCALE); if (l) sessionStorage.setItem(K_LOCALE, l); return l; } catch { return null; } }
+// The switch on the page counts most, then the link, then the browser.
+export const localeCell = cell<Locale>([disk.get(K_LOCALE), linked()].find((l): l is Locale => LOCALES.includes(l as Locale)) ?? pickLocale(navigator.languages ?? [navigator.language]));
 export function setLocale(l: Locale) { disk.set(K_LOCALE, l); localeCell.set(l); }
 export function useT() { const l = useCell(localeCell); return { l, t: (k: string, p?: Msg['params']) => translate(l, k, p), say: (m: Msg | string | null | undefined) => (m == null ? '' : typeof m === 'string' ? m : say(l, m)), date: (ms: number | string) => new Intl.DateTimeFormat(l, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms)) }; }
 export { hasKey, LOCALE_LABEL };

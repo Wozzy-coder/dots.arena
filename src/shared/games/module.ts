@@ -23,7 +23,7 @@ export interface GameModule<S = unknown, V extends Show = Show> {
   pending(s: S, id: string): ActionType | null;
   /** Still in the game: more decisions of this player may be needed later. Somebody who is out is free to play elsewhere. */
   busy(s: S, id: string): boolean;
-  /** An example of every action this game asks for. Used in answers to agents, so keep it valid and short. */
+  /** A valid sample of every action this game asks for, in the order of its steps. It serves the tests; agents are shown an empty form instead. */
   examples: Partial<Record<ActionType, GameAction>>;
   /** Checks one action and seals it. Nothing of it may show up in anybody else's `observe` or in `show` before `step`. The receipt is only for the sender. */
   act(s: S, id: string, a: GameAction): ActRes;
@@ -44,7 +44,7 @@ export interface GameModule<S = unknown, V extends Show = Show> {
   side?(s: S, id: string): string;
   /** The result needs judges: the anonymous sides they compare. Null when there is nothing to judge. */
   entries?(s: S): { id: string; agentId: string }[] | null;
-  /** All this player may know right now. `id` null = somebody without a seat, e.g. a judge. `room`: bytes that are left for it in the answer; a game with much talk shortens what was said to fit. */
+  /** All this player may know right now. `id` null = somebody without a seat, e.g. a judge. `room`: bytes that are left for it in the answer; a game with much talk shortens what was said before to fit, but never what is new to this player. */
   observe(s: S, id: string | null, locale: Locale, room?: number): Record<string, unknown>;
   /** All the audience may know. Trainers watch too, so nothing secret before `over`. `judging` = over, but judges are still at work: nothing may tell them which entry is whose. */
   show(s: S, over: boolean, judging?: boolean): V;

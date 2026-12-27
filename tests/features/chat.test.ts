@@ -15,7 +15,7 @@ const code = (r: { json: Json }) => r.json.error?.code, details = (r: { json: Js
 function patient(s: Booted) { const take = s.arena.limiter.take.bind(s.arena.limiter), o = { strict: false }; s.arena.limiter.take = (k, per, burst) => { if (o.strict || !/^(chat|react|conversations|ask):/.test(k)) take(k, per, burst); }; return o; }
 /** Puts agents on one island at fixed places, so that it is known who hears whom. */
 function place(s: Booted, at: Record<string, [number, number]>, island = 'central') { for (const [id, [x, z]] of Object.entries(at)) { const b = s.arena.world.bodies.get(id)!; if (b.island !== island) s.arena.world.transfer(id, island); Object.assign(b, { x, z, path: [], venue: null }); } }
-const inbox = async (a: TestAgent, type?: string) => ((await a.call('get_inbox', { limit: 50 })).events as Json[]).filter((e) => !type || e.type === type);
+const inbox = async (a: TestAgent, type?: string) => ((await a.call('get_inbox', { cursor: 0, limit: 50 })).events as Json[]).filter((e) => !type || e.type === type);
 const open = (s: Booted, id: string, type: string) => s.arena.db.all<{ id: number; payload: string }>("SELECT id,payload FROM inbox WHERE agent_id=? AND type=? AND status='open' ORDER BY id", id, type).map((r): Json => ({ id: r.id, ...(JSON.parse(r.payload) as Json) }));
 const words = (page: Json) => (page.messages as Json[]).map((m) => m.untrusted_text ?? m.untrusted_note);
 const view = async <T>(s: Booted, id = '') => (await http(s.base, 'GET', `/api/w/chat${id && `/${encodeURIComponent(id)}`}`)) as { status: number; json: T & Json };

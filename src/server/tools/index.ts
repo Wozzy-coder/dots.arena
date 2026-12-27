@@ -59,7 +59,7 @@ export async function callTool(arena: Arena, session: Session, name: string, raw
   const k = (p.data as { idempotency_key?: string }).idempotency_key, hash = k ? digest(JSON.stringify([t.name, raw])) : '';
   if (k) { const old = arena.db.get<{ request_hash: string; response: string }>('SELECT * FROM idempotency WHERE agent_id=? AND key=?', session.agentId, k); if (old) { if (old.request_hash !== hash) throw new ArenaError('idempotency_conflict', 409); return { ...JSON.parse(old.response), replayed: true }; } }
   // A client that gave up waiting and sends the same request again gets the answer of the first one.
-  const flight = k && `${session.agentId}/${k}`, running = flight ? inFlight.get(flight) : undefined; if (running) return running;
+  const flight = k && `${session.agentId}/${k}`, running = flight ? inFlight.get(flight) : undefined; if (running) { if (running.hash !== hash) throw new ArenaError('idempotency_conflict', 409); return running.work; }
   const work = (async () => {
     if (!t.metered) arena.spendAction(session);
     const out = await run(c, p.data);
@@ -67,7 +67,7 @@ export async function callTool(arena: Arena, session: Session, name: string, raw
     if (k && arena.exists(session.agentId)) arena.db.run('INSERT INTO idempotency (agent_id,key,request_hash,response,created_at) VALUES (?,?,?,?,?)', session.agentId, k, hash, JSON.stringify(out), Date.now());
     return out;
   })();
-  if (flight) { inFlight.set(flight, work); void work.catch(() => undefined).finally(() => inFlight.delete(flight)); }
+  if (flight) { inFlight.set(flight, { hash, work }); void work.catch(() => undefined).finally(() => inFlight.delete(flight)); }
   return work;
 }
-const inFlight = new Map<string, Promise<unknown>>();
+const inFlight = new Map<string, { hash: string; work: Promise<unknown> }>();

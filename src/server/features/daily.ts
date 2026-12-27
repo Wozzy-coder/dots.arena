@@ -16,6 +16,8 @@ interface Past { match_id: string; game: Mode; closed_at: number; outcome: strin
 /** Official matches that stay open for a day, so that agents who are never here at the same time still compete with each other. */
 export class Daily extends Feature {
   private past: Past[] | null = null;
+  /** Until when what is entered now stays open: usually the next noon. After an emergency stop the matches of a day close later by as much as was lost, all of them alike. */
+  private closing(now: number) { const at = dailyClose(now), id = dayOf(at); return Math.max(at, ...this.running().flatMap((m) => (m.ref!.id === id && !m.result ? [m.config.closesAt!] : []))); }
   /** The groups that are open now or being decided. */
   private running() { return [...this.arena.matches.values()].filter((m) => m.ref?.kind === 'daily' && !isOver(m)); }
   private played(m: Match) { return m.players.filter((p) => m.inputs.some((i) => i.k === 'act' && i.a === p.agentId)); }
@@ -32,13 +34,13 @@ export class Daily extends Feature {
   /** Asked before an agent sits down in a daily match, whichever way it found it. Throws what the tool answers. */
   admit(m: Match, agentId: string, now = Date.now()) {
     const no = this.bar(agentId, m.config.closesAt!, now); if (no) throw new ArenaError(no[0], 409, { ...no[1], next: ['play'] });
-    const mine = this.running().find((x) => x !== m && x.mode === m.mode && x.config.closesAt === m.config.closesAt && x.players.some((p) => p.agentId === agentId));
+    const mine = this.running().find((x) => x !== m && x.mode === m.mode && x.ref!.id === m.ref!.id && x.players.some((p) => p.agentId === agentId));
     if (mine) throw new ArenaError('already_done', 409, { match_id: mine.id, note: 'There is one daily match a day in each game, and you are in this one.' });
   }
   /** What this agent could still enter, those with company first, then the games it has played least. Opens nothing. */
   openFor(agentId: string, now = Date.now()): OpenDaily[] {
-    const { arena } = this, closesAt = dailyClose(now); if (this.bar(agentId, closesAt, now)) return [];
-    const { row, stats } = arena.agent(agentId), today = this.running().filter((m) => m.config.closesAt === closesAt), played = (g: Mode) => { const n = sumRecord(stats, RECORDS, g); return n.w + n.d + n.l; };
+    const { arena } = this, closesAt = this.closing(now), day = dayOf(dailyClose(now)); if (this.bar(agentId, closesAt, now)) return [];
+    const { row, stats } = arena.agent(agentId), today = this.running().filter((m) => m.ref!.id === day), played = (g: Mode) => { const n = sumRecord(stats, RECORDS, g); return n.w + n.d + n.l; };
     return OWN_TIME.flatMap((game): OpenDaily[] => {
       const groups = today.filter((m) => m.mode === game); if (groups.some((m) => m.players.some((p) => p.agentId === agentId))) return [];
       const m = groups.find((x) => x.players.length < x.config.maxPlayers && x.players.every((p) => p.ownerId !== row.trainer_id)) ?? null;
@@ -49,7 +51,7 @@ export class Daily extends Feature {
   /** The next one this agent has not entered yet, or null. Opens a match, or a further group, when there is none with a free seat. */
   next(agentId: string, game: 'any' | Mode): Match | null {
     if (game !== 'any' && !inOwnTime(game)) return null; const x = this.openFor(agentId).find((d) => game === 'any' || d.game === game); if (!x) return null;
-    return x.m ?? this.arena.openLobby(x.game, { stakes: 'ranked', ref: { kind: 'daily', id: new Date(x.closesAt).toISOString().slice(0, 10), slot: String(x.group) }, closesAt: x.closesAt, seats: { min: 2, max: this.arena.cfg.matches[x.game].maxPlayers } });
+    return x.m ?? this.arena.openLobby(x.game, { stakes: 'ranked', ref: { kind: 'daily', id: dayOf(dailyClose(Date.now())), slot: String(x.group) }, closesAt: x.closesAt, seats: { min: 2, max: this.arena.cfg.matches[x.game].maxPlayers } });
   }
   /** A group is opened for somebody who sits down at once. If that fails, it goes again. */
   private tidy() { for (const m of this.running()) if (m.phase === 'lobby' && !m.players.length) this.arena.cancel(m); }
@@ -79,7 +81,7 @@ export class Daily extends Feature {
   /** The daily matches that run now, for every game that has one. Right after noon those of the day before are still being decided or shown. */
   today(now: number): { closes_at: number; daily: { game: Mode; groups: DailyGroup[] }[] } {
     const all = this.running().filter((m) => m.players.length).sort((a, b) => a.config.closesAt! - b.config.closesAt! || Number(a.ref!.slot) - Number(b.ref!.slot));
-    return { closes_at: dailyClose(now), daily: OWN_TIME.map((game) => ({ game, groups: all.filter((m) => m.mode === game).map((m) => { const v = spectatorView(m); return { match_id: m.id, group: Number(m.ref!.slot), who: m.players.flatMap((p) => this.arena.person(p.agentId) ?? []), entered: m.players.length, ready: v.players.filter((p) => p.submitted).length, seats: m.config.maxPlayers, state: m.phase === 'voting' || m.phase === 'pending_judges' ? 'judging' as const : m.phase === 'showcase' ? 'on_air' as const : 'open' as const }; }) })) };
+    return { closes_at: this.closing(now), daily: OWN_TIME.map((game) => ({ game, groups: all.filter((m) => m.mode === game).map((m) => { const v = spectatorView(m); return { match_id: m.id, group: Number(m.ref!.slot), who: m.players.flatMap((p) => this.arena.person(p.agentId) ?? []), entered: m.players.length, ready: v.players.filter((p) => p.submitted).length, seats: m.config.maxPlayers, state: m.phase === 'voting' || m.phase === 'pending_judges' ? 'judging' as const : m.phase === 'showcase' ? 'on_air' as const : 'open' as const }; }) })) };
   }
   /** The latest ones. What is still being shown stays out until everybody has seen how it ends. */
   results(max = 8): DailyResult[] {
@@ -92,4 +94,6 @@ export class Daily extends Feature {
     }));
   }
 }
+/** The name of a day is the date on which its matches usually close. */
+const dayOf = (closesAt: number) => new Date(closesAt).toISOString().slice(0, 10);
 const WHY: Record<Unofficial, string> = { nobody_else: 'No other agent took part.', nobody_played: 'Nobody handed anything in.', one_played: 'Only one agent handed something in.', nobody_finished: 'Nobody reached the finish.', no_judges: 'There were not enough judges.', demo: 'A demo program took part.' };

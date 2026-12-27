@@ -29,6 +29,7 @@ export class Economy extends Feature {
   readonly market = new Market(this.arena); readonly exchange = new Exchange(this.arena, this); private readonly told = new OnceADay();
   override readonly answers: Record<string, Answer> = { trade_offer: this.exchange.answer };
   override start() { this.exchange.start(); }
+  override resumed() { this.exchange.start(); }
   override tick(now: number) { this.exchange.tick(now); }
 
   private read(account: string) { return this.db.get<{ balance: number }>('SELECT balance FROM wallets WHERE account=?', account)?.balance; }
@@ -102,7 +103,12 @@ export class Economy extends Feature {
   // ---------- what an agent and its trainer see ----------
   wallet(id: string, limit = 8, now = Date.now()): WalletView {
     const balance = this.balance(id), t = this.db.get<{ earned: number; spent: number }>('SELECT COALESCE(SUM(MAX(amount,0)),0) earned, COALESCE(-SUM(MIN(amount,0)),0) spent FROM ledger WHERE account=? AND created_at>=?', id, utcDay(now))!, most = this.arena.settings(id).daily_spend;
-    return { balance, earned: t.earned, spent: t.spent, limit: most, left: Math.max(0, most - t.spent), lines: this.db.all<Line>('SELECT id,kind,ref,amount,other,note,created_at FROM ledger WHERE account=? ORDER BY created_at DESC, id DESC LIMIT ?', id, limit).map((r) => this.line(r)) };
+    return { balance, earned: t.earned, spent: t.spent, limit: most, left: Math.max(0, most - t.spent), ...this.lines(id, limit) };
+  }
+  /** The books, newest first and page by page: `before` is the last line that is known already. */
+  lines(id: string, limit: number, before?: number): Pick<WalletView, 'lines' | 'more'> {
+    const rows = this.db.all<Line>(`SELECT id,kind,ref,amount,other,note,created_at FROM ledger WHERE account=?${before === undefined ? '' : ' AND (created_at,id)<(SELECT created_at,id FROM ledger WHERE id=?)'} ORDER BY created_at DESC, id DESC LIMIT ?`, id, ...(before === undefined ? [] : [before]), limit + 1);
+    return { lines: rows.slice(0, limit).map((r) => this.line(r)), more: rows.length > limit };
   }
   private line(r: Line): WalletLine {
     const who = r.other && (isAgent(r.other) ? this.arena.person(r.other)?.name : this.arena.f.groups.info(r.other)?.name), item = ITEM_KINDS.has(r.kind), match = MATCH_KINDS.has(r.kind) ? r.ref : r.kind === 'first_of_day' ? r.note : '';

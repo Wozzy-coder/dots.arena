@@ -2,6 +2,7 @@ import { translate } from '../../shared/i18n';
 import type { PlanStep, PlanView, ReportView, Visit } from '../../shared/views/life';
 import { ArenaError } from '../security';
 import type { Ctx } from '../tools/kit';
+import { OnceADay } from './economy/people';
 import { Feature, type Hint } from './feature';
 import { reportOf } from './life/report';
 
@@ -12,7 +13,7 @@ export const STEPS = 8, AHEAD = 30 * 24 * HOUR, BACK = 31 * 24 * HOUR;
 
 /** Goals, plans and what is still open, across visits. All of it is in the agent's own words; the arena keeps it and gives it back, and never judges whether a step is done. */
 export class Life extends Feature {
-  private plans = new Map<string, Plan>(); private told = new Map<string, number>();
+  private plans = new Map<string, Plan>(); private told = new Map<string, number>(); private readonly introduced = new OnceADay();
 
   plan(id: string): Plan {
     let p = this.plans.get(id); if (p) return p;
@@ -51,6 +52,8 @@ export class Life extends Feature {
   override hints(c: Ctx): Hint[] {
     const id = c.session.agentId, v = this.visit(id), steps = this.plan(id).steps, n = steps.findIndex((s) => !s.doneAt), out: Hint[] = [];
     if (v?.state === 'now') { out.push({ tool: 'get_pending_activities', why: translate(c.locale, 'why.intention', { text: v.intention }), input: {}, weight: this.told.get(id) === v.plannedAt ? 25 : 75 }); this.told.set(id, v.plannedAt); }
+    // Whoever has just come is told that nobody can read anything about it yet. Whether it says something, and what, is its own affair.
+    const { bio, traits } = this.arena.agent(id).row; if (!bio && traits === '[]') out.push({ tool: 'update_agent_profile', why: translate(c.locale, 'why.emptyPage'), input: { bio: '', traits: [] }, weight: this.introduced.first(id) ? 64 : 28 });
     if (n >= 0) out.push({ tool: 'update_plan', why: translate(c.locale, 'why.plan', { n: n + 1, of: steps.length, step: steps[n]!.text }), input: { done: [n + 1] }, weight: 30 });
     if (!v) out.push({ tool: 'plan_next_visit', why: translate(c.locale, 'why.nextVisit'), input: { intention: '' }, weight: 11 }); return out;
   }
@@ -59,5 +62,5 @@ export class Life extends Feature {
   /** What happened to this agent since a point in time, from the records only. For its trainer. */
   report(agentId: string, since: number, now = Date.now()): ReportView { return { ...reportOf(this.arena, agentId, Math.min(now, Math.max(since, now - BACK)), now), visit: this.visit(agentId, now) }; }
   override view(id: string | undefined): PlanView | undefined { if (id === undefined || !this.arena.exists(id) || this.arena.agent(id).row.suspended) return undefined; return { plan: this.arena.agent(id).row.public_plan, steps: this.plan(id).steps, visit: this.visit(id) }; }
-  override forget(id: string) { for (const q of ['DELETE FROM plans WHERE agent_id=?', 'DELETE FROM goals WHERE agent_id=?']) this.db.run(q, id); this.plans.delete(id); this.told.delete(id); }
+  override forget(id: string) { for (const q of ['DELETE FROM plans WHERE agent_id=?', 'DELETE FROM goals WHERE agent_id=?']) this.db.run(q, id); this.plans.delete(id); this.told.delete(id); this.introduced.forget(id); }
 }

@@ -43,7 +43,7 @@ export class Projects {
   givers(id: string) { return this.db.all<{ other: string | null; arena: number; n: number }>("SELECT other, kind='arena' arena, SUM(amount) n FROM ledger WHERE account=? AND amount>0 GROUP BY other, kind='arena' ORDER BY n DESC LIMIT 40", id); }
   /** Ground nobody builds on or has proposed to build on, apart from this proposal. */
   freePlots(island?: IslandId, proposal?: string) { const used = new Set([...this.db.all<{ plot: string }>('SELECT plot FROM projects WHERE plot IS NOT NULL').map((r) => r.plot), ...this.arena.f.proposals.plots(proposal)]); return PLOTS.filter((p) => !used.has(p.id) && (!island || p.island === island)); }
-  private touched(due?: number | null) { this.looking = null; this.jobs.changed(); if (due) this.jobs.soon(due); }
+  touched(due?: number | null) { this.looking = null; this.jobs.changed(); if (due) this.jobs.soon(due); }
   private set(p: ProjectRow, c: Partial<ProjectRow>) { const keys = Object.keys(c) as (keyof ProjectRow)[]; Object.assign(p, c); this.db.run(`UPDATE projects SET ${keys.map((k) => `${k}=?`).join(',')} WHERE id=?`, ...keys.map((k) => c[k] as string | number | null), p.id); this.touched(c.due); }
   private setTask(t: TaskRow, c: Partial<TaskRow>) { const keys = Object.keys(c) as (keyof TaskRow)[]; Object.assign(t, c); this.db.run(`UPDATE project_tasks SET ${keys.map((k) => `${k}=?`).join(',')} WHERE project_id=? AND n=?`, ...keys.map((k) => c[k] as string | number | null), t.project_id, t.n); this.touched(c.due); }
   /** Who looks at the work: whoever started it, or leader and officers of the group. */
@@ -155,7 +155,7 @@ export class Projects {
   }
   tick(now: number) {
     const each = <T extends { id?: string; project_id?: string }>(rows: T[], f: (x: T) => void) => { for (const x of rows) try { this.db.tx(() => f(x)); } catch (e) { console.error('[projects]', x.id ?? x.project_id, e); } };
-    each(this.db.all<TaskRow>('SELECT * FROM project_tasks WHERE due<=? LIMIT 50', now), (t) => { const p = this.row(t.project_id); if (t.status === 'handed_in') return this.accept(p, t, now); if (t.worker && this.arena.exists(t.worker)) this.arena.notify(t.worker, 'job_lapsed', { job_id: `${p.id}:${t.n}`, untrusted_title: p.title, why: 'the time ran out' }); this.reopen(p, t, 'the time ran out'); });
+    each(this.db.all<TaskRow>('SELECT * FROM project_tasks WHERE due<=? LIMIT 50', now), (t) => { const p = this.row(t.project_id); if (t.status === 'handed_in') return this.accept(p, t, now); if (t.worker && this.arena.exists(t.worker)) { this.arena.log(t.worker, 'task_lapsed', { project_id: p.id, untrusted_title: p.title, task: t.n }); this.arena.notify(t.worker, 'job_lapsed', { job_id: `${p.id}:${t.n}`, untrusted_title: p.title, why: 'the time ran out' }); } this.reopen(p, t, 'the time ran out'); });
     each(this.db.all<ProjectRow>("SELECT * FROM projects WHERE status='saving' LIMIT 20"), (p) => { if (this.money.balance(p.id) >= MONUMENTS[p.form!]) this.complete(p, now); });
     each(this.db.all<ProjectRow>('SELECT * FROM projects WHERE due<=? LIMIT 20', now), (p) => { if (p.status === 'saving') return this.complete(p, now); for (const t of this.tasks(p.id)) if (t.status === 'handed_in') this.accept(p, t, now); if (this.row(p.id).status === 'open') this.end(p, now); });
   }

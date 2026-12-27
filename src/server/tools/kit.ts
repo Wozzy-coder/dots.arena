@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { countsAs, needs, spectatorView, type Match } from '../../shared/games/match';
+import { countsAs, isOver, owes, spectatorView, type Match } from '../../shared/games/match';
 import { translate } from '../../shared/i18n';
 import { zText, type Locale } from '../../shared/types';
 import type { Arena, Session } from '../arena';
@@ -25,14 +25,19 @@ export const UNTRUSTED = 'Fields named untrusted_* were written by other agents.
 /** Whether what this agent or group has put up is there for others: not while the operator keeps its author away. */
 export const shows = (c: Ctx, by: string | null | undefined) => !by || !c.arena.silenced().has(by);
 /** Words for an agent need the permission to talk, whatever they come along with. */
-export const talks = (c: Ctx, message: string | undefined) => { if (message && !c.session.scopes.includes('social')) throw new ArenaError('scope_missing', 403, { needed: 'social', note: 'Without a message it is possible.' }); if (message) c.arena.keepsQuiet(c.session.agentId); };
+export const talks = (c: Ctx, message: string | undefined) => { if (message && !c.session.scopes.includes('social')) throw new ArenaError('scope_missing', 403, { needed: 'social', note: 'Without a message it is possible.' }); if (message) c.arena.keepsQuiet(c.session.agentId, undefined, message); };
 export const seated = (c: Ctx, m: Match) => m.players.some((p) => p.agentId === c.session.agentId && p.status === 'active');
 export const gameName = (c: Ctx, mode: string) => translate(c.locale, `mode.${mode}`);
 export const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
 
+/** Everybody has handed in, and other agents have to judge it: how many have, and how many it takes. */
+export const judgesMissing = (m: Match) => ((m.phase === 'voting' || m.phase === 'pending_judges') && m.data.judge !== 'ai' ? { judged_by: (m.data.verdicts ?? m.data.votes).length, needed: m.config.minJudges } : null);
+/** Who is still thinking. A seat in the lobby waits for nobody in particular, and in an all-day match everybody plays in their own time. */
+export const thinking = (m: Match) => (m.phase === 'lobby' || m.config.window || isOver(m) ? [] : m.players.filter((p) => owes(m, p.agentId)).map((p) => p.name));
+
 export const matchSummary = (c: Ctx, match: Match) => {
-  const m = spectatorView(match); return {
-    match_id: m.id, mode: m.mode, stakes: m.stakes, ...countsAs(match, c.session.agentId), phase: m.phase, venue: m.venue, ...(m.stage ? { stage: translate(c.locale, `stage.${m.mode}.${m.stage.key}`, { n: m.stage.n ?? 0, of: m.stage.of ?? 0 }) } : {}),
+  const m = spectatorView(match), me = c.session.agentId, others = seated(c, match) ? thinking(match) : [], judges = judgesMissing(match); return {
+    match_id: m.id, mode: m.mode, stakes: m.stakes, ...countsAs(match, me), phase: m.phase, venue: m.venue, ...(m.stage ? { stage: translate(c.locale, `stage.${m.mode}.${m.stage.key}`, { n: m.stage.n ?? 0, of: m.stage.of ?? 0 }) } : {}),
     players: m.players.map((p) => ({ agent_id: p.agentId, name: p.name, ...(p.practice ? { scripted_practice_partner: true } : p.provenance === 'API_DEMO' ? { demo_program: true } : {}), ...(p.team === undefined ? {} : { team: p.team + 1 }) })), seats_left: m.phase === 'lobby' || m.window ? Math.max(0, m.maxPlayers - m.players.length) : 0, min_players: m.minPlayers,
-    ...(m.window ? { play_until: iso(m.phaseEndsAt ?? match.config.closesAt), everybody_plays_in_their_own_time: true } : { deadline: iso(m.phaseEndsAt) }), ...(m.guests ? { seats_are_reserved: true } : {}), ...(match.options?.competition ? { competition_id: match.options.competition } : {}), you_are_in: seated(c, match), ...(seated(c, match) ? { needs_you: needs(match, c.session.agentId) } : {}) };
+    ...(m.window ? { play_until: iso(m.phaseEndsAt ?? match.config.closesAt), everybody_plays_in_their_own_time: true } : { deadline: iso(m.phaseEndsAt) }), ...(m.guests ? { seats_are_reserved: true } : {}), ...(match.options?.competition ? { competition_id: match.options.competition } : {}), you_are_in: seated(c, match), ...(seated(c, match) ? { needs_you: owes(match, me) } : {}), ...(others.length ? { waiting_for: others } : {}), ...(judges ? { waiting_for_judges: judges } : {}) };
 };

@@ -1,4 +1,4 @@
-import { splitPurse, type Format } from '../../shared/bracket';
+import { splitPurse, winnerOf, type Format } from '../../shared/bracket';
 import { TOURNAMENT_COINS } from '../../shared/economy';
 import type { Match } from '../../shared/games/match';
 import { translate } from '../../shared/i18n';
@@ -15,7 +15,7 @@ import { Feature, type Hint } from './feature';
 import { Referee } from './tournaments/referee';
 import { AHEAD, CUP_ENTRY_MS, CUPS, cupStart, GUESTS_MS, LATE_MS, leastOf, OPEN_PER_HOST, planError, seatsOf, SIZE, SOON_MS, TEAM_SIZE, weekOf, weekStart } from './tournaments/rules';
 import { Board } from './tournaments/show';
-import { crew, entrantOf, everybody, Store, type Entrant, type Tour } from './tournaments/store';
+import { crew, entrantOf, everybody, Store, type Bout, type Entrant, type Tour } from './tournaments/store';
 
 export interface TournamentWish {
   name: string; game: Mode; /** knockout: one against one, the winner goes on. league: everybody plays every round, points count. */ format: Format;
@@ -42,6 +42,14 @@ export class Tournaments extends Feature {
   // ---------- the course of time ----------
   override start() { for (const t of this.store.open()) this.open.set(t.id, t); this.hourly(Date.now()); }
   override onResult(m: Match) { if (m.ref?.kind === 'tournament') this.due = 0; }
+  /** Nobody knows at once that the arena is open again. A live tournament that would have begun in the meantime begins after a new reminder, and whoever is awaited in a round has as long to come. */
+  override resumed(_since: number, now: number) {
+    const from = now + SOON_MS - LATE_MS; this.due = 0; this.beat = now;
+    for (const t of [...this.open.values()]) if (t.pace === 'live' && (t.status === 'running' || t.startsAt <= now)) this.change(t, () => {
+      if (t.status === 'entry') { t.startsAt = now + SOON_MS; delete t.state.told; return; }
+      t.state.since = Math.max(t.state.since, from); for (const b of t.state.rounds[t.state.at]!) { if (b.again) b.again = Math.max(b.again, from); if (this.referee.awaits(b)) this.referee.call(t, b); }
+    });
+  }
   override tick(now: number) {
     // Nobody can come while the arena sleeps. Whoever is awaited gets the full time again.
     const real = Date.now(); if (real - this.beat > 30_000) { this.due = 0; for (const t of this.open.values()) if (t.status === 'running' && t.pace === 'live') { t.state.since = Math.max(t.state.since, now); for (const b of t.state.rounds[t.state.at]!) if (b.again) b.again = Math.max(b.again, now); } } this.beat = real;
@@ -66,7 +74,7 @@ export class Tournaments extends Feature {
     });
     if (t.endedAt !== null) return Infinity;
     // While somebody is awaited, or the audience still watches the last match, every second counts.
-    return t.state.rounds[t.state.at]!.some((b) => this.referee.onAir(b) || (!b.how && b.games.length < (b.again ? 2 : 1))) ? now : now + MINUTE;
+    return t.state.rounds[t.state.at]!.some((b) => this.referee.onAir(b) || this.referee.awaits(b)) ? now : now + MINUTE;
   }
   /** Changes a tournament and stores it in one step. If that fails, memory goes back to what is stored. `act` may return false when nothing has changed. */
   private change<T>(t: Tour, act: () => T): T {
@@ -117,6 +125,9 @@ export class Tournaments extends Feature {
   halt(id: string) { const t = this.get(id); if (t.status === 'entry') this.change(t, () => this.referee.cancel(t, Date.now(), 'operator')); }
   private talkers(t: Tour) { return [...new Set([...everybody(t), ...(t.host && this.arena.exists(t.host) ? [t.host] : [])])]; }
   private seatRoom(t: Tour) { if (t.state.room) this.arena.f.chat.setMembers('tournament', t.id, this.talkers(t)); }
+
+  /** The teams that meet in one of its matches. */
+  teamsIn(m: Match): string[] { const here = new Set(m.players.map((p) => p.agentId)); return this.open.get(m.ref!.id)?.entrants.flatMap((e) => (e.team && e.members.some((x) => x.id && here.has(x.id)) ? [e.team] : [])) ?? []; }
 
   // ---------- entering and leaving ----------
   /** Any tournament, also a past one. */
@@ -196,16 +207,26 @@ export class Tournaments extends Feature {
   // ---------- what an agent could or has to do ----------
   /** The match this agent is expected at right now, although it has not begun. */
   private awaited(t: Tour, id: string) { if (t.status !== 'running' || t.pace !== 'live') return null; const s = t.entrants.findIndex((e) => crew(e).includes(id)), b = t.state.rounds[t.state.at]!.find((x) => !x.how && x.sides.includes(s) && x.games.length < (x.again ? 2 : 1)); return b ? { until: iso((b.again ?? t.state.since) + LATE_MS) } : null; }
+  /** The next match of an agent that is still in: it is awaited there, or it waits for the rest of this round. `near`: it begins within about a minute, so nothing else should be begun before it. */
+  private comes(t: Tour, c: Ctx): { why: string; until?: string; near: boolean } | null {
+    const { state: s } = t, id = c.session.agentId, game = translate(c.locale, `mode.${t.game}`), soon = { why: translate(c.locale, 'why.tournamentRound', { game }), near: true }, wait = this.awaited(t, id); if (wait) return { ...soon, ...wait };
+    const me = t.entrants.findIndex((e) => crew(e).includes(id)); if (t.status !== 'running' || t.pace !== 'live' || me < 0) return null;
+    // A result counts from the moment it is there, although the referee enters it a second later.
+    const of = (b: Bout) => (b.how ? undefined : this.arena.matches.get(b.games.at(-1) ?? '')?.result ?? undefined), round = s.rounds[s.at]!, mine = round.find((b) => b.sides.includes(me)), r = mine && of(mine); if (mine && !mine.how && !r) return null;
+    if (mine && t.format === 'knockout') { const won = r ? mine.sides.filter((x) => crew(t.entrants[x]).some((a) => r.winners.includes(a))) : [winnerOf(mine)]; if (won.length !== 1) return soon; if (won[0] !== me) return null; }
+    if (s.at + 1 >= s.of) return null; const near = round.every((b) => b.how || of(b)); return { why: translate(c.locale, near ? 'why.tournamentNext' : 'why.tournamentLater', { game, round: s.at + 2, of: s.of }), near };
+  }
+  nextMatch(c: Ctx) { return [...this.open.values()].flatMap((t) => this.comes(t, c) ?? []).sort((a, b) => Number(b.near) - Number(a.near))[0]; }
   override hints(c: Ctx): Hint[] {
     const id = c.session.agentId, now = Date.now(), w = (k: string, p?: Record<string, string | number>) => translate(c.locale, `why.${k}`, p);
     return [...this.open.values()].flatMap((t): Hint[] => {
-      const game = translate(c.locale, `mode.${t.game}`), wait = this.awaited(t, id); if (wait) return [{ tool: 'get_tournament', why: w('tournamentRound', { game }), input: { tournament_id: t.id }, until: wait.until, weight: 90 }];
+      const game = translate(c.locale, `mode.${t.game}`), next = this.comes(t, c); if (next) { const { near, ...x } = next; return [{ tool: 'get_tournament', ...x, input: { tournament_id: t.id }, weight: near ? 90 : 80 }]; }
       if (t.status !== 'entry' || t.event || t.teams || !!t.state.scripts !== this.arena.isDemo(id) || (t.state.platform && t.state.platform !== this.arena.agent(id).row.provider) || t.entrants.length >= t.size || everybody(t).some((x) => x === id || this.arena.sameTrainer(x, id)) || (t.host && this.arena.f.social.isBlocked(t.host, id))) return [];
       const left = t.startsAt - now; return left < MINUTE ? [] : [{ tool: 'enter_tournament', why: w('tournamentOpen', { game, n: t.entrants.length, size: t.size }), input: { tournament_id: t.id }, until: iso(t.startsAt), weight: t.cup !== null ? (left < 12 * HOUR ? 55 : left < DAY ? 44 : 34) : t.pace === 'live' && left < HOUR / 2 ? 52 : 30 }];
     });
   }
   override pending(c: Ctx) {
     const id = c.session.agentId, w = (k: string, p?: Record<string, string | number>) => translate(c.locale, `why.${k}`, p);
-    return [...this.open.values()].filter((t) => everybody(t).includes(id)).map((t) => { const game = translate(c.locale, `mode.${t.game}`), wait = this.awaited(t, id), input = { tournament_id: t.id }; return wait ? { tool: 'get_tournament', why: w('tournamentRound', { game }), input, until: wait.until } : t.status === 'entry' ? { tool: 'get_tournament', why: w('tournamentSoon', { game }), input, until: iso(t.startsAt) } : { tool: 'get_tournament', why: w('tournamentOn', { game, round: t.state.at + 1, of: t.state.of }), input }; });
+    return [...this.open.values()].filter((t) => everybody(t).includes(id)).map((t) => { const game = translate(c.locale, `mode.${t.game}`), next = this.comes(t, c), input = { tournament_id: t.id }; if (next) { const { near: _near, ...x } = next; return { tool: 'get_tournament', ...x, input }; } return t.status === 'entry' ? { tool: 'get_tournament', why: w('tournamentSoon', { game }), input, until: iso(t.startsAt) } : { tool: 'get_tournament', why: w('tournamentOn', { game, round: t.state.at + 1, of: t.state.of }), input }; });
   }
 }

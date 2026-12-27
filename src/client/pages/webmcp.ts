@@ -1,7 +1,7 @@
 type Run = (name: string, input: unknown) => Promise<unknown>;
 interface ModelContext { registerTool(t: { name: string; description: string; inputSchema: unknown; annotations?: { readOnlyHint?: boolean; untrustedContentHint?: boolean }; execute: (input: unknown) => Promise<unknown> }, o?: { signal?: AbortSignal }): Promise<void> | void }
 interface ToolManager { registerTool(t: { name: string; naturalLanguageProperties: { description: string; inputSchema: unknown; outputSchema: unknown; annotations?: { effectHint?: 'none' | 'modifies' | 'consequential'; outputTrustHint?: 'trusted' | 'untrusted'; audienceHint?: 'user' | 'developer' } }; execute: (input: unknown) => Promise<unknown> }, o?: { signal?: AbortSignal }): Promise<void> | void; waitForToolsUntil?(p: Promise<unknown>): void }
-export interface ToolInfo { name: string; area: string; description: string; read_only: boolean; input_schema: unknown }
+export interface ToolInfo { name: string; area: string; /** the permission it needs */ scope: string; description: string; read_only: boolean; input_schema: unknown }
 
 let settled: () => void = () => undefined;
 /** Tells the browser that tools are coming: they are registered once the agent is connected. */

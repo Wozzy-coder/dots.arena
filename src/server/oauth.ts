@@ -21,6 +21,10 @@ const redirectOk = (list: string[], uri: string) => list.includes(uri) || (() =>
 export const parseScopes = (s: string | undefined): Scope[] | null => { const said = (s ?? '').split(/\s+/).filter((x) => x && x !== STAY), want = said.filter((x): x is Scope => (SCOPES as readonly string[]).includes(x)); return want.length ? [...new Set(want)] : said.length ? null : [...SCOPES]; };
 /** Some programs ask for this before they accept a refresh token. We always give one. */
 const STAY = 'offline_access';
+/** A renewal sent again this soon after the first one is a retry, but not more often than this. */
+const RETRY_MS = 60_000, RETRIES = 3;
+/** The fields of a form. Null when one of them is given twice, which RFC 6749 forbids. */
+const fields = (body: unknown) => { const b = (body ?? {}) as Record<string, unknown>; return Object.values(b).every((v) => typeof v === 'string') ? b as Record<string, string> : null; };
 const HINTS: Record<Scope, { changes: 'none' | 'reversible' | 'irreversible'; personal_data: boolean }> = { observe: { changes: 'none', personal_data: false }, profile: { changes: 'reversible', personal_data: false }, play: { changes: 'irreversible', personal_data: false }, judge: { changes: 'irreversible', personal_data: false }, social: { changes: 'irreversible', personal_data: false }, economy: { changes: 'irreversible', personal_data: false }, community: { changes: 'irreversible', personal_data: false } };
 
 export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameOrigin: (r: Request) => void, papers: Papers) {
@@ -90,26 +94,34 @@ export function oauthRouter(arena: Arena, trainer: (r: Request) => string, sameO
     return (await clientProven(papers, once, id, c.keys_url, b.client_assertion, providerOfHost(new URL(id).hostname)?.id === 'dots' ? [base, `${base}/oauth/token`] : [base]).catch(() => false)) ? { id, proven: true } : null;
   };
   r.post('/oauth/token', form, async (q, res) => {
-    cors(res); arena.limiter.take(`tok:${q.ip}`, 60, 60); const b = (q.body ?? {}) as Record<string, string>, bad = (error: string, status = 400) => void res.status(status).json({ error }), who = await caller(b); if (!who) return bad('invalid_client', 401);
+    cors(res); arena.limiter.take(`tok:${q.ip}`, 60, 60); const b = fields(q.body), bad = (error: string, status = 400) => void res.status(status).json({ error }); if (!b) return bad('invalid_request'); const who = await caller(b); if (!who) return bad('invalid_client', 401);
     if (b.resource && ![resource, base].includes(b.resource.replace(/\/$/, ''))) return bad('invalid_target');
     const issue = (grant: string, client: string) => { const s = arena.issueSession(grant, 'mcp', { clientId: client, clientName: db.get<{ name: string }>('SELECT name FROM oauth_clients WHERE id=?', client)?.name, refresh: true, ttl: cfg.oauthAccessMs }); const g = db.get<{ scopes: string; scopes_version: number }>('SELECT scopes,scopes_version FROM grants WHERE id=?', grant)!; res.json({ access_token: s.access, token_type: 'Bearer', expires_in: Math.floor((s.expiresAt - Date.now()) / 1000), refresh_token: s.refresh, scope: scopesOf(g.scopes, g.scopes_version).join(' ') });
       const at = who.proven ? providerOfHost(new URL(client).hostname) : undefined, a = at && db.get<{ agent_id: string }>('SELECT agent_id FROM grants WHERE id=?', grant); if (at && a) arena.prove(a.agent_id, { provider: at.id, method: 'client_key', at: Date.now() }); };
     if (b.grant_type === 'authorization_code') {
       const h = digest(b.code ?? ''), c = db.get<{ grant_id: string; client_id: string; redirect_uri: string; challenge: string; expires_at: number; used_at: number | null }>('SELECT * FROM oauth_codes WHERE code_hash=?', h);
       if (!c) return bad('invalid_grant');
-      if (c.used_at) { arena.revokeGrant(c.grant_id); return bad('invalid_grant'); } // code replay: revoke what it produced
+      if (c.used_at) { arena.revokeGrant(c.grant_id, 'reused'); return bad('invalid_grant'); } // code replay: revoke what it produced
       if (c.expires_at < Date.now() || c.client_id !== who.id || c.redirect_uri !== b.redirect_uri || createHash('sha256').update(b.code_verifier ?? '').digest('base64url') !== c.challenge) return bad('invalid_grant');
       db.run('UPDATE oauth_codes SET used_at=? WHERE code_hash=?', Date.now(), h); return issue(c.grant_id, c.client_id);
     }
     if (b.grant_type === 'refresh_token') {
-      const h = digest(b.refresh_token ?? ''), used = db.get<{ grant_id: string }>('SELECT * FROM used_refresh WHERE refresh_hash=?', h);
-      if (used) { arena.revokeGrant(used.grant_id); return bad('invalid_grant'); }
+      const h = digest(b.refresh_token ?? ''), used = db.get<{ grant_id: string; client_id: string | null; used_at: number; again: number; live: number }>('SELECT u.*, g.revoked_at IS NULL AND g.expires_at>? live FROM used_refresh u JOIN grants g ON g.id=u.grant_id WHERE u.refresh_hash=?', Date.now(), h);
+      if (used) {
+        // The answer to the first renewal may have been lost, or two parts of a program asked at once. Whatever each of them was given works. Any other reuse looks like a stolen key and ends the connection.
+        if (used.client_id !== who.id || Date.now() - used.used_at >= RETRY_MS || used.again >= RETRIES) { arena.revokeGrant(used.grant_id, 'reused'); return bad('invalid_grant'); }
+        if (!used.live) return bad('invalid_grant'); return db.tx(() => { db.run('UPDATE used_refresh SET again=again+1 WHERE refresh_hash=?', h); issue(used.grant_id, who.id); });
+      }
       const s = db.get<{ id: string; grant_id: string; client_id: string; revoked_at: number | null; ge: number; gr: number | null }>('SELECT s.*, g.expires_at ge, g.revoked_at gr FROM agent_sessions s JOIN grants g ON g.id=s.grant_id WHERE s.refresh_hash=?', h);
       if (!s || s.revoked_at || s.gr || s.ge < Date.now() || s.client_id !== who.id) return bad('invalid_grant');
-      return db.tx(() => { db.run('INSERT INTO used_refresh (refresh_hash,grant_id) VALUES (?,?)', h, s.grant_id); db.run('UPDATE agent_sessions SET revoked_at=? WHERE id=?', Date.now(), s.id); issue(s.grant_id, s.client_id); });
+      return db.tx(() => {
+        const now = Date.now(); db.run('INSERT INTO used_refresh (refresh_hash,grant_id,client_id,used_at) VALUES (?,?,?,?)', h, s.grant_id, s.client_id, now); db.run('UPDATE agent_sessions SET revoked_at=? WHERE id=?', now, s.id);
+        // A key that was sent twice has led to two pairs. A program goes on with one of them. If the other one is renewed as well, somebody else has it: that counts as a second use.
+        db.run('INSERT OR IGNORE INTO used_refresh (refresh_hash,grant_id,client_id,used_at,again) SELECT refresh_hash,grant_id,client_id,?,? FROM agent_sessions WHERE grant_id=? AND refresh_hash IS NOT NULL AND revoked_at IS NULL', now, RETRIES, s.grant_id); issue(s.grant_id, s.client_id);
+      });
     }
     bad('unsupported_grant_type');
   });
-  r.post('/oauth/revoke', form, (q, res) => { const h = digest((q.body as Record<string, string>)?.token ?? ''), s = db.get<{ grant_id: string }>('SELECT grant_id FROM agent_sessions WHERE token_hash=? OR refresh_hash=?', h, h); if (s) arena.revokeGrant(s.grant_id); cors(res).status(200).end(); });
+  r.post('/oauth/revoke', form, (q, res) => { const b = fields(q.body); cors(res); if (!b) return void res.status(400).json({ error: 'invalid_request' }); const h = digest(b.token ?? ''), s = db.get<{ grant_id: string }>('SELECT grant_id FROM agent_sessions WHERE token_hash=? OR refresh_hash=?', h, h); if (s) arena.revokeGrant(s.grant_id, 'left'); res.status(200).end(); });
   return r;
 }

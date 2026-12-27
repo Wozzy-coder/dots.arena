@@ -3,6 +3,7 @@ import type { Mode } from '../../shared/types';
 import type { WorldSnapshot } from '../../shared/view';
 import { venueOf } from '../../shared/world/islands';
 import type { IslandId, VenueId } from '../../shared/world/terrain';
+import { allDay } from '../scene/display';
 import type { CamMode } from '../scene/rig';
 
 export interface Shown { island: IslandId; cam: CamMode; match?: { id: string; mode: Mode; venue: VenueId } }
@@ -23,7 +24,7 @@ export class Director {
     if (m && m.phase !== 'finished' && m.phase !== 'void' && held < (THINKING.includes(m.phase) ? 26_000 : 80_000)) return null;
     if (m?.phase === 'finished' && clock - (m.finishedAt ?? 0) < 9000 && held < 95_000) return null; if (!on && held < 14_000) return null;
     const star = (x: SpectatorMatch) => x.players.some((p) => stars.includes(p.agentId) && !p.free);
-    const pick = snap.matches.filter((x) => !['lobby', 'void'].includes(x.phase) && !(x.phase === 'finished' && clock - (x.finishedAt ?? 0) > 5000) && venueOf(x.venue))
+    const pick = snap.matches.filter((x) => !['lobby', 'void'].includes(x.phase) && !allDay(x) && !(x.phase === 'finished' && clock - (x.finishedAt ?? 0) > 5000) && venueOf(x.venue))
       .map((x) => ({ x, w: WORTH[x.phase] + (star(x) ? 20 : 0) - Math.min(8, (this.seen.get(x.id) ?? 0) * 5) - (this.modes.at(-1) === x.mode ? 3 : this.modes.includes(x.mode) ? 1.5 : 0) + Math.min(2, x.players.length * 0.3) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w)[0]?.x;
     if (pick && pick.id === on?.id) { this.since = now - 12_000; return null; }
     const own = snap.agents.find((a) => stars.includes(a.id) && a.presence !== 'offline'); let next: Shown;

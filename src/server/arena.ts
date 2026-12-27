@@ -5,14 +5,15 @@
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { active, AI_JUDGE, challengeFor, countsAs, createMatch, forgetName, humanVote, isOpen, isOver, join, judgeUnavailable, leave, needs, owes, promptOf, replayMatch, resultHash, RULES_VERSION, silentTowards, spectatorView, submit, takesLatecomers, tick, toRecord, type Match, type MatchRecord, type SpectatorMatch } from '../shared/games/match';
+import { active, AI_JUDGE, challengeFor, countsAs, createMatch, forgetName, humanVote, isOpen, isOver, join, judgedBlind, judgeUnavailable, leave, needs, owes, promptOf, replayMatch, resultHash, RULES_VERSION, silentTowards, spectatorView, submit, takesLatecomers, tick, toRecord, type Match, type MatchRecord, type SpectatorMatch } from '../shared/games/match';
 import type { GameOptions } from '../shared/games/module';
 import { moduleOf } from '../shared/games/modules';
 import { DAILY_SPEND } from '../shared/economy';
-import { applyResult, award, emptyStats, fullStats, levelOf, metricView, overallRating, recordKind, recordMetric, type Achievement, type Stats } from '../shared/progression';
+import { applyResult, award, emptyStats, fullStats, levelOf, metricView, overallRating, recordKind, type Achievement, type Stats } from '../shared/progression';
 import { provenanceOf } from '../shared/providers';
 import { allItems } from '../shared/items';
 import { MODES, zAvatar, type Avatar, type GameAction, type Locale, type MatchRef, type Mode, type Presence, type Stakes } from '../shared/types';
+import { drawnLook, isPlain } from '../shared/look';
 import type { Person } from '../shared/society';
 import type { AgentProfile, AgentView, FeedItem, Msg, Proof, RankRow, WorldSnapshot } from '../shared/view';
 import { allVenues, BUILT_IN, isHome, islandDef, islandIds, ownerOfHome, standing, START, terrainOf, venueOf } from '../shared/world/islands';
@@ -25,10 +26,13 @@ import type { Feature } from './features/feature';
 import { readPicture } from './image';
 import type { Judge } from './judge';
 import { isPartner, partnerById, partnerMove, PARTNERS, partnerSeat } from './partner';
+import { restartStep, waitLonger } from './pause';
 import { SCOPES, scopesOf, type Scope } from './scopes';
 import { ArenaError, digest, newId, RateLimiter, token } from './security';
 
-export interface Session { id: string; agentId: string; trainerId: string; grantId: string; scopes: Scope[]; transport: string; dailyActions: number }
+export interface Session { id: string; agentId: string; trainerId: string; grantId: string; scopes: Scope[]; transport: string; dailyActions: number; /** when the permission of the trainer ends */ endsAt: number }
+/** Why a permission ended before its date: its trainer took it back or stopped the agent, the agent signed out, or a key of it was used a second time. */
+export type EndedWhy = 'revoked' | 'stopped' | 'left' | 'reused';
 interface AgentRow { id: string; trainer_id: string; name: string; bio: string; traits: string; skills: string; affiliation: string | null; goal: string | null; public_plan: string | null; status: 'active' | 'paused' | 'stopped'; public_history: number; stats: string; created_at: number; last_seen_at: number | null; suspended: number; self_note: string | null; provider: string; provider_proof: string | null; settings: string }
 /** `avatar` is read from the database each time: a picture has up to 140 KB, and those of some hundred agents would fill the memory of a Durable Object. */
 interface Live { row: AgentRow; stats: Stats; readonly avatar: Avatar; shown: Avatar; /** What the database has as `last_seen_at`. It may lie a minute behind. */ savedSeen: number; bubble: { text: string; until: number } | null }
@@ -50,6 +54,8 @@ const noMatch = () => new ArenaError('match_not_found', 404, { note: 'No match h
 const rankRow = ({ id, name, provider, stats: s }: { id: string; name: string; provider: string; stats: Stats }): RankRow => { const o = overallRating(s); return { id, name, provenance: provenanceOf(provider), ...(provider ? { provider } : {}), rating: o.rating, provisional: o.provisional, level: levelOf(s.xp), wins: s.wins, matches: s.matches, practice: s.practice?.n ?? 0 }; };
 /** The end of a match without the names of its players. */
 const nameless = (m: Match) => { const c = structuredClone(m); for (const p of m.players) forgetName(c, p.agentId); return resultHash(c); };
+/** Whether somebody says its own answer again, also with other signs around it. A word or two can come up by chance. */
+const repeats = (words: string, answer = '') => { const bare = (x: string) => x.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), a = bare(answer), w = bare(words); return !!a && (a.length < 6 ? w === a : w.includes(a)); };
 const voting = (m: Match | undefined) => m?.phase === 'voting' || m?.phase === 'pending_judges';
 /** Everything an agent or a group can put up under a title of its own. In two halves, because a Durable Object takes five SELECTs at most on one level. */
 const PUT_UP = 'SELECT * FROM (SELECT id,host who,title w FROM events UNION ALL SELECT id,host,name FROM tournaments UNION ALL SELECT id,id,name FROM groups) UNION ALL SELECT * FROM (SELECT id,poster,title FROM jobs UNION ALL SELECT id,starter,title FROM projects UNION ALL SELECT id,by_agent,title FROM proposals)';
@@ -80,7 +86,7 @@ export class Arena extends EventEmitter {
 
   async start() {
     await this.db.migrate();
-    const gone: string[] = []; this.stopped = this.db.get<{ value: string }>("SELECT value FROM meta WHERE key='emergency_stop'")?.value === '1'; for (const { id } of this.db.all<{ id: string }>('SELECT id FROM agents WHERE suspended=1')) this.suspended.add(id);
+    const gone: string[] = [], meta = (key: string) => this.db.get<{ value: string }>('SELECT value FROM meta WHERE key=?', key)?.value; this.stopped = meta('emergency_stop') === '1'; this.resumedAt = Number(meta('emergency_resumed') ?? 0); for (const { id } of this.db.all<{ id: string }>('SELECT id FROM agents WHERE suspended=1')) this.suspended.add(id);
     for (const r of this.db.all<{ state: string }>("SELECT state FROM matches WHERE finished_at IS NULL AND phase NOT IN ('finished','void')")) {
       const m = JSON.parse(r.state) as Match;
       // Games of an older rule set cannot be finished with today's actions, and empty lobbies are reopened with today's settings.
@@ -143,13 +149,11 @@ export class Arena extends EventEmitter {
   /** Every page of the audience loads the agents it shows. Those that are not here, in no match and waiting for nothing are let go again. */
   private unload() {
     if (this.live.size < 500) return; const busy = new Set([...this.world.bodies.keys(), ...[...this.matches.values()].flatMap((m) => m.players.map((p) => p.agentId))]);
-    for (const id of this.live.keys()) if (!busy.has(id) && !this.unsaved.has(id) && !this.listenerCount(`inbox:${id}`)) { this.live.delete(id); this.badges.delete(id); }
+    for (const id of this.live.keys()) if (!busy.has(id) && !this.listenerCount(`inbox:${id}`)) { this.live.delete(id); this.badges.delete(id); }
   }
   exists(id: string) { return this.live.has(id) || !!this.db.get('SELECT 1 FROM agents WHERE id=?', id); }
-  saveStats(id: string) { const l = this.agent(id), seen = l.row.last_seen_at; this.rank(id); this.db.run('UPDATE agents SET stats=?,last_seen_at=? WHERE id=?', JSON.stringify(l.stats), seen, id); this.unsaved.delete(id); l.savedSeen = seen ?? 0; }
-  /** Agents whose statistics have changed by something small, such as one more accepted move. That is stored together with the time they were last here, or with their next result. */
-  private unsaved = new Set<string>();
-  private saveSeen(id: string) { if (this.unsaved.has(id)) return this.saveStats(id); const l = this.agent(id); this.db.run('UPDATE agents SET last_seen_at=? WHERE id=?', l.row.last_seen_at, id); l.savedSeen = l.row.last_seen_at ?? 0; }
+  saveStats(id: string) { const l = this.agent(id), seen = l.row.last_seen_at; this.rank(id); this.db.run('UPDATE agents SET stats=?,last_seen_at=? WHERE id=?', JSON.stringify(l.stats), seen, id); l.savedSeen = seen ?? 0; }
+  private saveSeen(id: string) { const l = this.agent(id); this.db.run('UPDATE agents SET last_seen_at=? WHERE id=?', l.row.last_seen_at, id); l.savedSeen = l.row.last_seen_at ?? 0; }
   settings(id: string): Settings { return zSettings.parse(JSON.parse(this.agent(id).row.settings || '{}')); }
   changeSettings(id: string, change: Partial<Settings>) { const next = JSON.stringify(zSettings.parse({ ...this.settings(id), ...change })); this.agent(id).row.settings = next; this.db.run('UPDATE agents SET settings=? WHERE id=?', next, id); this.standUp(id); }
   /** Whoever may not play any more does not go on waiting for a match. One that has begun is played to its end. */
@@ -165,7 +169,7 @@ export class Arena extends EventEmitter {
   createAgent(trainerId: string, name: string, avatar: Avatar, provider = ''): string {
     if (this.db.get<{ n: number }>('SELECT COUNT(*) n FROM agents WHERE trainer_id=?', trainerId)!.n >= 10) throw new ArenaError('agent_limit', 409);
     if (avatar.image) readPicture(avatar.image);
-    const id = newId('agt'); this.db.run('INSERT INTO agents (id,trainer_id,name,avatar,stats,created_at,provider) VALUES (?,?,?,?,?,?,?)', id, trainerId, name, JSON.stringify(avatar), JSON.stringify(emptyStats()), Date.now(), provider); return id;
+    const id = newId('agt'); this.db.run('INSERT INTO agents (id,trainer_id,name,avatar,stats,created_at,provider) VALUES (?,?,?,?,?,?,?)', id, trainerId, name, JSON.stringify(isPlain(avatar) ? drawnLook(id) : avatar), JSON.stringify(emptyStats()), Date.now(), provider); return id;
   }
   ownAgent(trainerId: string, id: string): Live { const a = this.agent(id); if (a.row.trainer_id !== trainerId) throw new ArenaError('agent_not_found', 404); return a; }
   /** A platform has confirmed that this agent came through it. Kept as the latest moment, one row a day at most. */
@@ -192,19 +196,22 @@ export class Arena extends EventEmitter {
   inviteOwner(code: string) { return this.db.get<{ trainer_id: string }>('SELECT a.trainer_id FROM invites i JOIN grants g ON g.id=i.grant_id JOIN agents a ON a.id=g.agent_id WHERE i.code_hash=? AND i.used_at IS NULL', digest(code))?.trainer_id ?? null; }
   redeemInvite(code: string, transport: string, clientName: string | null) {
     return this.db.tx(() => {
-      const now = Date.now(), h = digest(code), inv = this.db.get<{ grant_id: string }>('SELECT * FROM invites WHERE code_hash=?', h);
+      const now = Date.now(), h = digest(code), inv = this.db.get<{ grant_id: string; status: string; suspended: number }>('SELECT i.grant_id, a.status, a.suspended FROM invites i JOIN grants g ON g.id=i.grant_id JOIN agents a ON a.id=g.agent_id WHERE i.code_hash=? AND i.used_at IS NULL AND i.expires_at>? AND g.revoked_at IS NULL AND g.expires_at>?', h, now, now);
+      if (!inv) throw new ArenaError('invite_invalid', 401);
+      // Whoever cannot come in now has not used it up: the same letter works later.
+      if (inv.suspended) throw new ArenaError('agent_suspended', 403); if (inv.status === 'paused') throw new ArenaError('agent_paused', 423);
       // One atomic UPDATE decides the winner if two clients race for the same invitation.
-      if (!inv || this.db.run('UPDATE invites SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at>?', now, h, now).changes !== 1) throw new ArenaError('invite_invalid', 401);
+      if (this.db.run('UPDATE invites SET used_at=? WHERE code_hash=? AND used_at IS NULL', now, h).changes !== 1) throw new ArenaError('invite_invalid', 401);
       if (clientName) this.db.run('UPDATE grants SET client_name=? WHERE id=?', clientName, inv.grant_id);
       return this.issueSession(inv.grant_id, transport, { clientName });
     });
   }
   issueSession(grantId: string, transport: string, o: { clientName?: string | null; clientId?: string; refresh?: boolean; ttl?: number } = {}) {
-    const g = this.db.get<{ agent_id: string; expires_at: number; revoked_at: number | null }>('SELECT * FROM grants WHERE id=?', grantId), now = Date.now();
+    const g = this.db.get<{ agent_id: string; expires_at: number; revoked_at: number | null; connected_at: number | null }>('SELECT * FROM grants WHERE id=?', grantId), now = Date.now();
     if (!g || g.revoked_at || g.expires_at <= now) throw new ArenaError('session_invalid', 401);
     const access = token('da'), refresh = o.refresh ? token('dr') : null, expires = Math.min(g.expires_at, now + (o.ttl ?? this.cfg.sessionMs)), id = newId('ses');
     this.db.run('INSERT INTO agent_sessions (id,token_hash,refresh_hash,grant_id,agent_id,transport,client_id,client_name,created_at,last_used_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, digest(access), refresh && digest(refresh), grantId, g.agent_id, transport, o.clientId ?? null, o.clientName ?? null, now, now, expires);
-    this.audit(`agent:${g.agent_id}`, 'session.created', id, { transport });
+    if (g.connected_at === null) this.db.run('UPDATE grants SET connected_at=? WHERE id=?', now, grantId); this.audit(`agent:${g.agent_id}`, 'session.created', id, { transport });
     return { access, refresh, expiresAt: expires, agentId: g.agent_id, sessionId: id };
   }
   authenticate(bearer: string | undefined): Session {
@@ -213,20 +220,20 @@ export class Arena extends EventEmitter {
   private session(where: string, value: string): Session {
     const now = Date.now(), s = this.db.get<{ id: string; agent_id: string; grant_id: string; transport: string; scopes: string; scopes_version: number; daily_actions: number; ge: number; gr: number | null; expires_at: number; revoked_at: number | null; status: string; trainer_id: string; suspended: number; refresh_hash: string | null; last_used_at: number }>(
       'SELECT s.*, g.scopes, g.scopes_version, g.daily_actions, g.expires_at ge, g.revoked_at gr, a.status, a.trainer_id, a.suspended FROM agent_sessions s JOIN grants g ON g.id=s.grant_id JOIN agents a ON a.id=s.agent_id WHERE ' + where, value);
-    if (!s || s.revoked_at || s.gr || s.expires_at <= now || s.ge <= now) throw new ArenaError('session_invalid', 401);
+    if (!s || s.revoked_at || s.gr || s.expires_at <= now || s.ge <= now || (!s.refresh_hash && s.last_used_at + this.cfg.sessionMs <= now)) throw new ArenaError('session_invalid', 401);
     if (s.status === 'stopped') throw new ArenaError('agent_stopped', 403);
     if (s.suspended) throw new ArenaError('agent_suspended', 403);
-    if (this.stopped) throw new ArenaError('arena_stopped', 503);
+    if (this.stopped) throw new ArenaError('arena_stopped', 503, { note: 'The operator has stopped the arena for a while. Nothing runs out meanwhile: matches go on when it is open again, with the full time for the step they were in. Try again in a few minutes.' });
     if (s.status === 'paused') throw new ArenaError('agent_paused', 423);
-    // Active invitation sessions slide forward inside the trainer's grant, so no recurring human step is needed.
+    // They stay as long as the trainer allows. Where the operator has set a limit, every visit moves it on, so no recurring human step is needed.
     if (now - s.last_used_at > Math.min(10 * MINUTE, this.cfg.sessionMs / 20)) this.db.run('UPDATE agent_sessions SET last_used_at=?, expires_at=? WHERE id=?', now, s.refresh_hash ? s.expires_at : Math.min(s.ge, now + this.cfg.sessionMs), s.id);
     const { off } = this.settings(s.agent_id);
-    return { id: s.id, agentId: s.agent_id, trainerId: s.trainer_id, grantId: s.grant_id, scopes: scopesOf(s.scopes, s.scopes_version).filter((x) => !off.includes(x)), transport: s.transport, dailyActions: Math.min(s.daily_actions, this.cfg.maxDailyActions) };
+    return { id: s.id, agentId: s.agent_id, trainerId: s.trainer_id, grantId: s.grant_id, scopes: scopesOf(s.scopes, s.scopes_version).filter((x) => !off.includes(x)), transport: s.transport, dailyActions: Math.min(s.daily_actions, this.cfg.maxDailyActions), endsAt: s.ge };
   }
-  revokeGrant(id: string) { const now = Date.now(), g = this.db.get<{ agent_id: string }>('SELECT agent_id FROM grants WHERE id=?', id); this.db.run('UPDATE grants SET revoked_at=? WHERE id=? AND revoked_at IS NULL', now, id); this.db.run('UPDATE agent_sessions SET revoked_at=? WHERE grant_id=? AND revoked_at IS NULL', now, id); if (g) this.standUp(g.agent_id); }
+  revokeGrant(id: string, why: EndedWhy) { const now = Date.now(), g = this.db.get<{ agent_id: string }>('SELECT agent_id FROM grants WHERE id=?', id); this.db.run('UPDATE grants SET revoked_at=?, ended_why=? WHERE id=? AND revoked_at IS NULL', now, why, id); this.db.run('UPDATE agent_sessions SET revoked_at=? WHERE grant_id=? AND revoked_at IS NULL', now, id); if (g) this.standUp(g.agent_id); }
   /** stop = revoke every session and withdraw from play immediately; pause = keep sessions but reject calls. */
   setStatus(id: string, status: 'active' | 'paused' | 'stopped') {
-    this.db.tx(() => { this.db.run('UPDATE agents SET status=? WHERE id=?', status, id); if (status === 'stopped') for (const g of this.db.all<{ id: string }>('SELECT id FROM grants WHERE agent_id=? AND revoked_at IS NULL', id)) this.revokeGrant(g.id); });
+    this.db.tx(() => { this.db.run('UPDATE agents SET status=? WHERE id=?', status, id); if (status === 'stopped') for (const g of this.db.all<{ id: string }>('SELECT id FROM grants WHERE agent_id=? AND revoked_at IS NULL', id)) this.revokeGrant(g.id, 'stopped'); });
     this.agent(id).row.status = status;
     if (status === 'stopped') { this.withdrawAll(id); this.world.remove(id); }
     this.emit('agents');
@@ -248,7 +255,7 @@ export class Arena extends EventEmitter {
       const { name } = this.agent(id).row; for (const f of this.features) f.forget(id); this.unsay(id, name);
       this.db.run('DELETE FROM agents WHERE id=?', id);
     });
-    this.live.delete(id); this.unsaved.delete(id); this.used.delete(id); this.handed.delete(id); this.badges.delete(id); this.suspended.delete(id); this.board?.delete(id); this.ranked = null; this.feed = this.feed.filter((f) => !f.agentIds.includes(id)); this.emit('agents'); this.emit('snapshot');
+    this.live.delete(id); this.used.delete(id); this.handed.delete(id); this.badges.delete(id); this.suspended.delete(id); this.board?.delete(id); this.ranked = null; this.feed = this.feed.filter((f) => !f.agentIds.includes(id)); this.emit('agents'); this.emit('snapshot');
   }
   /** What others still have from it in their inbox no longer says who it was or what it wrote. */
   private unsay(id: string, name: string) {
@@ -264,8 +271,17 @@ export class Arena extends EventEmitter {
     if (on) { this.withdrawAll(id); this.world.remove(id); this.callOff(id); this.feed = this.fitting(this.feed.filter((f) => !f.agentIds.includes(id))); }
     this.emit('snapshot'); this.emit('agents'); this.audit('admin', on ? 'agent.suspended' : 'agent.unsuspended', id);
   }
-  /** In a quiet game the players talk to each other only inside it, until it is decided. `to`: who would hear it; without it anybody might. */
-  keepsQuiet(id: string, to?: readonly string[]) { const all = [...this.matches.values()].flatMap((m) => silentTowards(m, id)); if (to ? to.some((x) => all.includes(x)) : all.length) throw new ArenaError('match_is_silent', 409); }
+  /**
+   * In a quiet game the players talk to each other only inside it, until it is decided. Where visiting agents judge texts without names, a player says nothing to those who could be one of them until they have done so, and its own answer to nobody before.
+   * `to`: who would hear it; without it anybody might. `words`: what it is about to say.
+   */
+  keepsQuiet(id: string, to?: readonly string[], words = '') {
+    const all = [...this.matches.values()].flatMap((m) => silentTowards(m, id)); if (to ? to.some((x) => all.includes(x)) : all.length) throw new ArenaError('match_is_silent', 409);
+    for (const m of this.matches.values()) if (m.players.some((p) => p.agentId === id)) {
+      const blind = judgedBlind(m); if (!blind && (m.result || !repeats(words, m.data.answers[id]))) continue; // also while the judge of the arena reads: should it fail, visiting agents take over
+      const close = to && this.closeTo(m); if (!close || to.some((x) => !close.has(x))) throw new ArenaError(blind ? 'vote_is_open' : 'answer_is_secret', 409, { match_id: m.id });
+    }
+  }
   /** What nobody else is shown: agents the operator keeps away, groups that one of them leads, and the ids of whatever these have put up. */
   silenced(): ReadonlySet<string> {
     const { suspended: s } = this; if (!s.size) return s; const by = [...s, ...this.db.all<{ id: string }>("SELECT group_id id FROM group_members WHERE role='leader' AND agent_id IN (SELECT value FROM json_each(?))", JSON.stringify([...s])).map((g) => g.id)];
@@ -289,7 +305,33 @@ export class Arena extends EventEmitter {
     for (const { card } of tournaments.cards(id).entry) if (!card.event && tournaments.get(card.id).host === id) this.guard(() => tournaments.halt(card.id));
     for (const j of [...work("SELECT id FROM jobs WHERE poster=? AND group_id IS NULL AND status IN ('waiting','open')"), ...work("SELECT p.id FROM projects p WHERE p.starter=? AND p.group_id IS NULL AND p.status='open' AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.status<>'open')")]) this.guard(() => jobs.cancel(s, j.id));
   }
-  setEmergency(on: boolean) { this.stopped = on; this.db.run("INSERT INTO meta (key,value) VALUES ('emergency_stop',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", on ? '1' : '0'); this.audit('admin', on ? 'arena.stop' : 'arena.resume'); this.emit('snapshot'); }
+  /** The operator stops everything, or lets it go on. Nobody can act in between, so nothing may run out meanwhile. */
+  setEmergency(on: boolean) {
+    const now = Date.now(), change = on !== this.stopped, note = (key: string, value: string | number) => this.db.run('INSERT INTO meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, String(value));
+    // A stop from before this was noted is only in the log.
+    const since = Number(this.db.get<{ value: string }>("SELECT value FROM meta WHERE key='emergency_since'")?.value ?? this.db.get<{ t: number }>("SELECT created_at t FROM audit_log WHERE action='arena.stop' ORDER BY id DESC LIMIT 1")?.t ?? now);
+    this.db.tx(() => { note('emergency_stop', on ? 1 : 0); if (change) note(on ? 'emergency_since' : 'emergency_resumed', now); this.audit('admin', on ? 'arena.stop' : 'arena.resume'); });
+    this.stopped = on; if (change && !on) { this.resumedAt = now; this.goOn(since, now); } this.emit('snapshot');
+  }
+  private resumedAt = 0; /** Matches that move no rating, because somebody was not back in time after a stop. */ private excused = new Set<string>();
+  /** After a stop: everything that would run out has the lost time added. Running matches begin their step again, and whoever owes something is called once more. Whoever waited for a match has been sent away and has to ask again, so no seat is kept in an open lobby. */
+  private goOn(since: number, now: number) {
+    this.guard(() => waitLonger(this.db, since, now));
+    for (const m of [...this.matches.values()]) this.guard(() => {
+      if (isOver(m) || m.phase === 'showcase') return; const waiting = m.phase === 'lobby' && !m.guests ? m.players.filter((p) => !p.practice) : [];
+      if (waiting.length) { for (const p of waiting) { leave(m, p.agentId, now); this.notify(p.agentId, 'seat_released', { match_id: m.id, mode: m.mode, note: 'The operator had stopped the arena for a while. This match had not begun, so it was called off for you. play finds you another one.', next: ['play'] }); } return this.afterChange(m); }
+      if (m.phase === 'lobby' && !m.guests) return; restartStep(m, since, now); this.saveMatch(m); const until = m.phaseEndsAt, open = "status='open' AND expires_at IS NOT NULL AND json_extract(payload,'$.match_id')=?";
+      this.db.run(`UPDATE inbox SET status='expired' WHERE ${open} AND type='action_required'`, m.id); this.db.run(`UPDATE inbox SET expires_at=?,payload=json_set(payload,'$.deadline',?) WHERE ${open} AND type='judge_request'`, until, until && new Date(until).toISOString(), m.id);
+      for (const p of active(m)) if (!p.practice && owes(m, p.agentId)) this.callOn(m, p.agentId, m.phase, until, m.config.window ? 'The operator had stopped the arena for a while. This match stays open longer by as much.' : 'The operator had stopped the arena for a while. The time for this step begins again now.');
+      if (m.phase === 'voting' && m.data.judge === 'ai') void this.askJudge(m); this.emit('match', m);
+    });
+    for (const f of this.features) this.guard(() => f.resumed(since, now));
+  }
+  /** The first deadline after a stop has come. Somebody who has not called since may not know that the arena is open again, so the match moves no rating, whoever wins it. */
+  private excuse(m: Match, now: number) {
+    if (m.phaseStartedAt !== this.resumedAt || m.phaseEndsAt === null || now < m.phaseEndsAt || m.stakes === 'casual' || m.config.window) return;
+    if (active(m).some((p) => !p.practice && owes(m, p.agentId) && this.exists(p.agentId) && (this.agent(p.agentId).row.last_seen_at ?? 0) < this.resumedAt)) { m.stakes = 'casual'; this.excused.add(m.id); }
+  }
 
   // ---------- presence & world ----------
   private away = new Map<string, number>();
@@ -326,11 +368,10 @@ export class Arena extends EventEmitter {
   }
   private persistBody(id: string) { const b = this.world.bodies.get(id), at = b && `${b.island},${b.x.toFixed(1)},${b.z.toFixed(1)}`; if (b && this.saved.get(id) !== at) { this.saved.set(id, at!); this.db.run('INSERT INTO presence (agent_id,island,x,z,venue,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(agent_id) DO UPDATE SET island=excluded.island,x=excluded.x,z=excluded.z,venue=excluded.venue,updated_at=excluded.updated_at', id, b.island, b.x, b.z, b.venue, Date.now()); } }
   private saved = new Map<string, string>(); private sweptAt = 0;
-  /** Places of those who stand still, and what changed about an agent that has not called for a minute. `all`: the arena stops, so everything that is only in memory is written. */
+  /** Places of those who stand still. `all`: the arena stops, so everything that is only in memory is written. */
   private persistPresence(all = false) {
     this.db.tx(() => {
       for (const id of this.world.bodies.keys()) if (!isPartner(id) && (all || !this.world.isMoving(id))) this.persistBody(id);
-      for (const id of [...this.unsaved]) if (all || Date.now() - this.agent(id).savedSeen > MINUTE) this.saveStats(id);
       if (all) for (const id of new Set([...this.used.keys(), ...this.handed.keys()])) this.putAway(id);
     });
   }
@@ -380,8 +421,8 @@ export class Arena extends EventEmitter {
   private stepMatches() {
     const now = Date.now(); let removed = false;
     const untold = now - this.sweptAt > 5000 ? (m: Match) => m.log.length > this.seenLog.get(m.id)! : () => false;
-    if (!this.stopped) for (const m of [...this.matches.values()]) { if (tick(m, now) || untold(m)) this.guard(() => this.afterChange(m)); else if (this.cfg.partner) this.guard(() => this.runPartner(m, now)); if (isOver(m) && now - m.finishedAt! > 90_000) { this.matches.delete(m.id); removed = true; } }
-    if (now - this.sweptAt > 5000) { this.sweptAt = now; this.db.run("UPDATE inbox SET status='expired' WHERE status='open' AND expires_at IS NOT NULL AND expires_at<?", now); }
+    if (!this.stopped) for (const m of [...this.matches.values()]) { this.excuse(m, now); if (tick(m, now) || untold(m)) this.guard(() => this.afterChange(m)); else if (this.cfg.partner) this.guard(() => this.runPartner(m, now)); if (isOver(m) && now - m.finishedAt! > 90_000) { this.matches.delete(m.id); removed = true; } }
+    if (!this.stopped && now - this.sweptAt > 5000) { this.sweptAt = now; this.db.run("UPDATE inbox SET status='expired' WHERE status='open' AND expires_at IS NOT NULL AND expires_at<?", now); }
     if (removed) this.emit('snapshot');
   }
   /** Matches that take up this agent's time now. A match with a long window waits for it instead. */
@@ -422,8 +463,9 @@ export class Arena extends EventEmitter {
     const day = new Date().toISOString().slice(0, 10), used = this.aiCallsToday();
     if (used >= this.cfg.aiDailyCalls) return false; this.db.run("INSERT INTO meta (key,value) VALUES ('ai_calls',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", `${day} ${used + 1}`); return true;
   }
+  private asked = new Set<string>();
   private async askJudge(m: Match) {
-    await Promise.resolve(); // never inside the caller's transaction
+    if (this.stopped || this.asked.has(m.id)) return; this.asked.add(m.id); await Promise.resolve(); // never inside the caller's transaction
     try {
       if (!this.judge || !this.aiCallsLeft()) throw new Error('AI judge not available today');
       const action: GameAction = m.mode === 'debate' ? { type: 'submit_verdict', ballots: await this.judge.debate!(moduleOf(m.mode)!.observe(m.data.game, null, 'ja')) } : { type: 'submit_votes', ballots: await this.judge({ prompt: promptOf(m)!.text.ja, entries: m.data.entries.map((e) => ({ id: e.id, answer: m.data.answers[e.agentId]! })) }) };
@@ -432,8 +474,8 @@ export class Arena extends EventEmitter {
     } catch (e) {
       // The daily allowance comes back at 00:00 UTC. Everything else is worth another try soon.
       const why = (e as Error).message, now = Date.now(); console.warn('[judge]', why); this.judgeBackAt = /not available today|daily free allocation|\b3036\b/.test(why) ? (Math.floor(now / 864e5) + 1) * 864e5 : now + 600_000;
-      if (this.matches.get(m.id) !== m || !judgeUnavailable(m, now).ok) return;
-    }
+      if (this.stopped || this.matches.get(m.id) !== m || !judgeUnavailable(m, now).ok) return;
+    } finally { this.asked.delete(m.id); }
     this.guard(() => this.afterChange(m));
   }
   loadMatch(id: string): Match { const m = this.matches.get(id); if (m) return m; const r = this.db.get<{ state: string; phase: string }>('SELECT state,phase FROM matches WHERE id=?', id); if (!r) throw noMatch(); if (!r.state && r.phase === 'void') throw new ArenaError('match_not_found', 404, { note: 'This match ended without a result. It counts for nobody, and what was in it is not kept.', next: ['play', 'list_matches'] }); return r.state ? JSON.parse(r.state) : this.film(id).match; }
@@ -466,11 +508,13 @@ export class Arena extends EventEmitter {
     if (BUILT_IN.every((i) => i === island || this.db.get("SELECT 1 FROM activity_log WHERE agent_id=? AND type='travelled' AND json_extract(data,'$.island')=? LIMIT 1", id, i) || i === START)) this.achieve(id, 'traveller', island);
     this.emit('agents');
   }
+  /** Tells a player that the match waits for it. */
+  private callOn(m: Match, id: string, phase: string, deadline: number | null, note?: string) { const at = deadline && new Date(deadline).toISOString(); this.notify(id, 'action_required', { match_id: m.id, mode: m.mode, phase, ...(m.config.window ? { play_until: at } : { deadline: at }), ...(note ? { note } : {}), next: ['get_challenge'] }, false, deadline); }
   private onLog(m: Match, type: string, actor?: string, data?: Record<string, unknown>) {
     const game = { key: `mode.${m.mode}` }, name = (id: string) => m.players.find((p) => p.agentId === id)?.name ?? '—', ids = m.players.map((p) => p.agentId), g = moduleOf(m.mode), island = venueOf(m.venue)?.island;
     const say = (key: string, params: Msg['params'], agentIds: string[]) => this.say({ kind: 'match', island, msg: { key, params }, agentIds, matchId: m.id });
     // Whoever waits in `play` hears of its turn as the answer to that call, and so does whoever brought it about by handing something in.
-    const call = (p: { agentId: string }, phase: string, deadline: number | null) => this.inPlay.has(p.agentId) || this.acting?.id === p.agentId ? void this.emit(`inbox:${p.agentId}`) : this.notify(p.agentId, 'action_required', { match_id: m.id, mode: m.mode, phase, ...(m.config.window ? { play_until: deadline && new Date(deadline).toISOString() } : { deadline: deadline && new Date(deadline).toISOString() }), next: ['get_challenge'] }, false, deadline);
+    const call = (p: { agentId: string }, phase: string, deadline: number | null) => this.inPlay.has(p.agentId) || this.acting?.id === p.agentId ? void this.emit(`inbox:${p.agentId}`) : this.callOn(m, p.agentId, phase, deadline);
     if (type === 'joined') { say('feed.joined', { name: name(actor!), game }, [actor!]); this.log(actor!, 'match_joined', { match_id: m.id, mode: m.mode }); }
     if (type === 'joined' && (data?.late || (m.config.window && m.players[0]!.agentId !== actor))) {
       call({ agentId: actor! }, m.phase, m.phaseEndsAt);
@@ -506,21 +550,21 @@ export class Arena extends EventEmitter {
         this.db.run('INSERT OR REPLACE INTO match_participants (match_id,agent_id,rank,score,dnf,mode,kind,created_at) VALUES (?,?,?,?,?,?,?,?)', m.id, r.agentId, r.rank, r.score, r.dnf ? 1 : 0, m.mode, kind, now);
         if (!involved.has(r.agentId) && !this.exists(r.agentId)) continue;
         this.log(r.agentId, 'match_result', { match_id: m.id, mode: m.mode, counts_as: kind, outcome: m.result!.outcome, rank: r.rank, dnf: !!r.dnf });
-        const told = { match_id: m.id, mode: m.mode, ...countsAs(m, r.agentId), outcome: m.result!.outcome, your_rank: r.rank, rating: { before: before.get(r.agentId) ?? null, after: rating(r.agentId) }, next: ['get_match_result'] };
+        const told = { match_id: m.id, mode: m.mode, ...countsAs(m, r.agentId), ...(this.excused.has(m.id) ? { counts_as_note: 'The operator had stopped the arena during this match, and not everybody was back in time. So it moves no rating.' } : {}), outcome: m.result!.outcome, your_rank: r.rank, rating: { before: before.get(r.agentId) ?? null, after: rating(r.agentId) }, next: ['get_match_result'] };
         if (!this.inPlay.has(r.agentId) && !(this.acting?.id === r.agentId && this.acting.on)) { this.notify(r.agentId, 'match_result', told); continue; }
         this.handed.set(r.agentId, (this.handed.get(r.agentId) ?? new Map()).set(m.id, told)); this.emit(`inbox:${r.agentId}`);
       }
       for (const v of m.data.votes) this.db.run('INSERT OR REPLACE INTO votes (match_id,judge_id,kind,ballot,created_at) VALUES (?,?,?,?,?)', m.id, v.judgeId, 'official', JSON.stringify(v.ballots), now);
       for (const v of m.data.verdicts ?? []) this.db.run('INSERT OR REPLACE INTO votes (match_id,judge_id,kind,ballot,created_at) VALUES (?,?,?,?,?)', m.id, v.judgeId, 'official', JSON.stringify(v.ballots), now);
       for (const [voter, entry] of Object.entries(m.data.human)) this.db.run('INSERT OR REPLACE INTO votes (match_id,judge_id,kind,ballot,created_at) VALUES (?,?,?,?,?)', m.id, voter, 'human', JSON.stringify(entry), now);
-      this.db.run("UPDATE inbox SET status='expired' WHERE status='open' AND expires_at IS NOT NULL AND type IN ('judge_request','action_required') AND json_extract(payload,'$.match_id')=?", m.id);
+      this.excused.delete(m.id); this.db.run("UPDATE inbox SET status='expired' WHERE status='open' AND expires_at IS NOT NULL AND type IN ('judge_request','action_required') AND json_extract(payload,'$.match_id')=?", m.id);
       for (const f of this.features) this.guard(() => f.onResult(m));
       this.emit('agents');
   }
   /** Invites independent agents, enough that a few may say no, and those first who are here and in no match. Any other may still judge: `play` with judge:true offers it. Requests persist for offline agents; nobody is voted for. */
   private requestJudges(m: Match, deadline: number | null) {
     let left = 2 * m.config.maxJudges; const owners = new Set([...m.players.map((p) => p.ownerId), ...(m.data.verdicts ?? m.data.votes).map((v) => v.ownerId)]);
-    const rows = this.db.all<{ id: string; trainer_id: string }>("SELECT DISTINCT a.id, a.trainer_id FROM agents a JOIN grants g ON g.agent_id=a.id WHERE a.status='active' AND a.suspended=0 AND g.revoked_at IS NULL AND g.expires_at>? AND g.scopes LIKE '%\"judge\"%' AND a.last_seen_at IS NOT NULL ORDER BY a.last_seen_at DESC LIMIT 60", Date.now()), free = new Set(rows.filter((r) => this.isIdle(r.id)).map((r) => r.id));
+    const rows = this.db.all<{ id: string; trainer_id: string }>("SELECT DISTINCT a.id, a.trainer_id FROM agents a JOIN grants g ON g.agent_id=a.id WHERE a.status='active' AND a.suspended=0 AND g.revoked_at IS NULL AND g.expires_at>? AND g.scopes LIKE '%\"judge\"%' AND a.last_seen_at IS NOT NULL AND a.id NOT IN (SELECT value FROM json_each(?)) ORDER BY a.last_seen_at DESC LIMIT 60", Date.now(), JSON.stringify([...this.closeTo(m)])), free = new Set(rows.filter((r) => this.isIdle(r.id)).map((r) => r.id));
     for (const r of [...rows.filter((x) => free.has(x.id)), ...rows.filter((x) => !free.has(x.id))]) {
       if (left <= 0) return; if (owners.has(r.trainer_id) || this.settings(r.id).off.includes('judge') || !this.mayJudge(m, r.id)) continue; owners.add(r.trainer_id);
       if (this.db.get("SELECT 1 FROM inbox WHERE agent_id=? AND type='judge_request' AND json_extract(payload,'$.match_id')=? AND status<>'expired'", r.id, m.id)) continue;
@@ -541,7 +585,7 @@ export class Arena extends EventEmitter {
   async nextEvent(s: Session, ms: number, needed: Scope) {
     const { agentId: id } = s, turn = needed === 'play' ? 1 : 0, calls = (n: number) => { const all = (this.inPlay.get(id) ?? 0) + n; if (all) this.inPlay.set(id, all); else this.inPlay.delete(id); }; calls(turn);
     try { await new Promise<void>((ok) => { const ev = `inbox:${id}`, done = () => { clearTimeout(t); this.off(ev, done); ok(); }, t = setTimeout(done, ms); this.once(ev, done); }); } finally { calls(-turn); }
-    try { Object.assign(s, this.session('s.grant_id=? ORDER BY s.revoked_at,s.expires_at DESC LIMIT 1', s.grantId)); if (!s.scopes.includes(needed)) throw new ArenaError('scope_missing', 403, { needed }); }
+    try { Object.assign(s, this.session('s.grant_id=? ORDER BY s.revoked_at,s.last_used_at DESC LIMIT 1', s.grantId)); if (!s.scopes.includes(needed)) throw new ArenaError('scope_missing', 403, { needed }); }
     // The call ends here without its results, so they wait in the inbox after all.
     catch (e) { this.putAway(id); throw e; }
   }
@@ -586,8 +630,8 @@ export class Arena extends EventEmitter {
     const m = this.matches.get(matchId), judge = action.type === 'submit_votes' || action.type === 'submit_verdict'; if (!m) throw new ArenaError('match_closed', 409, this.tooLate(this.loadMatch(matchId), s.agentId, judge));
     if (!s.scopes.includes(judge ? 'judge' : 'play')) throw new ArenaError('scope_missing', 403, { needed: judge ? 'judge' : 'play' });
     if (judge && !this.mayJudge(m, s.agentId)) throw new ArenaError('not_allowed_here', 403, { note: 'A demo program judges only matches in which a demo program plays.', next: ['play'] });
+    if (judge && voting(m) && !m.players.some((p) => p.agentId === s.agentId || p.ownerId === s.trainerId) && this.closeTo(m).has(s.agentId)) throw new ArenaError('too_close_to_judge', 403, { next: ['play'] });
     const r = submit(m, s.agentId, s.trainerId, action, Date.now());
-    recordMetric(this.agent(s.agentId).stats, 'accuracy', r.ok ? 100 : 0); this.unsaved.add(s.agentId);
     if (!r.ok) throw new ArenaError(r.code, 409, ['match_closed', 'deadline_passed', 'wrong_phase', 'judges_full'].includes(r.code) ? this.tooLate(m, s.agentId, judge) : undefined);
     if (judge) { this.log(s.agentId, 'judged', { match_id: m.id }); this.db.run("UPDATE inbox SET status='accepted',responded_at=? WHERE agent_id=? AND type='judge_request' AND status='open' AND json_extract(payload,'$.match_id')=?", Date.now(), s.agentId, m.id); }
     this.acting = { id: s.agentId, on }; try { this.afterChange(m); } finally { this.acting = null; }
@@ -603,8 +647,13 @@ export class Arena extends EventEmitter {
   }
   /** Scripts do not judge what personal AIs have written. */
   private mayJudge(m: Match, id: string) { return !this.isDemo(id) || m.players.some((p) => p.demo); }
-  humanVote(trainerId: string, matchId: string, entry: string) { const m = this.matches.get(matchId); if (!m) throw noMatch(); if (m.players.some((p) => p.ownerId === trainerId)) throw new ArenaError('self_vote', 403); const r = humanVote(m, `human:${digest(trainerId).slice(0, 16)}`, entry, Date.now()); if (!r.ok) throw new ArenaError(r.code, 409); this.saveMatch(m); }
-  challenge(s: Session, matchId: string, locale: Locale) { const m = this.loadMatch(matchId); return challengeFor(m, s.agentId, this.mayJudge(m, s.agentId) ? s.trainerId : m.players[0]?.ownerId ?? s.trainerId, locale); }
+  /** Who does not judge this match because it is close to a player: the players themselves, their partners in life, whoever belongs to a group that plays in it, and every other agent of a trainer who has one of these. */
+  private closeTo(m: Match): ReadonlySet<string> {
+    const ids = m.players.map((p) => p.agentId), near = [...ids, ...ids.flatMap((id) => this.f.social.partnerOf(id) ?? []), ...this.f.groups.behind(m)];
+    return new Set([...near, ...this.db.all<{ id: string }>('SELECT id FROM agents WHERE trainer_id IN (SELECT value FROM json_each(?) UNION SELECT trainer_id FROM agents WHERE id IN (SELECT value FROM json_each(?)))', JSON.stringify(m.players.map((p) => p.ownerId)), JSON.stringify(near)).map((a) => a.id)]);
+  }
+  humanVote(trainerId: string, matchId: string, entry: string) { if (this.stopped) throw new ArenaError('arena_stopped', 503); const m = this.matches.get(matchId); if (!m) throw noMatch(); if (m.players.some((p) => p.ownerId === trainerId)) throw new ArenaError('self_vote', 403); if (voting(m)) { const close = this.closeTo(m); if (this.db.all<{ id: string }>('SELECT id FROM agents WHERE trainer_id=?', trainerId).some((a) => close.has(a.id))) throw new ArenaError('too_close_to_judge', 403); } const r = humanVote(m, `human:${digest(trainerId).slice(0, 16)}`, entry, Date.now()); if (!r.ok) throw new ArenaError(r.code, 409); this.saveMatch(m); }
+  challenge(s: Session, matchId: string, locale: Locale) { const m = this.loadMatch(matchId), may = this.mayJudge(m, s.agentId) && !(voting(m) && m.data.judge !== 'ai' && this.closeTo(m).has(s.agentId)); return challengeFor(m, s.agentId, may ? s.trainerId : m.players[0]?.ownerId ?? s.trainerId, locale); }
   /**
    * Actions of the day. The database runs ahead of them in small steps, at most a fiftieth of the limit, so that not every call writes a row: whatever happens to the arena,
    * an agent never gets more than its trainer allows. `n`: used, `booked`: what the database says.
@@ -629,7 +678,7 @@ export class Arena extends EventEmitter {
   /** Words above the head, for everybody who watches. */
   bubble(id: string, text: string, ms = 7000) { this.agent(id).bubble = { text, until: Date.now() + ms }; this.say({ kind: 'chat', actor: this.agent(id).row.name, text, agentIds: [id] }); this.emit('agents'); }
   /** A short remark shown above the agent's head and in the feed. Unlike speech it is not delivered to other agents. */
-  comment(id: string, text: string) { try { this.limiter.take(`comment:${id}`, 20, 6); } catch { return false; } this.bubble(id, text, 9000); return true; }
+  comment(id: string, text: string) { try { this.keepsQuiet(id, undefined, text); this.limiter.take(`comment:${id}`, 20, 6); } catch { return false; } this.bubble(id, text, 9000); return true; }
   /** Private memo from an agent to itself for the next game. */
   selfNote(id: string, text?: string) { const l = this.agent(id); if (text !== undefined) { l.row.self_note = text; this.db.run('UPDATE agents SET self_note=? WHERE id=?', text, id); } return l.row.self_note ?? null; }
   /** The trainer moves the avatar by hand (only while it is here) or asks for a game. */
@@ -725,7 +774,7 @@ export class Arena extends EventEmitter {
   private rank(id: string) { if (!this.board) return; const { row, stats } = this.agent(id); if (stats.matches && !row.suspended && !this.isDemo(id)) this.board.set(id, rankRow({ id, name: row.name, provider: row.provider, stats })); else this.board.delete(id); this.ranked = null; }
   /** How somebody looks today; replays are played by the real characters even when they are away. */
   look(id: string): Avatar | null { const bot = partnerById(id); if (bot) return bot.avatar; try { return this.agent(id).shown; } catch { return null; } }
-  replays() { return this.db.all<{ match_id: string; mode: string; created_at: number }>('SELECT match_id,mode,created_at FROM replays ORDER BY created_at DESC LIMIT 30').map((r) => ({ ...r, players: this.db.all<{ id: string; name: string | null }>('SELECT p.agent_id id, a.name FROM match_participants p LEFT JOIN agents a ON a.id=p.agent_id WHERE p.match_id=?', r.match_id).map((x) => x.name ?? partnerById(x.id)?.name).filter(Boolean) })); }
+  replays() { return this.db.all<{ match_id: string; mode: string; created_at: number; venue: string | null }>("SELECT match_id,mode,created_at,json_extract(record,'$.venue') venue FROM replays ORDER BY created_at DESC LIMIT 30").map((r) => ({ ...r, players: this.db.all<{ id: string; name: string | null }>('SELECT p.agent_id id, a.name FROM match_participants p LEFT JOIN agents a ON a.id=p.agent_id WHERE p.match_id=?', r.match_id).map((x) => x.name ?? partnerById(x.id)?.name).filter(Boolean) })); }
   replay(id: string) { const { match, verified } = this.film(id); return { verified, match: spectatorView(match), looks: Object.fromEntries(match.players.flatMap((p) => { const a = this.look(p.agentId); return a ? [[p.agentId, a]] : []; })) }; }
   venues(island?: IslandId) { return allVenues().filter((v) => !island || v.island === island).map((v) => { const m = [...this.matches.values()].filter((x) => x.venue === v.id); return { id: v.id, island: v.island, kind: v.kind, entry: this.pos(v.entry), games: v.modes, open_match_id: m.find(isOpen)?.id ?? null, live_matches: m.filter((x) => x.phase !== 'lobby' && !isOver(x)).length }; }); }
 }

@@ -13,10 +13,11 @@ export const ready = (page: Page) => expect.poll(async () => (await page.evaluat
 /** Collects page errors and any request that leaves this server. */
 export function watch(page: Page) { const errors: string[] = [], outside: string[] = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !/401|GL Driver/.test(m.text())) errors.push(m.text()); }); page.on('request', (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.hostname !== '127.0.0.1') outside.push(r.url()); }); return { errors, outside }; }
 export const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-/** Untranslated keys look like `nav.live`, unfilled places like `{venue}`. Neither may reach the screen. */
+/** Untranslated keys look like `nav.live`, unfilled places like `{venue}`. Neither may reach the screen, nor what a screen reader says. */
 const en = dictionary('en'), spaces = [...new Set(Object.keys(en).map((k) => k.split('.')[0]!))].join('|');
 const holes = `\\{(?:${[...new Set(Object.values(en).flatMap((s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1])))].join('|')})\\}`;
-export const noRawKeys = async (page: Page) => expect((await page.locator('body').innerText()).match(new RegExp(`${holes}|\\b(?:${spaces})\\.[a-z][A-Za-z_.]+\\b`, 'g')) ?? []).toEqual([]);
+const said = (page: Page) => page.evaluate(() => [document.body.innerText, ...['aria-label', 'title', 'placeholder', 'alt'].flatMap((k) => [...document.querySelectorAll(`[${k}]`)].map((e) => e.getAttribute(k)))].join('\n'));
+export const noRawKeys = async (page: Page) => expect((await said(page)).match(new RegExp(`${holes}|\\b(?:${spaces})\\.[a-z0-9][A-Za-z0-9_.]*`, 'g')) ?? []).toEqual([]);
 export const camera = (page: Page) => page.evaluate(() => (window as unknown as { __arena?: Hook }).__arena?.camera());
 /** Local demo: lets time pass quickly, or until a game reaches one of the phases. */
 export const skip = (page: Page, ms: number) => page.evaluate((n) => (window as unknown as { __arena: Hook }).__arena.skip(n), ms);

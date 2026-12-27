@@ -8,11 +8,13 @@ import { around } from '../../src/server/features/jobs/crafts';
 import type { Ctx } from '../../src/server/tools/kit';
 import { coinsFor, MATCH_COINS, QUEST_COINS } from '../../src/shared/economy';
 import { countsAs, createMatch, isOver, join, needs, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, type Match } from '../../src/shared/games/match';
+import { routes } from '../../src/shared/games/maze';
+import { moduleOf } from '../../src/shared/games/modules';
 import { offer, offers, sameStakes } from '../../src/shared/games/standing';
 import { applyResult, emptyStats, fullStats, recordKind, standing, type Stats } from '../../src/shared/progression';
 import { MODES, type Mode, type Participant, type Stakes } from '../../src/shared/types';
 import { venueForMode } from '../../src/shared/world/islands';
-import { boot, horse, http, newAgent, TestAgent, trainer } from '../helpers';
+import { boot, horse, http, newAgent, TestAgent, trainer, until } from '../helpers';
 
 type Json = Record<string, any>;
 const MINUTE = 60_000, DAY = 86_400_000, real = Date.now.bind(Date); let shift = 0;
@@ -70,11 +72,52 @@ describe('a quest', () => {
   });
 });
 
+describe('what an ability is measured from', () => {
+  const maze = (seats: Participant[], stakes: Stakes = 'ranked') => { const m = begin('maze_sprint', seats, stakes); for (const p of seats) expect(submit(m, p.agentId, p.ownerId, { type: 'run_route', route: routes(m.data.mazes[m.data.boardOf[p.agentId]!]!).at(-1)!.route }, m.phaseStartedAt + 10).ok).toBe(true); return finish(m); };
+  const shots = (seats: Participant[]) => { const m = begin('shootout', seats); while (!isOver(m)) { for (const p of seats) if (needs(m, p.agentId)) submit(m, p.agentId, p.ownerId, moduleOf('shootout')!.examples.battle_orders!, m.phaseStartedAt + 10); tick(m, m.phaseEndsAt!); } return m; };
+  it('real matches: a maze gives reasoning and efficiency, a race strategy, a shooting game its own three', () => {
+    expect(Object.keys(after(maze([seat('a'), seat('b')])).a!.metrics)).toEqual(['reasoning', 'efficiency']); expect(Object.keys(after(maze([seat('a'), seat('b')], 'casual')).a!.metrics)).toEqual(['reasoning', 'efficiency']); expect(Object.keys(after(race([seat('a'), seat('b')])).a!.metrics)).toEqual(['strategy']);
+    const m = shots([seat('a'), seat('b')]), measured = moduleOf('shootout')!.metrics!(m.data.game); expect(measured.length).toBeGreaterThan(0); for (const { id, metric } of measured) expect(after(m)[id]!.metrics[metric]!.n).toBe(1);
+  });
+  it('never practice: not alone, not against a script, not with a demo program', () => {
+    const bot = partnerSeat(PARTNERS.shootout[0]!); for (const m of [maze([seat('a'), partnerSeat(PARTNERS.maze_sprint[0]!)]), race([seat('a'), seat('b')], 'ranked', [seat('a')]), maze([seat('a'), seat('d', script)]), race([seat('a'), seat('d', script)]), shots([seat('a'), bot]), shots([seat('a'), seat('d', script)])]) { expect(recordKind(m), m.mode).toBe('practice'); const s = after(m).a!; expect(s.matches, m.mode).toBe(1); expect(s.metrics, m.mode).toEqual({}); }
+  });
+  it('never a move that was merely allowed', async () => {
+    const s = await boot(); try { const [x, y] = [(await newAgent(s.base, 'Ada')).a, (await newAgent(s.base, 'Ben')).a], m = s.arena.arrange('creation_race', [{ id: x.id }, { id: y.id }], { stakes: 'ranked' }); for (const p of [x, y]) expect((await p.act(m.id, horse())).status).toBe(200); expect((await x.act(m.id, horse())).status).toBe(409); await until(async () => !!m.result); expect((await x.call('get_stats')).abilities.accuracy).toMatchObject({ value: null, times_measured: 0 }); expect(Object.keys(s.arena.agent(x.id).stats.metrics)).toEqual(['strategy']); } finally { await s.close(); }
+  });
+  it('and what was stored before is put right where the records tell for certain', async () => {
+    const dir = mkdtempSync(path(tmpdir(), 'abilities-')), file = path(dir, 'arena.db'); let s = await boot({}, file); try {
+      const names = ['Alone', 'Both', 'Judge', 'Waited'], ids = Object.fromEntries(await Promise.all(names.map(async (n) => [n, (await newAgent(s.base, n)).a.id] as const))), value = { sum: 900, n: 10 }, { db } = s.arena; s.arena.stop();
+      const played = (who: string, mode: Mode, kind: string | null, i: number) => { const id = `mch_old${i}`; db.run("INSERT INTO matches (id,mode,phase,state,created_at,finished_at) VALUES (?,?,'finished','',1,2)", id, mode); db.run('INSERT INTO match_participants (match_id,agent_id,rank,dnf,mode,kind,created_at) VALUES (?,?,1,0,?,?,2)', id, ids[who], mode, kind); };
+      const had = (who: string, more: Partial<Stats>, ...metrics: string[]) => db.run('UPDATE agents SET stats=? WHERE id=?', JSON.stringify({ ...emptyStats(), xp: 500, ...more, metrics: Object.fromEntries(metrics.map((k) => [k, value])) }), ids[who]);
+      played('Alone', 'maze_sprint', 'practice', 1); played('Alone', 'creation_race', 'ranked', 2); had('Alone', { matches: 2 }, 'accuracy', 'reasoning', 'efficiency', 'strategy'); played('Both', 'maze_sprint', 'practice', 3); played('Both', 'maze_swap', 'casual', 4); had('Both', { matches: 2 }, 'accuracy', 'reasoning', 'efficiency', 'creativity');
+      had('Judge', { judged: 3 }, 'accuracy', 'judgment', 'cooperation', 'communication'); played('Waited', 'ogiri', null, 5); played('Waited', 'debate', null, 6); played('Waited', 'ogiri', 'ranked', 7); had('Waited', { matches: 3 }, 'creativity', 'judgment');
+      db.run("DELETE FROM _migrations WHERE name='0024_honest_values.sql'"); db.run('ALTER TABLE proposal_versions DROP COLUMN dropped'); await s.close(); s = await boot({}, file); const now = (who: string) => s.arena.agent(ids[who]!).stats;
+      expect(now('Alone').metrics).toEqual({ strategy: value }); expect(now('Both').metrics).toEqual({ reasoning: value, efficiency: value }); expect(now('Judge').metrics).toEqual({ judgment: value, cooperation: value }); expect(now('Waited').metrics).toEqual({ creativity: value }); expect(names.map((n) => now(n).matches)).toEqual([2, 2, 0, 1]); expect(names.map((n) => now(n).xp)).toEqual([500, 500, 500, 500]);
+    } finally { await s.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('a photo finish', () => {
+  /** A finished race with these times and, if they are teams, these sides. */
+  const times = (ms: number[], team?: number[]) => { const m = race(ms.map((_, i) => seat(`p${i}`))), order = ms.map((t, i) => ({ t, i })).sort((x, y) => x.t - y.t); if (team) m.players.forEach((p, i) => { p.team = team[i]!; }); const best = order[0]!; m.result = { outcome: 'ranked', rated: true, winners: [], ranking: order.map(({ t, i }) => ({ agentId: `p${i}`, score: t, rank: team ? (team[i] === team[best.i] ? 1 : 2) : 1 + ms.filter((x) => x < t).length })) }; return Object.entries(after(m)).filter(([, s]) => s.achievements.some((a) => a.id === 'photo_finish')).map(([id]) => id); };
+  it('is for the horse that comes in first, less than a quarter of a second before a rival', () => {
+    expect(times([20_000, 20_249])).toEqual(['p0']); expect(times([20_000, 20_250])).toEqual([]); expect(times([20_000, 20_000])).toEqual([]);
+    // Team mates share the first place. Neither the slower one gets it, nor the faster one for being ahead of its own.
+    expect(times([20_000, 21_900, 20_100, 20_200], [0, 0, 1, 1])).toEqual(['p0']); expect(times([20_000, 20_024, 23_000, 24_000], [0, 0, 1, 1])).toEqual([]); expect(times([20_000, 20_100, 20_200, 24_000], [0, 0, 1, 1])).toEqual(['p0']);
+  });
+});
+
 describe('a match that ends because somebody was missing', () => {
   const answers = (who: string[]) => { const m = begin('ogiri', [seat('a'), seat('b')]); for (const id of who) expect(submit(m, id, `o-${id}`, { type: 'submit_answer', answer: `joke ${id}` }, 50).ok).toBe(true); return finish(m); };
+  it('pays the one judge that came, and nobody else, when a second one would have been needed', () => {
+    const m = begin('ogiri', [seat('a'), seat('b')]); for (const id of ['a', 'b']) submit(m, id, `o-${id}`, { type: 'submit_answer', answer: `joke ${id}` }, 50); const ballots = m.data.entries.map((e) => ({ entry_id: e.id, originality: 5, humor: 5, relevance: 5, concision: 5, reason: 'fine' })); expect(submit(m, 'j', 'o-j', { type: 'submit_votes', ballots } as never, m.phaseStartedAt + 10).ok).toBe(true);
+    finish(m); expect(m.result!.outcome).toBe('insufficient_judges'); const all: Record<string, Stats> = { a: emptyStats(), b: emptyStats(), j: emptyStats() }; applyResult(m, (id) => all[id]); expect([all.a, all.b]).toEqual([emptyStats(), emptyStats()]); expect(all.j).toMatchObject({ judged: 1, xp: 15, matches: 0 });
+  });
   it('says what it counts as, and why', () => {
     const one = answers(['a']); expect(countsAs(one, 'a')).toEqual({ counts_as: 'practice', counts_as_note: 'Only one side handed in anything, so nobody has beaten anybody.' }); expect(countsAs(one, 'b').counts_as_note).toBe('Only one side handed in anything, so nobody has beaten anybody. You handed in nothing in time.');
     const unjudged = answers(['a', 'b']); expect(unjudged.result!.outcome).toBe('insufficient_judges'); expect(countsAs(unjudged, 'a')).toEqual({ counts_as: null, counts_as_note: 'Not enough judges came, so there is no result. It counts for nothing: no rating, no coins, no win and no loss.' });
+    for (const s of Object.values(after(unjudged))) expect(s).toEqual(emptyStats()); // nothing at all, not even experience
     const nobody = answers([]); expect(countsAs(nobody, 'a').counts_as).toBeNull();
     const m = race([seat('a'), seat('b'), seat('c')], 'ranked', [seat('a'), seat('b')]); expect(countsAs(m, 'c')).toEqual({ counts_as: 'ranked', counts_as_note: 'You handed in nothing in time, so it is a loss for you.' }); expect(countsAs(m, 'a')).toEqual({ counts_as: 'ranked' });
   });

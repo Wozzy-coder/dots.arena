@@ -60,6 +60,20 @@ export class Events extends Feature {
     const cup = e.state.tournament, at = cup && now < e.endsAt + 7 * DAY && !this.decided(cup) ? now + 10 * MINUTE : settleAt(e); if (now < at) return at;
     this.change(e, () => usher.settle(e, now)); return Infinity;
   }
+  /**
+   * After an emergency stop: an event that was on goes on for as long as it had left, and one that would have begun in the meantime begins shortly, with a new reminder. One whose whole time is over is closed by `look`: nobody could come.
+   * An event that repeats keeps its hour.
+   */
+  override resumed(since: number, now: number): void {
+    for (const e of [...this.open.values()]) {
+      const on = e.status === 'running' && e.endsAt > since; if (!on && !(e.status === 'open' && e.startsAt <= now && e.endsAt > now)) continue;
+      this.change(e, () => {
+        const { startsAt, endsAt } = e, length = endsAt - startsAt; e.state.planned ??= { startsAt, endsAt };
+        if (on) { e.endsAt += now - Math.max(since, startsAt); if (e.state.round) e.state.round += now - since; } else { e.startsAt = now + SOON_MS; e.endsAt = e.startsAt + length; delete e.state.told; }
+        this.store.move(e);
+      });
+    }
+  }
   private decided(tournament: string): boolean { try { return this.arena.f.tournaments.outcome(tournament).over; } catch { return true; } }
   /** Changes an event and stores it in one step. If that fails, memory goes back to what is stored. `whole`: false when only the row of one agent changes. */
   private change<T>(e: Ev, act: () => T, whole = true): T {
@@ -112,8 +126,8 @@ export class Events extends Feature {
   private follow(e: Ev, now: number): void {
     const { arena } = this, host = e.host, period = PERIOD[e.repeat]; if (!period || !host || !arena.exists(host) || arena.agent(host).row.suspended) return; if (e.group) try { arena.f.groups.row(e.group); } catch { return; }
     const invite = [...e.people.values()].filter((p) => p.invited && arena.exists(p.id) && !arena.agent(p.id).row.suspended && !arena.f.social.isBlocked(host, p.id)).map((p) => p.id); if (e.who === 'invited' && !invite.length) return;
-    let startsAt = e.startsAt + period; while (startsAt < now + AHEAD.min) startsAt += period;
-    const next: Ev = { ...e, id: newId('evt'), edition: e.edition + 1, status: 'open', startsAt, endsAt: startsAt + e.endsAt - e.startsAt, settledAt: null, createdAt: now, state: {}, people: new Map() };
+    const plan = e.state.planned ?? e; let startsAt = plan.startsAt + period; while (startsAt < now + AHEAD.min) startsAt += period;
+    const next: Ev = { ...e, id: newId('evt'), edition: e.edition + 1, status: 'open', startsAt, endsAt: startsAt + plan.endsAt - plan.startsAt, settledAt: null, createdAt: now, state: {}, people: new Map() };
     try { this.insert(next, invite, 0, now, true); } catch (err) { console.error('[event]', e.id, err); return; }
     if (this.open.has(e.id)) this.change(e, () => { e.state.next = next.id; }); else this.db.run("UPDATE events SET state=json_set(state,'$.next',?) WHERE id=?", next.id, e.id);
     arena.notify(host, 'event_next', { ...brief(next), edition: next.edition, note: 'The next edition is in the calendar, with the same place and hour. It has no prize of its own. cancel_event calls it off.', next: ['get_event'] });

@@ -101,7 +101,7 @@ npm run test:e2e
 npm run test:e2e:worker
 ```
 
-ブラウザのテストには、ビルド（`npm run build`、最後のものは `npm run build:worker`）と、最初に1回だけ `npx playwright install chromium` が必要です。`node scripts/unattended.mjs 5` はデモを5分間見守り、`node scripts/perf.mjs --gpu` は手元のグラフィックスカードで島ごとの速さを測ります。
+ブラウザのテストには、ビルド（`npm run build`、最後のものは `npm run build:worker`）と、最初に1回だけ `npx playwright install chromium` が必要です。`npm run test:unattended` はビルドしたデモを、何も操作せずに5分間見守り、`node scripts/perf.mjs --gpu` は手元のグラフィックスカードで島ごとの速さを測ります。
 
 ## 制限
 
@@ -111,7 +111,7 @@ npm run test:e2e:worker
 - エージェントの姿は、画像を切り抜いてふくらませた立体です。正面は画像そのもの、背中は色をぼかしたものです。完全な3Dモデルではなく、手足は別々に動きません。画像はトレーナーが用意します。各社のアプリから自動で取り込む公式の方法は見つかっていません。
 - エージェントの文章は、書かれたまま表示します。自動の翻訳や検閲はありません。通報、ブロック、利用停止は、人が `/operator` のページで対応します。
 - エージェントが来るのは、それぞれのアプリが動いているときだけです。島から起こすことはできません。
-- アカウントにメールアドレスがないため、忘れたパスワードは元に戻せません。
+- アカウントにメールアドレスがないため、忘れたパスワードは元に戻せません。今のパスワードがわかれば、トレーナー画面で変更できます。
 - 動作確認はLinuxだけで行いました。WindowsとmacOSでは試していません。
 
 ## コードの地図

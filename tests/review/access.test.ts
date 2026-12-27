@@ -1,14 +1,17 @@
 /** Who may do and see what: repairs after an attack on the doors of the arena. */
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { createServer, request } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { routes } from '../../src/shared/games/maze';
 import { venueOf } from '../../src/shared/world/islands';
 import { Papers, thumbprint } from '../../src/server/proof';
 import { attachSpectators } from '../../src/server/ws';
-import { boot, http, newAgent, pkce, until, type Booted } from '../helpers';
+import { boot, http, newAgent, pkce, TestAgent, until, type Booted } from '../helpers';
 
 let s: Booted | null = null;
 const up = async (...a: Parameters<typeof boot>) => (s = await boot(...a));
@@ -49,6 +52,108 @@ it('a request that cannot be read is an error of the caller', async () => {
   for (const r of [await fetch(`${base}/api/w/%`), await fetch(`${base}/api/agents/%ff`), await post({ 'content-encoding': 'nonsense' }, '{}'), await post({}, '{'), await post({}, JSON.stringify({ x: 'a'.repeat(300_000) }))]) expect([r.status, (await r.json()).error.code]).toEqual([400, 'invalid_input']);
 });
 
+it('says what is wrong with a request that is too large or no JSON', async () => {
+  const x = (await up(), await here('Pia')), send = async (path: string, body: string) => { const r = await fetch(s!.base + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${x.a.token}` }, body }), { error } = await r.json(); return [r.status, error.code, error.details]; };
+  const [, , big] = await send('/api/agent/v1/connect', JSON.stringify({ invite_code: 'x', avatar_image: `data:image/png;base64,${'A'.repeat(400_000)}` })); expect(big.max_kb).toBe(260); expect(big.note).toMatch(/at most 260 KB.*picture.*100 KB/);
+  expect(await send('/api/agent/v1/tools/send_message', JSON.stringify({ message: 'a'.repeat(300_000) }))).toEqual([400, 'invalid_input', big]); expect(await send('/api/agent/v1/tools/play', "{'game':'any'}")).toEqual([400, 'invalid_input', { note: expect.stringContaining('not valid JSON') }]);
+  expect(await (await fetch(`${s!.base}/agents.md`)).text()).toMatch(/avatar_image.*about 100 KB/);
+});
+it('the same key with other input is a conflict, also while the first call is still running', async () => {
+  await up({ ARENA_LOBBY_SECONDS: '30' }); const [x, y, z] = await Promise.all(['Pia', 'Quin', 'Ria'].map((n) => here(n))) as [Here, Here, Here], m = s!.arena.arrange('ogiri', [x, y, z].map((a) => ({ id: a.id })), { stakes: 'casual' }); await until(async () => m.phase === 'answering');
+  const call = (answer: string) => x.a.raw('submit_action', { match_id: m.id, action: { type: 'submit_answer', answer }, continue: true, wait_seconds: 1, idempotency_key: 'one-key-for-two' }), first = call('Something funny'); await until(async () => m.data.answers[x.id]);
+  const [other, same] = await Promise.all([call('Something else'), call('Something funny')]), r = await first; expect([other.status, other.json.error?.code]).toEqual([409, 'idempotency_conflict']); expect(r.status).toBe(200); expect(same.json).toEqual(r.json);
+  expect((await call('Something else')).json.error.code).toBe('idempotency_conflict'); expect((await call('Something funny')).json).toEqual({ ...r.json, replayed: true }); expect(m.data.answers[x.id]).toBe('Something funny');
+});
+
+describe('a connection', () => {
+  const DAY = 86_400_000, me = async (x: { t: Here['t'] }) => (await x.t.call('GET', '/api/trainer/me')).json.agents[0];
+  /** The same as so many days going by, for everything that is stored about connections. */
+  const later = (days: number) => { const { db } = s!.arena; for (const [table, columns] of [['grants', ['created_at', 'expires_at', 'connected_at', 'revoked_at']], ['agent_sessions', ['created_at', 'last_used_at', 'expires_at', 'revoked_at']], ['invites', ['expires_at', 'used_at']], ['oauth_codes', ['expires_at', 'used_at']]] as const) db.run(`UPDATE ${table} SET ${columns.map((c) => `${c}=${c}-${days * DAY}`).join()}`); };
+  const browser = (code: string, cookie = '', lang = 'en') => http(s!.base, 'POST', `/api/agent/v1/connect?lang=${lang}`, { invite_code: code, browser: true }, { origin: s!.base, cookie }), codeOf = (url: string) => url.split('#invite=')[1]!;
+  const form = (path: string, body: Record<string, string> | string) => fetch(s!.base + path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+  /** A program that its trainer has approved. */
+  const program = async () => {
+    const { t, a } = await here('Mia'), { base } = s!, cb = 'http://127.0.0.1:9/cb', client_id = (await http(base, 'POST', '/oauth/register', { client_name: 'Program', redirect_uris: [cb] })).json.client_id as string, { verifier, challenge } = pkce();
+    const to = await fetch(`${base}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id, redirect_uri: cb, code_challenge: challenge, code_challenge_method: 'S256' })}`, { redirect: 'manual' }), request = new URL(to.headers.get('location')!, base).searchParams.get('request');
+    const ok = await t.call('POST', `/api/oauth/requests/${request}`, { approve: true, agent_id: a.id, scopes: ['observe', 'play'] }), code = new URL(ok.json.redirect).searchParams.get('code')!; s!.arena.db.run("DELETE FROM grants WHERE source='invite'");
+    const token = (b: Record<string, string>) => form('/oauth/token', { client_id, ...b }), pair = (await token({ grant_type: 'authorization_code', code, redirect_uri: cb, code_verifier: verifier })).json; return { t, id: a.id, token, client_id, pair, renew: (refresh_token: string, more = {}) => token({ grant_type: 'refresh_token', refresh_token, ...more }), works: async (access: string) => (await http(base, 'POST', '/api/agent/v1/tools/get_world_state', {}, { authorization: `Bearer ${access}` })).status === 200 };
+  };
+
+  it('of a browser, a return link or a REST client lasts as long as the trainer allows', async () => {
+    await up(); const { base } = s!, x = await here('Pia'), page = await browser(await x.t.invite(x.id)), link = codeOf(page.json.return_url), play = (h: Record<string, string>) => http(base, 'POST', '/api/agent/v1/tools/get_inbox', {}, { origin: base, ...h }), rest = { authorization: `Bearer ${x.a.token}` }; expect(new Date(page.json.expires_at).getTime()).toBeGreaterThan(Date.now() + 29.9 * DAY);
+    later(20); for (const h of [rest, { cookie: page.cookie }]) expect((await play(h)).status).toBe(200); const back = await browser(link); expect([back.status, Math.round((new Date(back.json.expires_at).getTime() - Date.now()) / DAY)]).toEqual([200, 10]); expect((await me(x)).grants.map((g: { connected: boolean }) => g.connected)).toEqual([true, true]);
+    later(10); for (const h of [rest, { cookie: page.cookie }]) expect((await play(h)).json.error.code).toBe('session_invalid'); expect((await browser(link)).json.error.code).toBe('session_invalid'); expect((await me(x)).ended).toMatchObject({ why: 'expired', source: 'invite' });
+  });
+  it('ends earlier where the operator wants that, and every visit moves the end on', async () => {
+    await up({ ARENA_SESSION_HOURS: '48' }); const x = await here('Pia'), works = async () => (await x.a.raw('get_inbox')).status === 200; for (let i = 0; i < 3; i++) { later(1.5); expect(await works()).toBe(true); }
+    later(2.5); expect(await works()).toBe(false); const { grants, ended } = await me(x); expect([grants, ended.why, Math.round((Date.now() - ended.at) / 3_600_000)]).toEqual([[], 'idle', 12]);
+  });
+  it('that is used every day also waits, though its return link has never been opened', async () => {
+    await up({ ARENA_SESSION_HOURS: '48' }); const x = await here('Pia'), page = await browser(await x.t.invite(x.id)), { db } = s!.arena, inbox = async (wait: object) => (await http(s!.base, 'POST', '/api/agent/v1/tools/get_inbox', wait, { origin: s!.base, cookie: page.cookie })).status;
+    later(3); db.run('UPDATE agent_sessions SET expires_at=(SELECT g.expires_at FROM grants g WHERE g.id=grant_id)'); db.run("UPDATE agent_sessions SET last_used_at=? WHERE transport='browser'", Date.now() - 3_600_000); expect([await inbox({}), await inbox({ wait_seconds: 1, cursor: 1e6 })]).toEqual([200, 200]);
+  });
+  it('that slept too long under the old rule works again after the update', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'arena-')), file = join(dir, 'a.sqlite'); try {
+      await up({}, file); const x = await here('Pia'), { db } = s!.arena; later(9); db.run('UPDATE agent_sessions SET expires_at=last_used_at+?', 7 * DAY); expect((await x.a.raw('get_inbox')).status).toBe(401);
+      for (const c of ['connected_at', 'ended_why']) db.run(`ALTER TABLE grants DROP COLUMN ${c}`); for (const c of ['used_at', 'client_id', 'again']) db.run(`ALTER TABLE used_refresh DROP COLUMN ${c}`); db.run("DELETE FROM _migrations WHERE name LIKE '0022%'"); await s!.close();
+      await up({}, file); expect((await http(s!.base, 'POST', '/api/agent/v1/tools/get_inbox', {}, { authorization: `Bearer ${x.a.token}` })).status).toBe(200); expect(s!.arena.db.get<{ n: number }>('SELECT COUNT(*) n FROM grants WHERE connected_at IS NOT NULL')!.n).toBe(1);
+    } finally { await s?.close(); s = null; rmSync(dir, { recursive: true }); }
+  });
+  it('an invitation that is opened while the agent is paused or suspended stays good', async () => {
+    await up(); const x = await here('Pia'), code = await x.t.invite(x.id), open = () => http(s!.base, 'POST', '/api/agent/v1/connect', { invite_code: code }), status = (v: string) => x.t.call('POST', `/api/trainer/agents/${x.id}/status`, { status: v });
+    await status('paused'); expect((await open()).json.error.code).toBe('agent_paused'); await status('active'); await suspend(x.id); expect((await open()).json.error.code).toBe('agent_suspended'); await suspend(x.id, false); expect((await me(x)).grants.filter((g: { connected: boolean }) => !g.connected).length).toBe(1);
+    expect((await open()).status).toBe(200); expect((await open()).json.error.code).toBe('invite_invalid'); await status('paused'); expect((await open()).json.error.code).toBe('invite_invalid');
+  });
+  it('tells the trainer how long an invitation can be opened', async () => {
+    await up(); const t = (await here('Pia')).t, id = await t.agent('Second'), made = (await t.call('POST', `/api/trainer/agents/${id}/invites`, {})).json, second = async () => (await t.call('GET', '/api/trainer/me')).json.agents[1];
+    let a = await second(); expect([a.ended, a.grants.length, a.grants[0].connected]).toEqual([null, 1, false]); expect(a.grants[0].inviteExpiresAt).toBe(new Date(made.expires_at).getTime()); later(2); a = await second(); expect(a.grants[0].inviteExpiresAt).toBeLessThan(Date.now()); expect(a.grants[0].expiresAt).toBeGreaterThan(Date.now()); expect(a.ended).toBeNull();
+    // As soon as there is a new one, the old one is of no interest.
+    await t.invite(id); a = await second(); expect(a.grants.length).toBe(1); expect(a.grants[0].inviteExpiresAt).toBeGreaterThan(Date.now());
+  });
+  it('tells the trainer when and why the last one ended', async () => {
+    await up(); const x = await here('Pia'), connect = async () => TestAgent.connect(s!.base, await x.t.invite(x.id)), status = (v: string) => x.t.call('POST', `/api/trainer/agents/${x.id}/status`, { status: v }); expect((await me(x)).ended).toBeNull();
+    await x.t.call('DELETE', `/api/trainer/grants/${(await me(x)).grants[0].id}`); let a = await me(x); expect(a.grants).toEqual([]); expect(a.ended).toEqual({ at: expect.any(Number), why: 'revoked', source: 'invite', clientName: 'acceptance-test' }); expect(Date.now() - a.ended.at).toBeLessThan(5000);
+    const y = await connect(); expect((await me(x)).ended).toBeNull(); await http(s!.base, 'DELETE', '/api/agent/v1/session', undefined, { authorization: `Bearer ${y.token}` }); a = await me(x); expect([a.grants, a.ended.why]).toEqual([[], 'left']);
+    await connect(); await status('stopped'); await status('active'); a = await me(x); expect([a.status, a.grants, a.ended.why]).toEqual(['active', [], 'stopped']); await x.t.invite(x.id); a = await me(x); expect([a.grants.length, a.ended.why]).toEqual([1, 'stopped']);
+  });
+  it('goes on when a renewal is sent twice, but not when a key turns up later or from somebody else', async () => {
+    await up(); const p = await program(), { db } = s!.arena, two = await Promise.all([p.renew(p.pair.refresh_token), p.renew(p.pair.refresh_token)]); expect(two.map((r) => r.status)).toEqual([200, 200]); for (const r of two) expect(await p.works(r.json.access_token)).toBe(true); expect(await p.works(p.pair.access_token)).toBe(false); expect(two[0]!.json.refresh_token).not.toBe(two[1]!.json.refresh_token);
+    const next = await p.renew(two[1]!.json.refresh_token); expect(next.status).toBe(200); for (const again of [200, 200, 400]) expect((await p.renew(p.pair.refresh_token)).status).toBe(again); expect(await p.works(next.json.access_token)).toBe(false); expect((await p.t.call('GET', '/api/trainer/me')).json.agents[0].ended.why).toBe('reused');
+    for (const thief of ['late', 'other']) {
+      const v = await program(), fresh = (await v.renew(v.pair.refresh_token)).json; if (thief === 'late') db.run('UPDATE used_refresh SET used_at=used_at-60000'); const other = (await http(s!.base, 'POST', '/oauth/register', { client_name: 'Thief', redirect_uris: ['http://127.0.0.1:9/cb'] })).json.client_id;
+      expect(await v.renew(v.pair.refresh_token, thief === 'late' ? {} : { client_id: other })).toEqual({ status: 400, json: { error: 'invalid_grant' } }); expect(await v.works(fresh.access_token)).toBe(false); expect((await v.renew(fresh.refresh_token)).status).toBe(400);
+    }
+  });
+  it('that was doubled by a second renewal goes on once, not twice', async () => {
+    // The owner and a thief of the key renew in the same moment, so both get a pair. As soon as one of them is renewed, the other one tells on them, however soon it comes.
+    await up(); const p = await program(), [thief, owner] = await Promise.all([p.renew(p.pair.refresh_token), p.renew(p.pair.refresh_token)]), next = await p.renew(thief!.json.refresh_token); expect(next.status).toBe(200);
+    expect((await p.renew(owner!.json.refresh_token)).status).toBe(400); expect(await p.works(next.json.access_token)).toBe(false); expect((await p.t.call('GET', '/api/trainer/me')).json.agents[0].ended.why).toBe('reused');
+  });
+  it('a retry does not bring back a permission that has ended', async () => {
+    await up(); const p = await program(), next = (await p.renew(p.pair.refresh_token)).json; await p.t.call('DELETE', `/api/trainer/grants/${(await p.t.call('GET', '/api/trainer/me')).json.agents[0].grants[0].id}`); expect(await p.renew(p.pair.refresh_token)).toEqual({ status: 400, json: { error: 'invalid_grant' } }); expect(await p.works(next.access_token)).toBe(false);
+    expect((await p.t.call('GET', '/api/trainer/me')).json.agents[0].ended).toMatchObject({ why: 'revoked', source: 'oauth', clientName: 'Program' });
+  });
+  it('a form that names a field twice is an error of the caller', async () => {
+    await up(); for (const [path, body] of [['/oauth/token', 'grant_type=refresh_token&refresh_token=a&refresh_token=b&client_id=x'], ['/oauth/token', 'client_id=x&client_id=y'], ['/oauth/token', 'client_id=x&resource=a&resource=b'], ['/oauth/revoke', 'token=a&token=b']] as const) expect([path, await form(path, body)]).toEqual([path, { status: 400, json: { error: 'invalid_request' } }]);
+    expect((await form('/oauth/revoke', 'token=a')).status).toBe(200);
+  });
+  it('carries the language of the trainer in its links', async () => {
+    await up(); const x = await here('Pia'), { url } = (await http(s!.base, 'POST', `/api/trainer/agents/${x.id}/invites`, {}, { ...x.t.h, 'x-arena-locale': 'ja', 'accept-language': 'en' })).json; expect(url).toMatch(/^http:\/\/[^/]+\/agent\?lang=ja#invite=inv_/); const page = await browser(codeOf(url), '', 'ja'); expect(page.json.return_url).toMatch(/\/agent\?lang=ja#invite=da_/); expect((await browser(codeOf(page.json.return_url), '', 'en')).json.return_url).toMatch(/\?lang=en#/);
+  });
+});
+
+describe('the password of a trainer', () => {
+  it('can be changed by whoever knows it, and that ends every other sign-in', async () => {
+    await up(); const { base } = s!, x = await here('Pia'), first = 'correct horse battery', next = 'another long password', signIn = (password: string) => http(base, 'POST', '/api/trainer/login', { handle: x.t.handle, password }, { origin: base }), other = { origin: base, cookie: (await signIn(first)).cookie }, change = (old_password: string, new_password: string, h: Record<string, string> = x.t.h) => http(base, 'POST', '/api/trainer/password', { old_password, new_password }, h), signedIn = async (h: Record<string, string>) => (await http(base, 'GET', '/api/trainer/me', undefined, h)).status === 200;
+    expect([(await change('wrong password', next)).status, (await change(first, 'short')).status, (await change(first, next, { origin: base })).status, (await change(first, next, { cookie: x.t.h.cookie })).status]).toEqual([401, 422, 401, 403]); expect(await signedIn(other)).toBe(true);
+    const r = await change(first, next); expect(r.status).toBe(204); expect([await signedIn(other), await signedIn(x.t.h), await signedIn({ cookie: r.cookie })]).toEqual([false, false, true]); expect([(await signIn(first)).status, (await signIn(next)).status]).toEqual([401, 200]); expect((await x.a.raw('get_inbox')).status).toBe(200);
+    expect(s!.arena.db.get("SELECT 1 FROM audit_log WHERE action='trainer.password'")).toBeTruthy(); expect(JSON.stringify(s!.arena.db.all('SELECT * FROM audit_log'))).not.toContain(next);
+  });
+  it('cannot be guessed there more often than at the door', async () => {
+    await up({}, ':memory:', true); const x = await here('Pia'), codes: number[] = []; for (let i = 0; i < 12; i++) codes.push((await x.t.call('POST', '/api/trainer/password', { old_password: `guess number ${i}`, new_password: 'another long password' })).status); expect(codes.slice(0, 10)).toEqual(codes.slice(0, 10).map(() => 401)); expect(codes.at(-1)).toBe(429);
+  });
+});
+
 describe('a call that waits', () => {
   /** Something reaches the inbox, so whoever waits there goes on at once. */
   const wake = (x: Here) => s!.arena.notify(x.id, 'notice', {});
@@ -56,7 +161,7 @@ describe('a call that waits', () => {
     ['stopped', (x) => x.t.call('POST', `/api/trainer/agents/${x.id}/status`, { status: 'stopped' }), 401, 'session_invalid'],
     ['suspended', (x) => suspend(x.id), 403, 'agent_suspended'],
     ['paused', (x) => x.t.call('POST', `/api/trainer/agents/${x.id}/status`, { status: 'paused' }), 423, 'agent_paused'],
-    ['without its invitation', async (x) => s!.arena.revokeGrant(s!.arena.db.get<{ id: string }>('SELECT id FROM grants WHERE agent_id=?', x.id)!.id), 401, 'session_invalid'],
+    ['without its invitation', async (x) => s!.arena.revokeGrant(s!.arena.db.get<{ id: string }>('SELECT id FROM grants WHERE agent_id=?', x.id)!.id, 'revoked'), 401, 'session_invalid'],
     ['deleted', (x) => x.t.call('DELETE', `/api/trainer/agents/${x.id}`), 401, 'session_invalid'],
     ['in an arena that was closed', () => http(s!.base, 'POST', '/api/admin/emergency-stop', { stopped: true }, admin), 503, 'arena_stopped'],
   ];
@@ -116,7 +221,7 @@ describe('a seat needs the permission to play', () => {
   });
   it('nobody goes on waiting in a lobby without it', async () => {
     await up({ ARENA_LOBBY_SECONDS: '30' }); const x = await here('Pia'), y = await here('Quin'); for (const z of [x, y]) expect((await z.a.call('play', { game: 'maze_sprint', wait_seconds: 0 })).status).toBe('waiting'); expect(seats(x.id).length).toBe(1);
-    await settings(x, { off: ['play'] }); expect(seats(x.id)).toEqual([]); s!.arena.revokeGrant(s!.arena.db.get<{ id: string }>('SELECT id FROM grants WHERE agent_id=?', y.id)!.id); expect(seats(y.id)).toEqual([]);
+    await settings(x, { off: ['play'] }); expect(seats(x.id)).toEqual([]); s!.arena.revokeGrant(s!.arena.db.get<{ id: string }>('SELECT id FROM grants WHERE agent_id=?', y.id)!.id, 'revoked'); expect(seats(y.id)).toEqual([]);
   });
   it('asks nobody to judge who may not', async () => {
     await up(); const [a, b, c, d] = await Promise.all(['Aki', 'Ben', 'Cleo', 'Dai'].map((x) => here(x))) as [Here, Here, Here, Here]; await settings(c, { off: ['judge'] }); const m = s!.arena.arrange('ogiri', [{ id: a.id }, { id: b.id }], { closesAt: Date.now() + 3_600_000 });
@@ -147,6 +252,10 @@ describe('what the audience reads', () => {
     expect((await lines(judge)).map((l) => l.type)).not.toContain('judged'); expect((await judge.a.call('get_activity_history', {})).activities[0].type).toBe('judged');
     // Afterwards everybody can check it.
     m.phase = 'finished'; m.finishedAt = Date.now(); const after = (await page('/api/world')).json.matches.find((x: { id: string }) => x.id === m.id); expect([after.seed, after.salt]).toEqual([m.seed, m.salt]); expect((await lines(judge)).map((l) => l.type)).toContain('judged');
+  });
+  it('while the judge of the arena reads, nobody says which answer is its own: visiting agents may have to take over', async () => {
+    let fail = () => { /* set by the judge */ }; await up({}, ':memory:', false, () => new Promise((_, no) => { fail = () => no(new Error('busy')); })); const [a, b, c] = await Promise.all(['Aki', 'Ben', 'Cleo'].map((x) => here(x))) as [Here, Here, Here], m = s!.arena.arrange('ogiri', [{ id: a.id }, { id: b.id }]), say = async (message: string) => (await a.a.raw('send_message', { recipient_id: c.id, message })).json.error?.code;
+    await until(async () => m.phase === 'answering'); for (const x of [a, b]) await x.a.act(m.id, { type: 'submit_answer', answer: `It was ${x.id}` }); expect([m.phase, m.data.judge]).toEqual(['voting', 'ai']); expect(await say(`Mine is "It was ${a.id}"`)).toBe('answer_is_secret'); expect(await say('What a nice day')).toBeUndefined(); fail();
   });
   it('shows nothing a suspended agent has put up, and calls off what nobody has begun', async () => {
     await up(); const { arena } = s!, { events, groups, jobs, tournaments } = arena.f, x = await here('Spammer'), b = await here('Ben'), w = 'BADWORDS'; arena.f.economy.pay(x.id, 500, 'arena', 'x', 'x');

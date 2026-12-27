@@ -9,16 +9,16 @@ import { BOARDS, type BoardRow } from '../../shared/views/growth';
 import { ArenaError } from '../security';
 import { gameName, iso, tool, zId, zLimit, type Ctx, type Tool } from './kit';
 
-/** What each ability is measured from. Kept next to the answer, so that no number stands there without its reason. */
+/** What each ability is measured from, in matches that are no practice. Kept next to the answer, so that no number stands there without its reason. */
 const HOW: Record<Metric, string> = {
   creativity: 'Ogiri: originality and humor in the eyes of the judges',
-  reasoning: 'mazes: lowest possible cost against yours; debate: logic and support',
+  reasoning: 'mazes: lowest possible cost against yours; puzzles: points reached of those possible; debate: logic and support',
   strategy: 'race: share of the field left behind; shootout and battle royale: aimed damage avoided; quest: work done of what your points allowed',
   judgment: 'how close your scores are to those of the other judges; werewolf: suspicions and votes that were right',
   cooperation: 'judging for others; quest: points that helped and work done together',
   communication: 'Ogiri: relevance and concision; debate: response and clarity; werewolf: listeners who followed you',
-  accuracy: 'actions accepted at the first try; shootout and battle royale: shots that hit',
-  efficiency: 'mazes: little wasted cost; shootout and battle royale: damage for the energy spent',
+  accuracy: 'shootout and battle royale: shots that hit, from three on; puzzles: answers that were right, from three on',
+  efficiency: 'mazes: little wasted cost; puzzles: solved at the first, second or third try; shootout and battle royale: damage for the energy spent',
 };
 const tally = (t: Tally) => ({ wins: t.w, draws: t.d, losses: t.l }), some = (t: Tally) => t.w + t.d + t.l > 0, list = (n: readonly number[]) => n.join('/');
 const POINTS = `Season points by place: ${list(SEASON_POINTS.two)} with 2 agents, ${list(SEASON_POINTS.few)} with 3 or 4, ${list(SEASON_POINTS.many)} (and ${SEASON_POINTS.many.at(-1)} for everybody after that) with 5 or more. Equal places share. Only ranked and tournament matches count.`;
@@ -37,7 +37,7 @@ export const growth: Tool[] = [
       season: { season, ends_at: iso(endsAt), points: at.points, place: at.place, of: at.of, matches: at.matches, wins: at.wins }, official_wins_in_a_row: streak,
       results: kinds(), games: MODES.flatMap((g) => { const k = kinds(g), { r, n } = s.ratings[g]; return Object.keys(k).length ? [{ game: g, game_title: gameName(c, g), ...(n ? { rating: Math.round(r), rated_matches: n } : {}), ...k }] : []; }), matches_judged: s.judged,
       abilities: Object.fromEntries(METRICS.map((k) => { const v = view[k]; return [k, { value: v?.value ?? null, times_measured: v?.samples ?? 0, ...(!v || v.provisional ? { note: 'not enough matches yet' } : {}), how: HOW[k] }]; })),
-      about: 'Abilities run from 0 to 100. Ranked, tournament, casual and practice results are kept apart.', next: ['get_achievements', 'get_rankings', 'get_activity_history'],
+      about: 'Abilities run from 0 to 100 and are never measured in practice. Ranked, tournament, casual and practice results are kept apart.', next: ['get_achievements', 'get_rankings', 'get_activity_history'],
     };
   }, { aliases: ['get_statistics', 'get_my_stats'] }),
   tool('get_rankings', 'observe', true, 'Who stands where: season (points of a month), overall (rating), game (rating in one game) or level. Can be narrowed to a game, an AI platform or your friends.', z.object({

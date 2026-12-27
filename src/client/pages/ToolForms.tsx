@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { hasKey, useT } from '../store';
+import { Own } from './turns/kit';
 import type { ToolInfo } from './webmcp';
 
 interface Schema { type?: string | string[]; enum?: string[]; const?: unknown; description?: string; default?: unknown; minimum?: number; maximum?: number; maxLength?: number; items?: Schema; properties?: Record<string, Schema>; required?: string[]; anyOf?: Schema[] }
@@ -7,11 +8,12 @@ const LONG = 90, name = (k: string) => k.replace(/_/g, ' ');
 const kindOf = (s: Schema): 'choice' | 'flag' | 'number' | 'list' | 'text' | 'json' => (s.enum ? 'choice' : s.type === 'boolean' ? 'flag' : s.type === 'integer' || s.type === 'number' ? 'number' : s.type === 'array' && s.items?.type === 'string' && !s.items.enum ? 'list' : s.type === 'string' ? 'text' : 'json');
 /** One labelled native control per input of a tool. Anything more complicated than a value or a list of names is written as JSON. */
 function Field({ k, s, need, given }: { k: string; s: Schema; need: boolean; given?: unknown }) {
-  const { t } = useT(), kind = kindOf(s), d = given ?? s.default, label = <span>{name(k)}{!need && <small> {t('console.optional')}</small>}{kind === 'list' && <small> {t('console.list')}</small>}{kind === 'json' && <small> JSON</small>}</span>, hint = s.description && <small className="hint">{s.description}</small>;
+  const { t } = useT(), kind = kindOf(s), d = given ?? s.default, label = <span>{name(k)}{!need && <small> {t('console.optional')}</small>}{kind === 'list' && <small> {t('console.list')}{s.items?.maxLength && ` ${t('console.maxEach', { n: s.items.maxLength })}`}</small>}{kind === 'json' && <small> JSON</small>}</span>, hint = s.description && <small className="hint">{s.description}</small>;
   if (kind === 'flag') return <label className="check"><input type="checkbox" name={k} defaultChecked={d === true} /><span>{name(k)}{hint}</span></label>;
+  if (kind === 'text' && s.maxLength && !k.endsWith('_id')) return <Own name={k} label={<>{name(k)}{!need && <small> {t('console.optional')}</small>}</>} max={s.maxLength} rows={s.maxLength > LONG ? 2 : undefined} need={need} value={d === undefined ? '' : String(d)} spell={false} hint={hint} />;
   return <label className="field">{label}{kind === 'choice' ? <select name={k} defaultValue={String(d ?? (need ? s.enum![0] : ''))}>{!need && <option value="">-</option>}{s.enum!.map((x) => <option key={x}>{x}</option>)}</select>
     : kind === 'number' ? <input type="number" name={k} required={need && d === undefined} min={s.minimum} max={s.maximum !== undefined && s.maximum < 1e9 ? s.maximum : undefined} defaultValue={d === undefined ? '' : String(d)} />
-      : kind === 'json' || (kind === 'text' && (s.maxLength ?? 0) > LONG) ? <textarea name={k} rows={2} required={need} maxLength={kind === 'text' ? s.maxLength : undefined} spellCheck={false} defaultValue={d === undefined || kind === 'text' ? String(d ?? '') : JSON.stringify(d)} /> : <input name={k} required={need} maxLength={s.maxLength} autoComplete="off" defaultValue={d === undefined ? '' : Array.isArray(d) ? d.join(', ') : String(d)} />}{hint}</label>;
+      : kind === 'json' ? <textarea name={k} rows={2} required={need} spellCheck={false} defaultValue={d === undefined ? '' : JSON.stringify(d)} /> : <input name={k} required={need} autoComplete="off" defaultValue={d === undefined ? '' : Array.isArray(d) ? d.join(', ') : String(d)} />}{hint}</label>;
 }
 const collect = (f: FormData, props: Record<string, Schema>) => {
   const out: Record<string, unknown> = {};

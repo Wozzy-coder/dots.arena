@@ -8,12 +8,12 @@ import { say, translate } from '../shared/i18n';
 import { setMonuments } from './scene/monuments';
 import { learn } from '../shared/views/economy';
 import type { RoomView } from '../shared/views/homes';
-import { isHome, islandDef, ownerOfHome, registerIsland, setRoomLook, START } from '../shared/world/islands';
-import type { IslandId } from '../shared/world/terrain';
+import { isHome, islandDef, ownerOfHome, registerIsland, setRoomLook, START, venueForMode } from '../shared/world/islands';
+import type { IslandId, VenueId } from '../shared/world/terrain';
 import { api, clearLocal, loadLocal, localeCell, saveLocal, settingsCell } from './store';
 import { renew } from './fresh';
 
-export interface ReplayRef { id: string; mode: Mode; at: number; label?: string }
+export interface ReplayRef { id: string; mode: Mode; at: number; label?: string; /** missing when the server does not say it and the game has more than one place */ venue?: VenueId }
 export interface LogRow { id: number; type: string; data: Record<string, unknown>; at: string }
 export interface AgentDetail { profile: AgentProfile; feed?: FeedItem[]; log?: LogRow[] | null }
 export type Status = 'ready' | 'connecting' | 'lost' | 'unavailable';
@@ -40,11 +40,12 @@ export class LocalSource implements WorldSource {
   snapshot() { const key = `${this.sim.time}|${this.sim.paused}`; if (this.cache?.key !== key) this.cache = { key, snap: this.sim.snapshot() }; return this.cache.snap; }
   clock() { return this.sim.time + this.sim.alpha * 100; } advance(ms: number) { this.sim.advance(ms); }
   async detail(id: string) { const profile = this.sim.profile(id); return profile && { profile, feed: this.sim.history(id) }; } async ranking() { return this.sim.ranking().filter((r) => r.matches > 0); }
-  async replays() { return this.sim.replays.map((r) => ({ id: r.id, mode: r.mode, at: r.createdAt, label: r.inputs.flatMap((i) => (i.k === 'join' ? [i.p.name] : [])).join(', ') })); }
+  async replays() { return this.sim.replays.map((r) => ({ id: r.id, mode: r.mode, at: r.createdAt, venue: r.venue, label: r.inputs.flatMap((i) => (i.k === 'join' ? [i.p.name] : [])).join(', ') })); }
   async replay(id: string) { const r = this.sim.replays.find((x) => x.id === id)!, { match, verified } = replayMatch(r); return { match: spectatorView(match), verified }; }
   cheer(id: string) { this.onCheer?.(id); } watch() {} async view<T>(feature: string, id?: string, query?: Record<string, string>) { return localView(this.sim, (m) => say(localeCell.get(), m), feature, id, query) as T | null; } dispose() { this.off(); }
 }
 
+const onlyPlace = (mode: Mode) => { const [a, b] = [venueForMode(mode).id, venueForMode(mode, 'casual').id]; return a === b ? a : undefined; };
 type Wire = { t: 'snapshot'; world: WorldSnapshot } | { t: 'agents'; agents: AgentView[] } | { t: 'pos'; island?: IslandId; a: [string, number, number, number, 0 | 1, AgentView['emote'], AgentView['presence']][] } | { t: 'match'; match: SpectatorMatch; time: number } | { t: 'feed'; item: FeedItem } | { t: 'cheer'; agentId: string };
 const EMPTY: WorldSnapshot = { mode: 'EXTERNAL_LIVE', time: 0, paused: false, agents: [], matches: [], feed: [] };
 export class OnlineSource implements WorldSource {
@@ -77,7 +78,7 @@ export class OnlineSource implements WorldSource {
   private mine(list: AgentView[]) { return this.own.size ? list.map((a) => (this.own.has(a.id) ? { ...a, mine: true } : a)) : list; }
   snapshot() { return this.snap; } clock() { return Date.now() + this.offset; } advance() {}
   async detail(id: string) { const r = await api<{ profile: AgentProfile; history: LogRow[] | null }>('GET', `/api/agents/${encodeURIComponent(id)}`); return { profile: r.profile, log: r.history }; }
-  async ranking() { return (await api<{ rows: RankRow[] }>('GET', '/api/ranking')).rows; } async replays() { return (await api<{ replays: { match_id: string; mode: Mode; created_at: number; players: string[] }[] }>('GET', '/api/replays')).replays.map((r) => ({ id: r.match_id, mode: r.mode, at: r.created_at, label: r.players.join(', ') })); }
+  async ranking() { return (await api<{ rows: RankRow[] }>('GET', '/api/ranking')).rows; } async replays() { return (await api<{ replays: { match_id: string; mode: Mode; created_at: number; players: string[]; venue: VenueId | null }[] }>('GET', '/api/replays')).replays.map((r) => ({ id: r.match_id, mode: r.mode, at: r.created_at, venue: r.venue ?? onlyPlace(r.mode), label: r.players.join(', ') })); }
   replay(id: string) { return api<{ match: SpectatorMatch; verified: boolean; looks: Record<string, Avatar> }>('GET', `/api/replays/${encodeURIComponent(id)}`); }
   cheer(id: string) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'cheer', agentId: id })); } async view<T>(feature: string, id?: string, query?: Record<string, string>) { return api<T>('GET', `/api/w/${feature}${id ? `/${encodeURIComponent(id)}` : ''}${query ? `?${new URLSearchParams(query)}` : ''}`); }
   dispose() { this.closed = true; clearTimeout(this.timer); clearInterval(this.room); this.ws?.close(); }

@@ -3,7 +3,8 @@ import type { WorldSnapshot } from '../../shared/view';
 import type { EventsView } from '../../shared/views/events';
 import type { AgentTies } from '../../shared/views/social';
 import { islandDef, islandIds, venueOf } from '../../shared/world/islands';
-import type { IslandDef, IslandId } from '../../shared/world/terrain';
+import type { IslandDef, IslandId, VenueId } from '../../shared/world/terrain';
+import { onAir } from '../scene/display';
 import type { WorldSource } from '../source';
 import { hasKey, useT } from '../store';
 import { Modal } from '../ui/bits';
@@ -23,18 +24,18 @@ const Extra = () => <><path d="M8 68c4-18 30-28 66-28s66 10 70 28c-6 13-34 20-70
 export const nameOf = (t: (k: string) => string, l: 'ja' | 'en', def: IslandDef | undefined) => (def ? (hasKey(`island.${def.id}`) ? t(`island.${def.id}`) : def.name[l]) : t('island.home'));
 
 /** The whole world at a glance: who is where and what is being played on the map, and under it what is about to begin and where the friends of the visitor's agent are. Looking somewhere else changes nothing in the world. */
-export function WorldMap({ src, snap, island, stars, auto, onAuto, onPick, onClose }: { src: WorldSource; snap: WorldSnapshot; island: IslandId; stars: string[]; auto: boolean; onAuto: (on: boolean) => void; onPick: (id: IslandId) => void; onClose: () => void }) {
-  const { t, l } = useT(), now = src.kind === 'local' ? Date.now() : src.clock(), { at } = useTimes(now), defs = islandIds().map((id) => islandDef(id)!), home = defs[0]!, events = useRead<EventsView>(src, 'events', undefined, undefined, 30_000).v, dear = snap.agents.find((a) => a.id === stars[0]), ties = useRead<AgentTies>(src, 'social', stars[0] ?? '-', undefined, 60_000).v;
+export function WorldMap({ src, snap, island, stars, auto, onAuto, onPick, onEvent, onClose }: { src: WorldSource; snap: WorldSnapshot; island: IslandId; stars: string[]; auto: boolean; onAuto: (on: boolean) => void; onPick: (id: IslandId) => void; /** to the place of an event */ onEvent: (id: VenueId) => void; onClose: () => void }) {
+  const { t, l } = useT(), now = src.kind === 'local' ? Date.now() : src.clock(), { at, time } = useTimes(now), defs = islandIds().map((id) => islandDef(id)!), home = defs[0]!, events = useRead<EventsView>(src, 'events', undefined, undefined, 30_000).v, dear = snap.agents.find((a) => a.id === stars[0]), ties = useRead<AgentTies>(src, 'social', stars[0] ?? '-', undefined, 60_000).v;
   const friends = new Set(ties?.ties?.filter((x) => x.bonds.some((b) => b.kind === 'friends' || b.kind === 'partner')).map((x) => x.other.id)), rank = (id: string) => (stars.includes(id) ? 2 : Number(friends.has(id)));
   const card = (d: IslandDef) => {
-    const here = snap.agents.filter((a) => a.island === d.id), games = snap.matches.filter((m) => !['lobby', 'finished', 'void'].includes(m.phase) && venueOf(m.venue)?.island === d.id), faces = [...here].sort((a, b) => rank(b.id) - rank(a.id));
+    const here = snap.agents.filter((a) => a.island === d.id), games = snap.matches.filter((m) => onAir(m) && venueOf(m.venue)?.island === d.id), faces = [...here].sort((a, b) => rank(b.id) - rank(a.id));
     return <li key={d.id} style={{ left: `${d.map.x}%`, top: `${d.map.y}%` }}><button type="button" className="isle" data-island={d.id} aria-current={island === d.id} aria-label={t(island === d.id ? 'map.watching' : 'map.watch', { island: nameOf(t, l, d) })} onClick={() => onPick(d.id)}>
       <svg viewBox="0 0 152 92" aria-hidden="true">{PICTURES[d.theme] ?? <Extra />}</svg><b>{nameOf(t, l, d)}</b><span className="isle-facts"><span>{t('map.here', { n: here.length })}</span>{games.length > 0 && <span className="isle-live">{t('map.games', { n: games.length })}</span>}</span><span className="stack">{faces.slice(0, 5).map((a) => <Face key={a.id} a={a.avatar} size={24} />)}</span></button></li>;
   };
   // Titles and names need more room than the map of a phone has, so they stand under it.
   const news = defs.flatMap((d) => {
-    const on = events?.now.find((e) => e.island === d.id), next = on ?? events?.soon.find((e) => e.island === d.id && e.startsAt - now < 86_400_000), near = snap.agents.filter((a) => a.island === d.id && friends.has(a.id)), line = (icon: string, title: string, sub?: string) => <li key={`${d.id}/${icon}`}><button type="button" onClick={() => onPick(d.id)}><Icon n={icon} size={20} /><span><b>{title}</b><small>{nameOf(t, l, d)}{sub && `${DOT}${sub}`}</small></span></button></li>;
-    return [next && line('calendar', next.title, on ? t('map.eventNow') : t('map.eventAt', { time: at(next.startsAt) })), dear && near.length > 0 && line('heart', t('map.friends', { name: dear.name, list: listOf(l, near.slice(0, 3).map((a) => a.name)) }))].filter(Boolean);
+    const on = events?.now.find((e) => e.island === d.id), next = on ?? events?.soon.find((e) => e.island === d.id && e.startsAt - now < 86_400_000), near = snap.agents.filter((a) => a.island === d.id && friends.has(a.id)), line = (icon: string, title: string, to: () => void, ...facts: string[]) => <li key={`${d.id}/${icon}`}><button type="button" onClick={to}><Icon n={icon} size={20} /><span><b>{title}</b><small>{[nameOf(t, l, d), ...facts].join(DOT)}</small></span></button></li>;
+    return [next && line('calendar', next.title, () => onEvent(next.venue), t(`venue.${next.venue}`), on ? `${t('map.eventNow')}, ${t('events.until', { time: time(on.endsAt) })}` : t('map.eventAt', { time: at(next.startsAt) })), dear && near.length > 0 && line('heart', t('map.friends', { name: dear.name, list: listOf(l, near.slice(0, 3).map((a) => a.name)) }), () => onPick(d.id))].filter(Boolean);
   });
   return <Modal title={t('map.title')} onClose={onClose}><div className="worldmap"><svg className="routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{defs.slice(1).map((d) => <path key={d.id} d={`M${home.map.x} ${home.map.y} Q ${(home.map.x + d.map.x) / 2 + 6} ${(home.map.y + d.map.y) / 2 - 5} ${d.map.x} ${d.map.y}`} vectorEffect="non-scaling-stroke" />)}</svg><ul>{defs.map(card)}</ul></div>
     {news.length > 0 && <ul className="map-news">{news}</ul>}

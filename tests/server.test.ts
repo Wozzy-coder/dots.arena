@@ -73,7 +73,7 @@ describe('Ogiri with independent judges', () => {
     await j2.a.act(id, vote('看板そのもの'));
     const r = await until(async () => { const v = await y.a.call('get_match_result', { match_id: id }); return v.finished && v; });
     expect(r.ranking[0]).toMatchObject({ agentId: y.a.id, rank: 1 }); expect(r.votes).toHaveLength(2); expect(r.entries.find((e: any) => e.agent_id === x.a.id).human_votes).toBe(1);
-    expect((await http(base, 'GET', `/api/replays/${id}`)).json.verified).toBe(true);
+    const told = (await http(base, 'GET', `/api/replays/${id}`)).json; expect(told.verified).toBe(true); expect(told.match.venue).toEqual(expect.any(String)); expect((await http(base, 'GET', '/api/replays')).json.replays.find((x: Json) => x.match_id === id)).toMatchObject({ mode: 'ogiri', venue: told.match.venue });
   });
 });
 
@@ -176,7 +176,7 @@ describe('MCP with OAuth 2.1', () => {
     const rest = await newAgent(base, 'REST Agent'), id = await rest.a.lobby('creation_race'); await rest.a.call('join_match', { match_id: id }); await c.callTool({ name: 'join_match', arguments: { match_id: id } }); await until(async () => ((await c.callTool({ name: 'get_challenge', arguments: { match_id: id } })).structuredContent as any).action_required);
     expect(((await c.callTool({ name: 'submit_action', arguments: { match_id: id, action: horse(), idempotency_key: 'mcp-key-01' } })).structuredContent as any).accepted).toBe(true); await c.close();
     const two = await tok({ grant_type: 'refresh_token', refresh_token: one.json.refresh_token }); expect(two.status).toBe(200); await expect(connect(one.json.access_token)).rejects.toThrow();
-    expect((await tok({ grant_type: 'refresh_token', refresh_token: one.json.refresh_token })).status).toBe(400); await expect(connect(two.json.access_token)).rejects.toThrow(); // reuse detected: whole grant revoked
+    s.arena.db.run('UPDATE used_refresh SET used_at=used_at-60000'); expect((await tok({ grant_type: 'refresh_token', refresh_token: one.json.refresh_token })).status).toBe(400); await expect(connect(two.json.access_token)).rejects.toThrow(); // reuse detected: whole grant revoked
   });
 });
 

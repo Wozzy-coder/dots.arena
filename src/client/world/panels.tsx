@@ -8,6 +8,10 @@ import { zAvatar, zText, type Avatar } from '../../shared/types';
 import { logMsg } from '../../shared/logline';
 import type { AgentView, FeedItem, Msg, WorldSnapshot } from '../../shared/view';
 import { islandDef, venueOf } from '../../shared/world/islands';
+import type { VenueId } from '../../shared/world/terrain';
+import type { EventCard } from '../../shared/views/events';
+import type { PageId } from '../../shared/society';
+import { allDay, onAir } from '../scene/display';
 import type { AgentDetail, LocalSource, LogRow, ReplayRef, WorldSource } from '../source';
 import { api, errorKey, favCell, settingsCell, toggleFav, useCell, useT } from '../store';
 import { AvatarEditor } from '../ui/AvatarEditor';
@@ -17,27 +21,28 @@ import { Face, Icon } from '../ui/icons';
 import { Translate } from '../ui/Translate';
 import { SECTIONS, type SectionProps } from './agent';
 import { Origin } from '../pages/onboard';
-import { When } from './society/kit';
+import { DOT, useTimes, When } from './society/kit';
 import { SteerBox, type OwnDot } from './steer';
 import { nameOf } from './WorldMap';
 import './panels.css';
 
-const MANY = 14, onAir = (m: SpectatorMatch) => !['lobby', 'finished', 'void'].includes(m.phase), first = (m: SpectatorMatch, stars: string[]) => Number(m.players.some((p) => stars.includes(p.agentId)));
+const MANY = 14, first = (m: SpectatorMatch, stars: string[]) => Number(m.players.some((p) => stars.includes(p.agentId)));
 function LiveCard({ m, snap, now, onOpen }: { m: SpectatorMatch; snap: WorldSnapshot; now: number; onOpen: (m: SpectatorMatch) => void }) {
-  const { t, l } = useT(), on = !['lobby', 'finished'].includes(m.phase), win = m.phase === 'finished' ? m.players.filter((p) => m.result?.winners.includes(p.agentId)).map((p) => p.name) : [], left = m.phaseEndsAt && m.phase !== 'showcase' ? m.phaseEndsAt - now : 0, isle = venueOf(m.venue)?.island;
-  return <button type="button" className="live-card" data-mode={m.mode} data-on={on} onClick={() => onOpen(m)}><span className="tile"><Icon n={m.mode} size={26} /></span><span className="live-text"><b>{t(`mode.${m.mode}`)}</b><small>{m.result?.outcome === 'cleared' ? t('outcome.cleared') : win.length ? t('live.winner', { who: win.join(', ') }) : m.phase === 'lobby' ? (m.players.length ? t('match.waiting', { n: m.players.length, min: m.minPlayers }) : t('match.open')) : m.phase === 'finished' && m.result ? t(`outcome.${m.result.outcome}`) : t(`phase.${m.phase}`)}{on && left > 0 && ` · ${clock(left)}`}</small><small className="where">{t(`stakes.${m.stakes}`)}{isle && ` · ${nameOf(t, l, islandDef(isle))}`}</small></span><span className="stack">{m.players.slice(0, 5).map((p) => <Face key={p.agentId} a={snap.agents.find((a) => a.id === p.agentId)?.avatar} size={30} />)}</span></button>;
+  const { t, l } = useT(), { time } = useTimes(now), day = allDay(m), on = !day && !['lobby', 'finished'].includes(m.phase), win = m.phase === 'finished' ? m.players.filter((p) => m.result?.winners.includes(p.agentId)).map((p) => p.name) : [], left = m.phaseEndsAt && m.phase !== 'showcase' ? m.phaseEndsAt - now : 0, isle = venueOf(m.venue)?.island;
+  return <button type="button" className="live-card" data-mode={m.mode} data-on={on} onClick={() => onOpen(m)}><span className="tile"><Icon n={m.mode} size={26} /></span><span className="live-text"><b>{t(`mode.${m.mode}`)}</b><small>{m.result?.outcome === 'cleared' ? t('outcome.cleared') : win.length ? t('live.winner', { who: win.join(', ') }) : m.phase === 'lobby' ? (m.players.length ? t('match.waiting', { n: m.players.length, min: m.minPlayers }) : t('match.open')) : m.phase === 'finished' && m.result ? t(`outcome.${m.result.outcome}`) : day && m.phaseEndsAt ? t('live.openUntil', { time: time(m.phaseEndsAt) }) : t(`phase.${m.phase}`)}{on && left > 0 && ` · ${clock(left)}`}</small><small className="where">{t(`stakes.${m.stakes}`)}{isle && ` · ${nameOf(t, l, islandDef(isle))}`}</small></span><span className="stack">{m.players.slice(0, 5).map((p) => <Face key={p.agentId} a={snap.agents.find((a) => a.id === p.agentId)?.avatar} size={30} />)}</span></button>;
 }
 /** Where something is on, for somebody who stands in front of a game that has not begun. */
 export function OnAir({ snap, now, stars, onOpen }: { snap: WorldSnapshot; now: number; stars: string[]; onOpen: (m: SpectatorMatch) => void }) {
   const { t } = useT(), on = snap.matches.filter(onAir).sort((a, b) => first(b, stars) - first(a, stars) || b.phaseStartedAt - a.phaseStartedAt).slice(0, 3); if (!on.length) return null;
   return <section><h3>{t('live.elsewhere')}</h3><ul className="live">{on.map((m) => <li key={m.id}><LiveCard {...{ m, snap, now, onOpen }} /></li>)}</ul></section>;
 }
-/** Every game of the world, whatever island it is on: under way first, then those that still take players, then the latest results. */
-export function Live({ snap, now, stars, onOpen, ...links }: { snap: WorldSnapshot; now: number; stars: string[]; onOpen: (m: SpectatorMatch) => void } & LogLinks) {
-  const { t } = useT(), groups: Record<'now' | 'waiting' | 'done', SpectatorMatch[]> = { now: [], waiting: [], done: [] };
-  for (const m of snap.matches) if (m.phase === 'lobby') groups.waiting.push(m); else if (m.phase === 'finished') { if (now - (m.finishedAt ?? 0) < 180_000) groups.done.push(m); } else if (m.phase !== 'void') groups.now.push(m);
+/** Every game of the world, whatever island it is on: under way first, then those that still take players, those that are open all day, and the latest results. Above them the events that are on. */
+export function Live({ snap, now, stars, events = [], onVenue, onOpen, ...links }: { snap: WorldSnapshot; now: number; stars: string[]; events?: EventCard[]; onVenue?: (v: VenueId, page: PageId) => void; onOpen: (m: SpectatorMatch) => void } & LogLinks) {
+  const { t, l } = useT(), { time } = useTimes(now), groups: Record<'now' | 'waiting' | 'day' | 'done', SpectatorMatch[]> = { now: [], waiting: [], day: [], done: [] };
+  for (const m of snap.matches) if (m.phase === 'lobby') groups.waiting.push(m); else if (m.phase === 'finished') { if (now - (m.finishedAt ?? 0) < 180_000) groups.done.push(m); } else if (m.phase !== 'void') groups[allDay(m) ? 'day' : 'now'].push(m);
   groups.now.sort((a, b) => first(b, stars) - first(a, stars) || b.phaseStartedAt - a.phaseStartedAt); groups.waiting.sort((a, b) => b.players.length - a.players.length); groups.done.sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
-  return <>{!snap.matches.length && <div className="empty"><p>{t('empty.live')}</p>{snap.mode === 'EXTERNAL_LIVE' && <><p>{t('empty.live.demo')}</p><a className="btn small" href="/">{t('empty.live.toDemo')}</a></>}</div>}{(['now', 'waiting', 'done'] as const).map((k) => groups[k].length > 0 && <section key={k}><h3>{t(`live.${k}`)}</h3><ul className="live">{groups[k].slice(0, MANY).map((m) => <li key={m.id}><LiveCard {...{ m, snap, now, onOpen }} /></li>)}</ul>{groups[k].length > MANY && <p className="hint">{t('live.more', { n: groups[k].length - MANY })}</p>}</section>)}<Log snap={snap} now={now} onOpen={onOpen} {...links} /></>;
+  return <>{!snap.matches.length && <div className="empty"><p>{t('empty.live')}</p>{snap.mode === 'EXTERNAL_LIVE' && <><p>{t('empty.live.demo')}</p><a className="btn small" href="/">{t('empty.live.toDemo')}</a></>}</div>}{events.length > 0 && <section><h3>{t('live.events')}</h3><ul className="live">{events.map((e) => <li key={e.id}><button type="button" className="live-card" data-on onClick={() => onVenue?.(e.venue, 'events')}><span className="tile"><Icon n="calendar" size={26} /></span><span className="live-text"><b>{e.title}</b><small>{t('events.until', { time: time(e.endsAt) })}</small><small className="where">{t(`venue.${e.venue}`)}{DOT}{nameOf(t, l, islandDef(e.island))}</small></span></button></li>)}</ul></section>}
+    {(['now', 'waiting', 'day', 'done'] as const).map((k) => groups[k].length > 0 && <section key={k}><h3>{t(`live.${k}`)}</h3>{k === 'day' && <p className="hint">{t('live.day.about')}</p>}<ul className="live">{groups[k].slice(0, MANY).map((m) => <li key={m.id}><LiveCard {...{ m, snap, now, onOpen }} /></li>)}</ul>{groups[k].length > MANY && <p className="hint">{t('live.more', { n: groups[k].length - MANY })}</p>}</section>)}<Log snap={snap} now={now} onOpen={onOpen} {...links} /></>;
 }
 
 interface LogLinks { onAgent?: (id: string) => void; /** Shows a match that is over and no longer in the snapshot. */ onMatch?: (id: string) => void }

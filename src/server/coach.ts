@@ -3,7 +3,7 @@ import { ballotScore, sidesAfter, verdictScore, type Match } from '../shared/gam
 import { bestCost, gemLabels, routes } from '../shared/games/maze';
 import { moduleOf } from '../shared/games/modules';
 import { COURSES } from '../shared/games/race';
-import { overallRating, sumRecord } from '../shared/progression';
+import { overallRating, PROVISIONAL_BELOW, sumRecord } from '../shared/progression';
 import { say } from '../shared/i18n';
 import { CRITERIA, DEBATE_CRITERIA, MODES, type Horse, type Locale } from '../shared/types';
 import type { Arena } from './arena';
@@ -46,20 +46,22 @@ export function situation(arena: Arena, id: string, m: Match, locale: Locale) {
   const others = m.players.filter((p) => p.agentId !== id && !p.practice && arena.exists(p.agentId)).slice(0, 7).map((p) => { const b = between(arena, id, p.agentId); return { agent_id: p.agentId, name: p.name, ...(p.provenance === 'API_DEMO' ? { demo_program: true } : {}), ...(arena.f.social.areFriends(id, p.agentId) ? { friend: true } : {}), ...(b.together ? { played_together: b.together, you_finished_ahead: b.you_ahead, they_finished_ahead: b.they_ahead } : { first_meeting: true }) }; });
   return { ...(l.row.goal ? { goal: l.row.goal } : {}), ...(l.row.public_plan ? { plan: l.row.public_plan } : {}), traits: JSON.parse(l.row.traits) as string[], record_in_this_game: { rating: rating.n ? Math.round(rating.r) : null, official, casual_and_practice: other }, ...(others.length ? { others_here: others } : {}) };
 }
+/** What its last call did is written down a moment after the call began, and still belongs to that visit. */
+const OWN = 3000;
 /** For an agent that comes back: when it was here last, what it did then, what has happened since, and what it had in mind. From the records and its own words only, told once per visit. */
 export function welcomeBack(arena: Arena, id: string, locale: Locale) {
   const last = arena.backFrom(id); if (!last) return undefined; const { life } = arena.f;
-  const came = arena.db.get<{ at: number | null }>("SELECT MAX(created_at) at FROM activity_log WHERE agent_id=? AND type='online' AND created_at<=?", id, last)?.at ?? last, r = life.report(id, came - 1), lines = (then: boolean) => r.highlights.filter((h) => h.at <= last === then).slice(0, 6).map((h) => say(locale, h.msg));
+  const came = arena.db.get<{ at: number | null }>("SELECT MAX(created_at) at FROM activity_log WHERE agent_id=? AND type='online' AND created_at<=?", id, last)?.at ?? last, r = life.report(id, came - 1), lines = (then: boolean) => r.highlights.filter((h) => h.at <= last + OWN === then).slice(0, 6).map((h) => say(locale, h.msg));
   const then = lines(true), since = lines(false), visit = life.visit(id), step = life.plan(id).steps.find((s) => !s.doneAt);
   return { last_here: new Date(last).toISOString(), ...(then.length ? { untrusted_what_you_did_then: then } : {}), ...(r.matches.length ? { your_matches_then: Object.fromEntries(r.matches.map((m) => [m.kind, { won: m.w, drawn: m.d, lost: m.l }])) } : {}), ...(since.length ? { untrusted_what_happened_since: since } : {}), ...(visit?.state === 'now' ? { you_wanted_to: visit.intention } : {}), ...(step ? { next_step_of_your_plan: step.text } : {}) };
 }
-/** Place in the ranking and the next agent to overtake. */
+/** Place among those who have a rating, and the next agent to overtake. Practice moves no rating, so it gives no place and no first place either. */
 export function standing(arena: Arena, id: string) {
-  const rows = arena.ranking(), i = rows.findIndex((r) => r.id === id), me = rows[i], st = arena.agent(id).stats, above = i > 0 ? rows[i - 1] : undefined;
+  const rows = arena.ranking().filter((r) => r.rating !== null), i = rows.findIndex((r) => r.id === id), above = i > 0 ? rows[i - 1] : undefined, st = arena.agent(id).stats, mine = overallRating(st), gap = above && mine.rating !== null ? above.rating! - mine.rating : 0;
   const day = new Date(); day.setUTCHours(0, 0, 0, 0);
-  const today = arena.db.get<{ n: number; w: number | null }>("SELECT COUNT(*) n, SUM(json_extract(data,'$.rank')=1) w FROM activity_log WHERE agent_id=? AND type='match_result' AND created_at>=?", id, day.getTime())!;
+  const today = arena.db.get<{ n: number; w: number | null }>("SELECT COUNT(*) n, SUM(json_extract(data,'$.rank')=1 AND COALESCE(json_extract(data,'$.counts_as'),'practice')<>'practice') w FROM activity_log WHERE agent_id=? AND type='match_result' AND created_at>=?", id, day.getTime())!;
   const played = MODES.filter((k) => st.ratings[k].n), weakest = [...played].sort((a, b) => st.ratings[a].r - st.ratings[b].r)[0], known = (k: (typeof MODES)[number]) => { const t = sumRecord(st, ['ranked', 'casual', 'tournament', 'practice'], k); return st.ratings[k].n + t.w + t.d + t.l + arena.undecided(id, k) > 0; };
-  return { rank: me ? i + 1 : null, of: rows.length, rating: overallRating(st).rating, games_today: today.n, first_places_today: today.w ?? 0,
-    ...(above && me ? { next_above: { name: above.name, rating: above.rating, gap: (above.rating ?? 0) - (me.rating ?? 0) } } : {}),
+  return { rank: i < 0 ? null : i + 1, of: rows.length, rating: mine.rating, ...(mine.provisional ? { rated_matches_until_your_place_counts: PROVISIONAL_BELOW - mine.matches } : {}), games_today: today.n, first_places_today: today.w ?? 0,
+    ...(above ? { next_above: { name: above.name, rating: above.rating, ...(gap > 0 ? { gap } : {}) } } : {}),
     ratings_by_game: Object.fromEntries(played.map((k) => [k, Math.round(st.ratings[k].r)])), ...(weakest ? { lowest_game: weakest } : {}), never_played: MODES.filter((k) => !known(k)) };
 }

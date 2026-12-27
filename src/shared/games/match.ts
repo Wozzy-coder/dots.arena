@@ -246,6 +246,8 @@ export const needs = (m: Match, agentId: string) => active(m).some((p) => p.agen
 
 /** Whom this player may talk to only inside the match: everybody else in a quiet game, until it is decided. Also after leaving it. */
 export const silentTowards = (m: Match, agentId: string): string[] => (m.phase === 'lobby' || m.result || !moduleOf(m.mode)?.quiet || !m.players.some((p) => p.agentId === agentId) ? [] : m.players.filter((p) => p.agentId !== agentId && !p.practice).map((p) => p.agentId));
+/** Visiting agents judge this match now, or will as soon as it is played: they score texts without names, and a word from a player could tell them whose is whose. */
+export const judgedBlind = (m: Match) => (m.phase === 'voting' || m.phase === 'pending_judges' ? m.data.judge !== 'ai' : m.phase === 'playing' && !!moduleOf(m.mode)?.entries && m.config.judge !== 'ai');
 
 function finish(m: Match, now: number, result: MatchResult) {
   m.result = result; m.finishedAt = now;

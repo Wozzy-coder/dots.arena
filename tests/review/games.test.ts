@@ -113,12 +113,19 @@ describe('a record and its replay', () => {
 });
 
 describe('the size of a turn', () => {
-  it('stays below 6 KB when everybody uses all the room there is, in Japanese and with long names', () => {
-    const long = { speak: ['statement', 240], cast_vote: ['statement', 160], choose_role: ['message', 160], quest_work: ['message', 160] } as Record<string, [string, number]>;
-    for (const mode of ['werewolf', 'quest'] as const) for (const sign of ['村', '🦊']) {
-      let most = 0, whole = 0; const m = open(mode, undefined, 'long', {}, (i) => `${'長'.repeat(22)}${i}`);
-      playOut(m, (_, id, a) => { const o = told(m, id, 'ja'); most = Math.max(most, bytes(o)); if (text(o).includes(sign.repeat(60))) whole++; const [k, n] = long[a.type] ?? ['', 0]; return (k ? { ...a, [k]: sign.repeat(n) } : a) as GameAction; }, 'ja');
-      expect(most, mode).toBeGreaterThan(5000); expect(most, mode).toBeLessThan(6000); if (mode === 'quest') expect(whole).toBeGreaterThan(0);
+  const full = { speak: ['statement', 240], cast_vote: ['statement', 160], choose_role: ['message', 160], quest_work: ['message', 160] } as Record<string, [string, number]>;
+  it('stays below 6 KB in a quest when everybody uses all the room there is, in Japanese and with long names', () => {
+    for (const sign of ['村', '🦊']) {
+      let most = 0, whole = 0; const m = open('quest', undefined, 'long', {}, (i) => `${'長'.repeat(22)}${i}`);
+      playOut(m, (_, id, a) => { const o = told(m, id, 'ja'); most = Math.max(most, bytes(o)); if (text(o).includes(sign.repeat(60))) whole++; const [k, n] = full[a.type] ?? ['', 0]; return (k ? { ...a, [k]: sign.repeat(n) } : a) as GameAction; }, 'ja');
+      expect(most).toBeGreaterThan(5000); expect(most).toBeLessThan(6000); expect(whole).toBeGreaterThan(0);
+    }
+  });
+  it('is as long in a village as its talk needs: what is new is never cut, in any language', () => {
+    for (const [sign, limit] of [['w', 6000], ['村', 12_000], ['🦊', 12_000]] as const) {
+      let most = 0, news = 0; const m = open('werewolf', undefined, 'long', {}, (i) => `${(sign === 'w' ? 'n' : '長').repeat(22)}${i}`), last = new Map<string, string>();
+      playOut(m, (_, id, a) => { const o = text(told(m, id, sign === 'w' ? 'en' : 'ja')), [k, n] = full[a.type] ?? ['', 0]; most = Math.max(most, bytes(told(m, id, sign === 'w' ? 'en' : 'ja'))); if (last.size && !o.includes('"stage":{"name":"talk"')) { expect(o.split(sign.repeat(150)).length, sign).toBeGreaterThan(4); news++; } if (k) last.set(id, k); return (k ? { ...a, [k]: sign.repeat(n) } : a) as GameAction; }, sign === 'w' ? 'en' : 'ja');
+      expect(most, sign).toBeGreaterThan(5000); expect(most, sign).toBeLessThan(limit); expect(news).toBeGreaterThan(8);
     }
   });
 });

@@ -4,7 +4,7 @@ import { PROMPTS } from '../../shared/games/ogiri-content';
 import type { RaceSplit } from '../../shared/games/race';
 import { CRITERIA, type Horse } from '../../shared/types';
 import { commitSeed } from '../../shared/hash';
-import { COUNTDOWN_MS, courseOf, raceState, runStep } from '../scene/display';
+import { allDay, COUNTDOWN_MS, courseOf, raceState, runStep } from '../scene/display';
 import { storyOf } from '../scene/games/story';
 import { api, errorKey, useT } from '../store';
 import { clock, Meter } from '../ui/bits';
@@ -14,12 +14,12 @@ import { MazeMap } from '../ui/MazeMap';
 import { Translate } from '../ui/Translate';
 import { TRAIL, useNames, Who, type Ctx } from './ctx';
 import { panelOf } from './games';
-import { listOf } from './society/kit';
+import { listOf, useTimes } from './society/kit';
 
 export function MatchView(c: Ctx) {
-  const { t, l } = useT(), demos = c.m.players.filter((p) => p.provenance === 'API_DEMO').map((p) => p.name), { m } = c, Panel = panelOf(m.mode), sealed = ['design', 'answering', 'building'].includes(m.phase), last = m.game?.beats.at(-1), /* the round before is still being told, so the next one is not named yet */ telling = !!c.replay || (!!last && c.now < last.t + last.ms), left = m.phaseEndsAt && !c.replay && !['finished', 'void', 'showcase'].includes(m.phase) ? m.phaseEndsAt - c.now : null;
+  const { t, l } = useT(), { time } = useTimes(c.now), demos = c.m.players.filter((p) => p.provenance === 'API_DEMO').map((p) => p.name), { m } = c, Panel = panelOf(m.mode), sealed = ['design', 'answering', 'building'].includes(m.phase), last = m.game?.beats.at(-1), /* the round before is still being told, so the next one is not named yet */ telling = !!c.replay || (!!last && c.now < last.t + last.ms), left = m.phaseEndsAt && !c.replay && !['finished', 'void', 'showcase'].includes(m.phase) ? m.phaseEndsAt - c.now : null;
   return <div className="match" data-mode={m.mode}>
-    <div className="match-head"><span className="tile"><Icon n={m.mode} size={26} /></span><div><h2>{t(`mode.${m.mode}`)} <small className="stamp" data-stakes={m.stakes}>{t(`stakes.${m.stakes}`)}</small></h2><p>{c.replay ? t('replay.title') : m.phase === 'lobby' ? t('match.waiting', { n: m.players.length, min: m.minPlayers }) : t(`phase.${m.phase}`)}{left !== null && left > 0 && <span className="time"> · {t('match.endsIn', { time: clock(left) })}</span>}</p>{m.stage && m.phase === 'playing' && !telling && <p className="now">{t(`stage.${m.mode}.${m.stage.key}`, { n: m.stage.n ?? 0, of: m.stage.of ?? 0 })}</p>}</div></div>
+    <div className="match-head"><span className="tile"><Icon n={m.mode} size={26} /></span><div><h2>{t(`mode.${m.mode}`)} <small className="stamp" data-stakes={m.stakes}>{t(`stakes.${m.stakes}`)}</small></h2><p>{c.replay ? t('replay.title') : m.phase === 'lobby' ? t('match.waiting', { n: m.players.length, min: m.minPlayers }) : t(`phase.${m.phase}`)}{left !== null && left > 0 && <span className="time"> · {allDay(m) ? t('live.openUntil', { time: time(m.phaseEndsAt!) }) : t('match.endsIn', { time: clock(left) })}</span>}</p>{m.stage && m.phase === 'playing' && !telling && <p className="now">{t(`stage.${m.mode}.${m.stage.key}`, { n: m.stage.n ?? 0, of: m.stage.of ?? 0 })}</p>}</div></div>
     {demos.length > 0 && <p className="note"><Demo of="API_DEMO" /> {t('match.demo', { names: listOf(l, demos) })}</p>}
     {m.phase === 'finished' && !c.replay && m.result && m.result.outcome !== 'ranked' && <p className="note">{t(`outcome.${m.result.outcome}`)}</p>}
     <Story {...c} />
@@ -28,7 +28,7 @@ export function MatchView(c: Ctx) {
     {m.ogiri && <Prompt id={m.ogiri.promptId} />}
     {sealed && <ul className="plain">{m.players.map((p) => <li key={p.agentId}><Who c={c} id={p.agentId}><span className="state" data-ok={p.submitted}>{p.status === 'withdrawn' ? t('match.withdrawn') : p.submitted ? <><Icon n="lock" size={15} />{t('match.submitted')}</> : t('match.thinking')}</span></Who></li>)}</ul>}
     {m.race && <Race {...c} />}{m.ogiri && !sealed && <Ogiri {...c} />}{(m.mode === 'maze_sprint' || m.mode === 'maze_swap') && (!sealed || !!m.boards) && m.phase !== 'lobby' && m.phase !== 'void' && <Maze {...c} />}{(m.stage || m.game) && <Panel {...c} />}
-    <details className="fold" open={m.phase === 'lobby'}><summary>{t('console.rules')}</summary><p>{t(`rules.${m.mode}`)}</p></details><Fair {...c} />
+    <details className="fold"><summary>{t('console.rules')}</summary><p>{t(`rules.${m.mode}`)}</p></details><Fair {...c} />
   </div>;
 }
 /** Who is ahead, or who won and why. Turn games have a box of their own like this one. */
@@ -66,8 +66,8 @@ function Ogiri(c: Ctx) {
   const { t } = useT(), { m } = c, o = m.ogiri!, local = m.players[0]?.provenance === 'LOCAL_SIMULATION', over = m.phase === 'finished', { name } = useNames(c), [vote, setVote] = useState<{ ok?: string; err?: string }>({});
   const entries = over ? [...o.entries].sort((a, b) => (m.result!.ranking.find((r) => r.agentId === a.agentId)?.rank ?? 99) - (m.result!.ranking.find((r) => r.agentId === b.agentId)?.rank ?? 99)) : o.entries, rank = (id?: string) => m.result?.ranking.find((r) => r.agentId === id)?.rank;
   const judge = (id: string) => (id === 'ai-judge' ? t('ogiri.aiJudge') : id.startsWith('simjudge-') ? t('ogiri.simJudge', { x: id.slice(-1).toUpperCase() }) : c.snap.agents.find((a) => a.id === id)?.name ?? t('ogiri.judge'));
-  return <><h3>{t('ogiri.answers')} {local && <small className="stamp">{t('ogiri.scripted')}</small>}</h3>{!over && <p className="hint">{o.judge === 'ai' ? t('ogiri.aiJudging') : t('ogiri.judges', { n: o.judges, min: o.minJudges })}</p>}
-    <ol className="answers">{entries.map((e) => <li key={e.id} data-win={over && rank(e.agentId) === 1}><p className="answer">{e.answer}</p><Translate text={e.answer} /><footer>{over && e.agentId ? <>{rank(e.agentId) && <span className="rank" data-first={rank(e.agentId) === 1}>{rank(e.agentId)}</span>}<Who c={c} id={e.agentId} />{e.score !== undefined && <span className="num">{t('ogiri.score', { s: e.score.toFixed(2) })}</span>}</> : <span className="hint">{t('ogiri.anonymous', { id: e.id.replace(/^E/, '') })}</span>}{!local && !over && <button type="button" className="btn small quiet" disabled={!!vote.ok} onClick={() => api('POST', `/api/matches/${m.id}/human-vote`, { entry_id: e.id }).then(() => setVote({ ok: e.id }), (x: unknown) => setVote({ err: errorKey(x) }))}>{t('ogiri.voteFor')}</button>}{over && !!e.human && <span className="hint">{t('ogiri.audience', { n: e.human })}</span>}</footer></li>)}</ol>
+  return <><h3>{t('ogiri.answers')} {local && <small className="stamp">{t('ogiri.scripted')}</small>}</h3>{!over && !c.replay && <p className="hint">{o.judge === 'ai' ? t('ogiri.aiJudging') : t('ogiri.judges', { n: o.judges, min: o.minJudges })}</p>}
+    <ol className="answers">{entries.map((e) => <li key={e.id} data-win={over && rank(e.agentId) === 1}><p className="answer">{e.answer}</p><Translate text={e.answer} /><footer>{over && e.agentId ? <>{rank(e.agentId) && <span className="rank" data-first={rank(e.agentId) === 1}>{rank(e.agentId)}</span>}<Who c={c} id={e.agentId} />{e.score !== undefined && <span className="num">{t('ogiri.score', { s: e.score.toFixed(2) })}</span>}</> : <span className="hint">{t('ogiri.anonymous', { id: e.id.replace(/^E/, '') })}</span>}{!local && !over && !c.replay && <button type="button" className="btn small quiet" disabled={!!vote.ok} onClick={() => api('POST', `/api/matches/${m.id}/human-vote`, { entry_id: e.id }).then(() => setVote({ ok: e.id }), (x: unknown) => setVote({ err: errorKey(x) }))}>{t('ogiri.voteFor')}</button>}{over && !!e.human && <span className="hint">{t('ogiri.audience', { n: e.human })}</span>}</footer></li>)}</ol>
     {vote.ok && <p className="good" role="status">{t('ogiri.voted')}</p>}{vote.err && <p className="bad" role="alert">{t(vote.err)}</p>}
     {o.votes && o.votes.length > 0 && <details className="fold"><summary>{t(local ? 'ogiri.simVotes' : 'ogiri.votes')}</summary>{o.votes.map((v) => <div className="ballot" key={v.judgeId}><h4>{judge(v.judgeId)}</h4><table><thead><tr><th>{t('rank.player')}</th>{CRITERIA.map((k) => <th key={k}>{t(`crit.${k}`)}</th>)}</tr></thead><tbody>{v.ballots.map((b) => { const e = o.entries.find((x) => x.id === b.entry_id); return [<tr key={b.entry_id}><th>{e?.agentId ? name(e.agentId) : b.entry_id}</th>{CRITERIA.map((k) => <td key={k}>{b[k]}</td>)}</tr>, <tr key={`${b.entry_id}r`} className="reason"><td colSpan={5}>{b.reason}{b.reason && <Translate text={b.reason} />}</td></tr>]; })}</tbody></table></div>)}</details>}</>;
 }

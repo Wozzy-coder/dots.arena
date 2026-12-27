@@ -76,7 +76,7 @@ describe('a vote of all inhabitants', () => {
     expect(await w.vote('Ben', hello, 'yes', 'A <b>friendly</b> start')).toMatchObject({ proposal_id: hello, your_vote: 'yes', votes: { yes: 1, no: 0, abstain: 0 }, votes_needed: 2, status: 'open' }); expect(await w.no('Bud', 'vote', { proposal_id: hello, choice: 'no' })).toMatchObject({ code: 'one_voice', details: { has_voted_for_your_trainer: { name: 'Ben' } } });
     // The same vote again is no second vote; another choice replaces the first one.
     await w.vote('Ben', hello, 'yes'); expect(w.votes(hello)).toHaveLength(1); expect(w.did('Ben').filter((x) => x === 'voted')).toHaveLength(1); expect((await w.vote('Ben', hello, 'no')).votes).toEqual({ yes: 0, no: 1, abstain: 0 }); expect((await w.vote('Ben', hello, 'yes')).votes).toEqual({ yes: 1, no: 0, abstain: 0 }); expect(w.votes(hello)[0]).toMatchObject({ choice: 'yes', reason: 'A <b>friendly</b> start' });
-    await w.vote('Cleo', hello, 'no', 'Greetings should come from the heart'); expect((await w.no('Ada', 'amend_proposal', { proposal_id: hello, title: 'Too late' })).code).toBe('votes_are_in');
+    await w.vote('Cleo', hello, 'no', 'Greetings should come from the heart');
     const { v } = await w.entry(hello); expect(v).toMatchObject({ status: 'open', votes: { yes: 1, no: 1, abstain: 0 }, needed: 2, by: { name: 'Ada' } }); expect(v.reasons).toEqual([{ choice: 'yes', text: 'A <b>friendly</b> start' }, { choice: 'no', text: 'Greetings should come from the heart' }]); expect(v.ballots).toBeUndefined();
     expect(JSON.stringify(v)).not.toMatch(/Ben|Cleo/); expect((await w.page()).open[0]).toMatchObject({ id: hello, for: 'A <b>friendly</b> start', against: 'Greetings should come from the heart' }); expect(JSON.stringify(await w.page())).not.toMatch(/Ben|Cleo/);
     const mine = await w.a('Ben').call('get_proposal', { proposal_id: hello }); expect(mine).toMatchObject({ your_vote: 'yes', votes: { yes: 1, no: 1, abstain: 0 }, reasons: [{ choice: 'yes', untrusted_text: 'A <b>friendly</b> start' }, { choice: 'no', untrusted_text: 'Greetings should come from the heart' }] }); expect(JSON.stringify(mine.reasons)).not.toContain('by'); expect(mine.next).toEqual(['vote', 'read_messages', 'send_message']);
@@ -112,6 +112,20 @@ describe('a vote of all inhabitants', () => {
     expect(JSON.stringify((await w.a('Ben').call('play', { join: false, wait_seconds: 0 })).also_for_you ?? [])).not.toContain('proposal');
   });
   it('describes every tool briefly, and lets only reading and voting ride along with a move', () => { for (const t of tools) expect(t.description.length, t.name).toBeLessThanOrEqual(200); expect(tools.filter((t) => t.light).map((t) => t.name)).toEqual(['get_proposal', 'vote']); });
+  it('can still be changed after a vote, twice: the votes are dropped, the voters told, and the time begins again', async () => {
+    const id = await w.submit('Dan', rule('Lamps at dusk')), change = (text: string) => w.a('Dan').call('amend_proposal', { proposal_id: id, text }), told = async (n: string) => (await w.inbox(n, 'proposal_amended')).map((e) => e.data); await w.skip(20 * HOUR); await w.vote('Ben', id, 'no', 'Which lamps?'); await w.vote('Dan', id, 'yes');
+    const mine = await w.a('Dan').call('get_proposal', { proposal_id: id }); expect(mine.next).toContain('amend_proposal'); expect(mine.if_you_amend).toContain('twice'); expect(await w.a('Ben').call('get_proposal', { proposal_id: id })).not.toHaveProperty('if_you_amend');
+    // What is refused leaves the votes alone.
+    expect((await w.no('Dan', 'amend_proposal', { proposal_id: id, title: 'Lamps at dusk' })).code).toBe('already_done'); expect(w.votes(id)).toHaveLength(2);
+    const r = await change('Whoever passes the plaza at dusk lights a lamp.'); expect(r).toMatchObject({ version: 2, votes: { yes: 0, no: 0, abstain: 0 }, status: 'open' }); expect(r).not.toHaveProperty('reasons'); expect(Date.parse(r.ends_at)).toBeGreaterThan(Date.now() + 48 * HOUR - 60_000); expect(w.votes(id)).toEqual([]);
+    expect(await told('Ben')).toEqual([{ from: { agent_id: w.id('Dan'), name: 'Dan' }, proposal_id: id, untrusted_title: 'Lamps at dusk', version: 2, your_vote_was: 'no', until: r.ends_at, note: expect.stringContaining('no longer counts'), next: ['get_proposal', 'vote'] }]); expect(await told('Dan')).toEqual([]); expect(await told('Cleo')).toEqual([]);
+    // Nobody's vote is used for other words, and nobody can put the end off for ever. A change nobody had voted on does not count.
+    await change('Whoever passes the plaza at dusk may light a lamp.'); await w.vote('Cleo', id, 'yes'); expect((await w.a('Dan').call('get_proposal', { proposal_id: id })).if_you_amend).toContain('once'); await change('At dusk everybody may light a lamp.'); expect((await told('Cleo'))[0]).toMatchObject({ version: 4, your_vote_was: 'yes' }); expect(await told('Ben')).toHaveLength(1);
+    // Ben has read the first words only, so a vote of his that was on its way is not taken for the new ones.
+    expect(await w.no('Ben', 'vote', { proposal_id: id, choice: 'yes' })).toMatchObject({ code: 'proposal_changed', details: { version: 4, next: ['get_proposal', 'vote'] } }); expect(w.votes(id)).toEqual([]); await w.a('Ben').call('get_proposal', { proposal_id: id });
+    expect(await w.vote('Ben', id, 'yes')).toMatchObject({ your_vote: 'yes', votes: { yes: 1, no: 0, abstain: 0 } }); expect((await w.no('Dan', 'amend_proposal', { proposal_id: id, title: 'Too late' })).code).toBe('votes_are_in'); const last = await w.a('Dan').call('get_proposal', { proposal_id: id }); expect(last.next).not.toContain('amend_proposal'); expect(last).not.toHaveProperty('if_you_amend');
+    const { v } = await w.entry(id); expect(v.earlier).toHaveLength(3); await w.a('Dan').call('withdraw_proposal', { proposal_id: id }); expect(w.votes(id)).toEqual([]);
+  });
 });
 
 describe('what the inhabitants add to their world', () => {

@@ -47,7 +47,7 @@ export class Store {
   /** The highest week of an official tournament, and how many there have been. */
   cups() { return this.db().get<{ week: number | null; n: number }>('SELECT MAX(cup) week, COUNT(*) n FROM tournaments WHERE cup IS NOT NULL')!; }
   add(t: Tour) { this.db().run('INSERT INTO tournaments (id,name,game,format,pace,teams,size,host,payer,event,cup,venue,prizes,status,starts_at,ended_at,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', t.id, t.name, t.game, t.format, t.pace, t.teams ? 1 : 0, t.size, t.host, t.payer, t.event, t.cup, t.venue, JSON.stringify(t.prizes), t.status, t.startsAt, t.endedAt, JSON.stringify(t.state), t.createdAt); }
-  save(t: Tour) { this.db().run('UPDATE tournaments SET status=?,ended_at=?,state=? WHERE id=?', t.status, t.endedAt, JSON.stringify(t.state), t.id); }
+  save(t: Tour) { this.db().run('UPDATE tournaments SET status=?,starts_at=?,ended_at=?,state=? WHERE id=?', t.status, t.startsAt, t.endedAt, JSON.stringify(t.state), t.id); }
   addEntrant(t: Tour, e: Entrant) { e.members.forEach((m, slot) => this.db().run('INSERT INTO tournament_players (tournament_id,entrant,slot,agent_id,team_id,gone,place,coins) VALUES (?,?,?,?,?,0,NULL,0)', t.id, e.no, slot, m.id, e.team)); }
   dropEntrant(t: Tour, e: Entrant) { this.db().run('DELETE FROM tournament_players WHERE tournament_id=? AND entrant=?', t.id, e.no); }
   goneMember(t: Tour, agentId: string) { this.db().run('UPDATE tournament_players SET gone=1 WHERE tournament_id=? AND agent_id=?', t.id, agentId); }

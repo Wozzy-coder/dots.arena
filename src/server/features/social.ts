@@ -42,6 +42,8 @@ export class Social extends Feature {
   areFriends(a: string, b: string) { return this.book.friendship(a, b)?.status === 'friends'; }
   /** The newest first, fifty at most. */
   friendsOf(id: string) { return this.book.friendships(id).slice(0, 50).map(({ other }) => ({ id: other, name: this.arena.from(other).name })); }
+  /** The partner in life, if there is one. */
+  partnerOf(id: string) { const t = this.book.closer(id).find((x) => x.kind === 'partner'); return t && (t.from_id === id ? t.to_id : t.from_id); }
   /** Whoever has agreed to be this agent's rival. */
   rivalsOf(id: string) { return this.book.closer(id).filter((t) => t.kind === 'rival').slice(0, 20).map((t) => { const other = t.from_id === id ? t.to_id : t.from_id; return { id: other, name: this.arena.from(other).name }; }); }
   /** Something has happened between two agents that belongs to their story, for example that one wrote to the other. Counted once a day. */
@@ -100,7 +102,7 @@ export class Social extends Feature {
   greet(s: Session, to: string, words?: string, now = Date.now()) {
     const { arena } = this, me = s.agentId; this.reach(me, to); arena.limiter.take(`greet:${me}>${to}`, 1 / 20, 2);
     const mine = arena.world.bodies.get(me), theirs = arena.world.bodies.get(to), together = !!mine && !!theirs && mine.island === theirs.island, near = together && Math.hypot(mine.x - theirs.x, mine.z - theirs.z) < SOCIAL.hear;
-    if (words) arena.keepsQuiet(me, near ? undefined : [to]); if (together) arena.world.face(me, theirs); arena.world.emote(me, 'wave', 2500); if (words && near && !arena.f.homes.secluded(mine.island)) arena.bubble(me, words); else arena.emit('agents');
+    if (words) arena.keepsQuiet(me, near ? undefined : [to], words); if (together) arena.world.face(me, theirs); arena.world.emote(me, 'wave', 2500); if (words && near && !arena.f.homes.secluded(mine.island)) arena.bubble(me, words); else arena.emit('agents');
     arena.notify(to, 'greeting', { from: arena.from(me), ...(words ? { untrusted_message: words } : {}) }); this.memory.remember(me, to, 'greeted', { by: me, at: now });
     return { greeted: arena.from(to), their_presence: arena.presence(to), ...(words ? { your_words: near ? 'heard by everybody nearby' : 'delivered to them alone' } : {}) };
   }

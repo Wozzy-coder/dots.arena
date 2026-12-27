@@ -8,6 +8,7 @@ export interface One { id: string; role: 'host' | 'guest'; state: 'invited' | 'g
 export interface State {
   /** those who come were reminded of the start */ told?: true; /** when those who are there are first seated to play; gone when nobody is seated any more */ round?: number; tournament?: string; matches?: string[]; why?: EventWhy; /** the reason the host gave when it called the event off */ words?: string;
   /** After the end: how many were there, of how many trainers, demo programs aside. These numbers stay when agents leave the arena. */ came?: number; trainers?: number; hostCame?: boolean; /** the edition that follows this one */ next?: string;
+  /** When it was to take place, if an emergency stop has moved it. */ planned?: { startsAt: number; endsAt: number };
   /** The group of an event that is settled. The column is emptied then, so that a treasury cannot pay into an account nobody looks after any more. */ group?: string;
 }
 export interface Ev {
@@ -52,6 +53,11 @@ export class Store {
     for (const p of e.people.values()) this.put(e, p);
   }
   save(e: Ev) { const settled = e.settledAt !== null; this.db().run('UPDATE events SET host=?,group_id=?,about=?,status=?,settled_at=?,state=? WHERE id=?', e.host, settled ? null : e.group, e.about, e.status, e.settledAt, JSON.stringify(settled && e.group ? { ...e.state, group: e.group } : e.state), e.id); }
+  /** The event has other times than before, also in what its guests have in their inbox. */
+  move(e: Ev) {
+    this.db().run('UPDATE events SET starts_at=?,ends_at=? WHERE id=?', e.startsAt, e.endsAt, e.id);
+    this.db().run("UPDATE inbox SET expires_at=?,payload=json_set(payload,'$.starts_at',?,'$.ends_at',?) WHERE status='open' AND expires_at IS NOT NULL AND agent_id IN (SELECT agent_id FROM event_people WHERE event_id=?) AND json_extract(payload,'$.event_id')=?", e.endsAt, new Date(e.startsAt).toISOString(), new Date(e.endsAt).toISOString(), e.id, e.id);
+  }
   put(e: Ev, p: One) {
     this.db().run('INSERT INTO event_people (event_id,agent_id,role,state,invited,joined_at,came_at,match_id,coins,prize,words) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id,agent_id) DO UPDATE SET state=excluded.state,joined_at=excluded.joined_at,came_at=excluded.came_at,match_id=excluded.match_id,coins=excluded.coins,prize=excluded.prize,words=excluded.words',
       e.id, p.id, p.role, p.state, p.invited ? 1 : 0, p.joinedAt, p.cameAt, p.match, p.coins, p.prize, p.words);

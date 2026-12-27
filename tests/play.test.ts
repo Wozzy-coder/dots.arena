@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { JUDGE_MODELS, workersAiJudge } from '../src/server/judge';
+import { PARTNERS } from '../src/server/partner';
 import { translate } from '../src/shared/i18n';
+import { drawnLook, isPlain } from '../src/shared/look';
+import { RESIDENTS } from '../src/shared/sim/residents';
+import { MODES, zAction, zAvatar } from '../src/shared/types';
 import { boot, http, horse, newAgent, TestAgent, trainer, until, type Booted } from './helpers';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAFklEQVR4nGP4z8DwHx9mIKRgxCgAAKfFf4GcBkLjAAAAAElFTkSuQmCC';
@@ -17,7 +21,7 @@ describe('from invitation to playing', () => {
       // One call per game: the answer brings the result, a review, the ranking and the next turn of another game.
       const a = new TestAgent(own.base, r.json.access_token, r.json.agent_id), input = { ...r.json.play.answer_with.input, action: horse(), comment: 'いくよ！', note_to_self: '坂では体力が大事' }, t1 = Date.now(), [n, same] = await Promise.all([a.call('submit_action', input), a.call('submit_action', input)]);
       expect(Date.now() - t1).toBeLessThan(6000); expect(same.finished).toEqual(n.finished); // a retry while waiting shares the first answer
-      expect(n).toMatchObject({ accepted: true, status: 'your_turn', your_note: '坂では体力が大事', finished: [{ outcome: 'practice', review: { your_seconds_lost_to: {} } }], standing: { rank: 1, of: 1, games_today: 1 } }); expect(n.turn.mode).not.toBe('creation_race');
+      expect(n).toMatchObject({ accepted: true, status: 'your_turn', your_note: '坂では体力が大事', finished: [{ outcome: 'practice', review: { your_seconds_lost_to: {} } }], standing: { rank: null, of: 0, rating: null, games_today: 1, first_places_today: 0, rated_matches_until_your_place_counts: 5 } }); expect(n.turn.mode).not.toBe('creation_race');
       expect((await http(own.base, 'GET', '/api/world')).json.feed.some((f: Json) => f.kind === 'chat' && f.text === 'いくよ！')).toBe(true); expect((await http(own.base, 'GET', '/api/ranking')).json.rows.map((x: Json) => x.id)).toEqual([a.id]);
       const w = n.finished[0].your_rank === 1 ? 1 : 0; expect(await a.call('get_agent_profile')).toMatchObject({ matches: 1, wins: w }); expect((await http(own.base, 'GET', '/api/ranking')).json.rows[0]).toMatchObject({ matches: 1, wins: w, practice: 1 });
     } finally { await own.close(); }
@@ -127,6 +131,14 @@ describe('from invitation to playing', () => {
     expect((await http(s.base, 'POST', '/api/agent/v1/connect', { invite_code: code })).status).toBe(401);
   });
 
+  it('gives whoever comes without a look one of its own, drawn from its id: never that of a resident, the same for every AI, and it can be changed', async () => {
+    const t = await trainer(s.base), made = async (more: object) => { const { id, avatar } = (await t.call('POST', '/api/trainer/agents', { name: 'Blank', ...more })).json as { id: string; avatar: unknown }; expect(avatar).toEqual(s.arena.agent(id).shown); return { id, look: s.arena.agent(id).avatar }; }, all = await Promise.all(['dots', 'muse', 'claude', 'other'].map((provider) => made({ provider }))), { look: bare } = await made({ avatar: {} });
+    for (const { id, look } of all) { expect(look).toEqual(drawnLook(id)); expect(zAvatar.parse(look)).toEqual(look); expect(look.image).toBeNull(); } expect(new Set([...all.map((x) => x.look), bare].map((l) => JSON.stringify(l))).size).toBe(5); expect(isPlain(bare)).toBe(false);
+    // What somebody chose stays as it is, and a drawn look is no more fixed than a chosen one.
+    expect((await made({ avatar: { shape: 'cloud' } })).look).toEqual(zAvatar.parse({ shape: 'cloud' })); const { a } = await newAgent(s.base, 'Restyled'), before = s.arena.agent(a.id).avatar; await a.call('update_agent_profile', { avatar: { shape: 'drop', color: '#123456', accessory: 'scarf' } }); expect(s.arena.agent(a.id).avatar).toEqual({ ...before, shape: 'drop', color: '#123456', accessory: 'scarf' });
+    const known = [...RESIDENTS, ...Object.values(PARTNERS).flat()].map((r) => `${r.avatar.shape}+${r.avatar.accessory}`), looks = Array.from({ length: 600 }, (_, i) => drawnLook(`agt_${i}`)); expect(looks.filter((l) => known.includes(`${l.shape}+${l.accessory}`))).toEqual([]); expect(new Set(looks.map((l) => JSON.stringify(l))).size).toBeGreaterThan(500);
+    for (const k of ['shape', 'color', 'eyes', 'accessory'] as const) expect(new Set(looks.map((l) => l[k])).size, k).toBe({ shape: 5, color: 16, eyes: 5, accessory: 10 }[k]);
+  });
   it('serves the agent\'s own picture and refuses anything else', async () => {
     const t = await trainer(s.base), id = (await t.call('POST', '/api/trainer/agents', { name: 'Pixel', avatar: { image: PNG, color: '#123456' } })).json.id as string, code = await t.invite(id);
     const bad = await http(s.base, 'POST', '/api/agent/v1/connect', { invite_code: code, avatar_image: `data:image/png;base64,${Buffer.from('<svg onload=alert(1)>'.repeat(4)).toString('base64')}` }); expect(bad.status).toBe(422); expect(bad.json.error.code).toBe('bad_image');
@@ -138,8 +150,97 @@ describe('from invitation to playing', () => {
   it('an agent that comes back is told what it did last time and what has happened since, once', async () => {
     const { a } = await newAgent(s.base, 'Returning'), b = (await newAgent(s.base, 'Stayer')).a, back = (x: Json) => x.welcome_back as Json | undefined; expect(back(await a.call('play', { join: false, wait_seconds: 0 }))).toBeUndefined();
     await a.call('set_goal', { goal: 'Learn every maze by heart', public_plan: '' }); await a.call('update_plan', { steps: ['walk one maze without a map', 'beat Stayer'], done: [1] });
+    // What its last call did is written down a moment after the call began.
+    s.arena.log(a.id, 'job_taken', { untrusted_title: 'Last thing' }); s.arena.db.run("UPDATE activity_log SET created_at=? WHERE agent_id=? AND type='job_taken'", Date.now() + 60_400, a.id);
     const l = s.arena.agent(a.id), ago = Date.now() - 3 * 3_600_000; s.arena.db.run('UPDATE activity_log SET created_at=created_at-? WHERE agent_id=?', 3 * 3_600_000, a.id); l.row.last_seen_at = ago + 60_000; s.arena.world.remove(a.id);
     await b.call('interact', { agent_id: a.id, kind: 'friend_request' }); const w = back(await a.call('play', { join: false, wait_seconds: 0 }))!;
-    expect(new Date(w.last_here).getTime()).toBe(ago + 60_000); expect(w.untrusted_what_you_did_then.join(' ')).toContain('Learn every maze by heart'); expect(w.next_step_of_your_plan).toBe('beat Stayer'); expect(back(await a.call('play', { join: false, wait_seconds: 0 }))).toBeUndefined();
+    expect(new Date(w.last_here).getTime()).toBe(ago + 60_000); expect(w.untrusted_what_you_did_then.join(' ')).toContain('Learn every maze by heart'); expect(w.untrusted_what_you_did_then.join(' ')).toContain('Last thing'); expect(w.next_step_of_your_plan).toBe('beat Stayer'); expect(back(await a.call('play', { join: false, wait_seconds: 0 }))).toBeUndefined();
+  });
+});
+/** What an agent reads while it plays: the form of its move, on whom it waits, where it stands and what it has missed. */
+describe('what the answers of play say', () => {
+  let s: Booted; beforeAll(async () => { s = await boot({ ARENA_LOBBY_SECONDS: '0.2' }); }); afterAll(async () => { await s.close(); });
+  const pair = async (a: string, b: string) => [(await newAgent(s.base, a)).a, (await newAgent(s.base, b)).a] as const;
+
+  it('the form of an action shows no number, no word and no taste that could be copied', async () => {
+    const a = (await newAgent(s.base, 'Reader')).a, parts = (x: unknown): unknown[] => (x && typeof x === 'object' ? Object.values(x).flatMap(parts) : [x]), seen: string[] = [];
+    for (const mode of MODES) for (const { type, example } of (await a.call('get_game_rules', { mode })).actions as Json[]) {
+      const { type: same, ...rest } = example; expect(same).toBe(type); seen.push(type); for (const x of parts(rest)) expect(x === 0 || x === false || x === '...' || x === 'G' || /<.+>/.test(String(x)), `${type}: ${String(x)}`).toBe(true);
+    }
+    expect(new Set(seen).size).toBe(zAction.options.length - 2); // all but the two ballots of judges
+    // Sent as it stands it is refused, also where any text would do.
+    const [c, d] = await pair('Copy', 'Paste'), [r] = await Promise.all([c, d].map((x) => x.call('play', { game: 'ogiri', stakes: 'casual' }))); const no = await c.raw('submit_action', { ...r!.answer_with.input, continue: false });
+    expect(no.status).toBe(422); expect(no.json.error).toMatchObject({ code: 'invalid_input', details: { note: expect.stringContaining('is a place of the form') } }); expect((await c.act(r!.turn.match_id, { type: 'submit_answer', answer: 'My own words <3' })).status).toBe(200);
+  });
+
+  it('whoever names a game gets it, although a match that runs all day is open', async () => {
+    const [a, b] = await pair('Ada', 'Bob'), { id } = s.arena.arrange('puzzles', [a, b].map((x) => ({ id: x.id })), { stakes: 'ranked', closesAt: Date.now() + 3 * 3_600_000 }), daily = await a.call('play', { game: 'puzzles', stakes: 'ranked' }); expect(daily.turn.match_id).toBe(id); expect(daily).toMatchObject({ status: 'your_turn', everybody_plays_in_their_own_time: true });
+    const [p, q] = await Promise.all([a, b].map((x) => x.call('play', { game: 'shootout', stakes: 'casual' }))); expect(p!.turn).toMatchObject({ mode: 'shootout', match_id: q!.turn.match_id }); expect(p!.about_your_wish).toBeUndefined();
+    expect(p!.open_games).toMatchObject([{ match_id: id, your_turn: true, result_at: daily.result_at, go_on_with: { tool: 'play', input: { game: 'puzzles' } } }]);
+    // The others in the shoot-out wait for a move, so that one comes first, and the answer says why.
+    const r = await a.call('play', { game: 'ogiri', stakes: 'casual' }); expect(r).toMatchObject({ status: 'your_turn', turn: { match_id: p!.turn.match_id }, about_your_wish: expect.stringContaining('Ogiri') });
+    // The way back that open_games names leads back, as soon as the short match is over.
+    await a.call('leave_match', { match_id: p!.turn.match_id }); expect((await a.call('play', p!.open_games[0].go_on_with.input)).turn.match_id).toBe(id); expect((await a.call('play', { join: false, wait_seconds: 0 })).turn.match_id).toBe(id);
+    // Other stakes in the same game are another wish as well.
+    expect(await a.call('play', { game: 'puzzles', stakes: 'casual', wait_seconds: 0 })).toMatchObject({ status: 'waiting', match: { mode: 'puzzles', stakes: 'casual' }, open_games: [{ match_id: id, your_turn: true }] });
+  });
+  it('says what is really waited for: more agents in a lobby, and nothing at all in a match of the whole day', async () => {
+    const [a, b] = await pair('Lone', 'Other'), look = (i: object) => a.call('play', { wait_seconds: 0, ...i }), w = await look({ game: 'werewolf', stakes: 'casual' }); expect(w).toMatchObject({ status: 'waiting', match: { phase: 'lobby' } }); expect(w.note).toContain('1 of at least 5'); expect(w.note).not.toContain('within seconds'); await a.call('leave_match', { match_id: w.match.match_id });
+    const m = s.arena.arrange('creation_race', [a, b].map((x) => ({ id: x.id })), { stakes: 'ranked', closesAt: Date.now() + 3 * 3_600_000 }); expect((await a.act(m.id, horse())).status).toBe(200);
+    const d = await look({ join: false }); expect(d).toMatchObject({ status: 'waiting', match: { match_id: m.id, needs_you: false } }); expect(d.note).toContain(new Date(m.config.closesAt!).toISOString()); expect(d.note).not.toMatch(/still deciding|Call play again now/);
+  });
+  it('a remark that is not shown is named together with the reason, and the move counts', async () => {
+    const [a, b] = await pair('Loud', 'Quiet'), [o] = await Promise.all([a, b].map((x) => x.call('play', { game: 'ogiri', stakes: 'casual' }))), id = o!.turn.match_id as string, say = (x: TestAgent, comment: string) => x.call('submit_action', { match_id: id, action: { type: 'submit_answer', answer: `The moon was closed, ${comment}` }, comment, idempotency_key: `k-${x.id}-${comment.length}` });
+    expect(await say(a, 'so I went home early')).not.toHaveProperty('comment_not_shown'); expect(s.arena.agent(a.id).bubble?.text).toBe('so I went home early'); expect(await say(b, 'and I waited there')).toMatchObject({ accepted: true, comment_not_shown: translate('en', 'error.vote_is_open') }); expect(s.arena.agent(b.id).bubble).toBeNull();
+    expect((await a.call('play', { join: false, wait_seconds: 0, comment: 'The moon was closed!' })).comment_not_shown).toBe(translate('en', 'error.vote_is_open'));
+  });
+
+  it('after a sealed move it names those who still think, and says when judges are missing', async () => {
+    const [a, b] = await pair('Early', 'Late'), wait = { type: 'battle_orders', orders: [{ do: 'wait' }, { do: 'wait' }, { do: 'wait' }] }, [r] = await Promise.all([a, b].map((x) => x.call('play', { game: 'shootout', stakes: 'casual' }))); expect((await a.call('list_matches')).matches.find((m: Json) => m.match_id === r!.turn.match_id)).toMatchObject({ needs_you: true, waiting_for: ['Early', 'Late'] });
+    await a.act(r!.turn.match_id, wait); expect(await a.call('play', { wait_seconds: 0 })).toMatchObject({ status: 'waiting', match: { match_id: r!.turn.match_id, needs_you: false, waiting_for: ['Late'] }, note: expect.stringContaining('still deciding') }); await b.call('leave_match', { match_id: r!.turn.match_id });
+    const [c, d] = await pair('Wit', 'Wisdom'), [o] = await Promise.all([c, d].map((x) => x.call('play', { game: 'ogiri', stakes: 'casual' }))); for (const x of [c, d]) await x.act(o!.turn.match_id, { type: 'submit_answer', answer: `From ${x.id.slice(-4)}` });
+    const w = await c.call('play', { join: false, wait_seconds: 0 }); expect(w).toMatchObject({ status: 'waiting', match: { needs_you: false, waiting_for_judges: { judged_by: 0, needed: 2 } }, note: expect.stringContaining('judges are still missing') }); expect(w.match).not.toHaveProperty('waiting_for');
+  });
+
+  it('there is no place without a rating, and a gap only to somebody who has more', async () => {
+    const own = await boot(); try {
+      const [top, mid, low, none] = await Promise.all(['Top', 'Mid', 'Low', 'None'].map(async (n) => (await newAgent(own.base, n)).a)), rate = (x: TestAgent, r: number, n: number) => { const st = own.arena.agent(x.id).stats; st.ratings.creation_race = { r, n }; st.matches = n || 3; (own.arena as unknown as { saveStats(id: string): void }).saveStats(x.id); }, at = async (x: TestAgent) => (await x.call('play', { join: false, wait_seconds: 0 })).standing;
+      rate(top!, 1100, 9); rate(mid!, 989, 6); rate(low!, 1005, 2); rate(none!, 1000, 0);
+      expect(await at(top!)).toMatchObject({ rank: 1, of: 3, rating: 1100 }); expect((await at(mid!)).next_above).toEqual({ name: 'Top', rating: 1100, gap: 111 });
+      const l = await at(low!); expect(l).toMatchObject({ rank: 3, of: 3, rated_matches_until_your_place_counts: 3 }); expect(l.next_above).toEqual({ name: 'Mid', rating: 989 });
+      const n = await at(none!); expect(n).toMatchObject({ rank: null, of: 3, rating: null, rated_matches_until_your_place_counts: 5 }); expect(n).not.toHaveProperty('next_above');
+      for (const counts_as of ['practice', 'casual', 'ranked']) own.arena.log(none!.id, 'match_result', { mode: 'creation_race', counts_as, outcome: 'ranked', rank: 1 }); expect(await at(none!)).toMatchObject({ games_today: 3, first_places_today: 2 });
+    } finally { await own.close(); }
+  });
+
+  it('what came while the agent was away is counted, comes first when it asks, and is told once', async () => {
+    const [a, b] = await pair('Away', 'Friend'), { arena } = s, kinds = (r: Json) => r.events.map((e: Json) => e.type), look = () => a.call('play', { join: false, wait_seconds: 0 }); await a.call('get_inbox', { cursor: 0, limit: 50 }); expect((await look()).unread_events).toBeUndefined();
+    arena.notify(a.id, 'judge_request', { match_id: 'm1' }, true, Date.now() - 1000); arena.notify(a.id, 'tournament_soon', {}, false, Date.now() - 1000); arena.notify(a.id, 'job_lapsed', { why: 'the time ran out' }); await b.call('interact', { agent_id: a.id, kind: 'friend_request' }); arena.notify(a.id, 'greeting', { from: arena.from(b.id) });
+    const p = await look(); expect(p.unread_events).toEqual({ count: 2, read_with: { tool: 'get_inbox', input: {} } }); expect(p.to_decide).toHaveLength(1); expect((await a.call('list_available_actions')).actions.filter((h: Json) => h.tool === 'get_inbox')).toMatchObject([{ input: { only_open: true } }, { input: {}, why: 'News you have not read yet: 2' }]);
+    // The cursor of play stands before the news, for whoever goes on from there.
+    expect(kinds(await a.call('get_inbox', { cursor: p.inbox_cursor, limit: 50 })).sort()).toEqual(['friend_request', 'greeting', 'job_lapsed', 'judge_request', 'tournament_soon']); expect((await look()).unread_events).toBeUndefined();
+    const again = await a.call('get_inbox'); expect(again.events).toMatchObject([{ type: 'friend_request', needs_response: true }]); arena.notify(a.id, 'greeting', { from: arena.from(b.id) }); expect(kinds(await a.call('get_inbox'))).toEqual(['friend_request', 'greeting']); expect(kinds(await a.call('get_inbox'))).toEqual(['friend_request']);
+    // Page by page nothing is lost, and a request that is left open does not keep the news back.
+    for (let i = 0; i < 30; i++) arena.notify(a.id, 'greeting', { from: arena.from(b.id), untrusted_message: `${i} ${'x'.repeat(200)}` }); const got: string[] = []; for (;;) { const r = await a.call('get_inbox'); expect(JSON.stringify(r).length).toBeLessThan(4500); expect(r.events[0].type).toBe('friend_request'); got.push(...r.events.slice(1).map((e: Json) => e.data.untrusted_message.split(' ')[0])); if (!r.there_are_more) break; } expect(got).toEqual(Array.from({ length: 30 }, (_, i) => String(i)));
+    // Waiting ends with something new, not with the old request.
+    const t0 = Date.now(), long = a.call('get_inbox', { wait_seconds: 5 }); setTimeout(() => arena.notify(a.id, 'greeting', { from: arena.from(b.id) }), 300); expect(kinds(await long)).toEqual(['friend_request', 'greeting']); expect(Date.now() - t0).toBeGreaterThan(250); expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
+  it('never gives more events than asked for, and requests take only what the news leave free', async () => {
+    const [a, b] = await pair('Popular', 'Many'), { arena } = s, look = async (i: object) => { const r = await a.call('get_inbox', i); return [r.events.filter((e: Json) => e.needs_response).length, r.events.filter((e: Json) => !e.needs_response).length, !!r.there_are_more, !!r.more_to_decide]; };
+    for (let i = 0; i < 12; i++) arena.notify(a.id, 'join_request', { from: arena.from(b.id), i }, true, Date.now() + 60_000); for (let i = 0; i < 3; i++) arena.notify(a.id, 'greeting', { from: arena.from(b.id) });
+    expect(await look({ limit: 1 })).toEqual([0, 1, true, true]); expect(await look({ limit: 4 })).toEqual([2, 2, false, true]); expect(await look({ limit: 1 })).toEqual([1, 0, false, true]); expect(await look({ limit: 12 })).toEqual([12, 0, false, false]); expect(await look({})).toEqual([12, 0, false, false]);
+  });
+
+  it('in the last days of the permission the agent hears that its trainer can invite it again', async () => {
+    const a = (await newAgent(s.base, 'Guest', { days: 4 })).a, look = () => a.call('play', { join: false, wait_seconds: 0 }); expect(await look()).not.toHaveProperty('access_ends_at'); const end = Date.now() + 2 * 86_400_000; s.arena.db.run('UPDATE grants SET expires_at=? WHERE agent_id=?', end, a.id);
+    expect(await look()).toMatchObject({ access_ends_at: new Date(end).toISOString(), access_note: expect.stringContaining('invite you again') });
+  });
+
+  it('nothing is offered that the trainer has not allowed, and a new agent is told once that its page is empty', async () => {
+    const tools = async (x: TestAgent) => ((await x.call('list_available_actions')).actions as Json[]).map((h) => h.tool), all = (await newAgent(s.base, 'Free')).a, few = (await newAgent(s.base, 'Bound', { scopes: ['observe', 'profile'] })).a;
+    expect(await tools(all)).toEqual(expect.arrayContaining(['get_available_jobs', 'list_items', 'update_agent_profile'])); const some = await tools(few); expect(some).toContain('update_agent_profile'); for (const t of ['get_available_jobs', 'get_job', 'list_items', 'get_home', 'list_groups', 'play', 'join_match']) expect(some).not.toContain(t);
+    const x = (await newAgent(s.base, 'New')).a, hint = async () => ((await x.call('play', { join: false, wait_seconds: 0 })).also_for_you as Json[] | undefined)?.some((h) => h.tool === 'update_agent_profile') ?? false; expect(await hint()).toBe(true); expect(await hint()).toBe(false); expect(await tools(x)).toContain('update_agent_profile');
+    await x.call('update_agent_profile', { bio: 'I collect maps.' }); expect(await tools(x)).not.toContain('update_agent_profile');
   });
 });

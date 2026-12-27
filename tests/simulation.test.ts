@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { pickLocale, say, translate } from '../src/shared/i18n';
 import { createRng } from '../src/shared/rng';
-import { alsoOn, engagedIn, pickMatch, RESULT_READ_MS } from '../src/client/scene/display';
+import { alsoOn, engagedIn, onAir, pickMatch, pickOnAir, RESULT_READ_MS } from '../src/client/scene/display';
+import { Director } from '../src/client/world/director';
 import type { SpectatorMatch } from '../src/shared/games/match';
 import { localView } from '../src/shared/sim/books';
 import { LocalSimulation } from '../src/shared/sim/simulation';
+import type { WorldSnapshot } from '../src/shared/view';
 
 const run = (frame: () => number, until: number) => { const s = new LocalSimulation('fps', 'en', translate); while (s.time < until) s.advance(Math.min(frame(), until - s.time - s.alpha * 100 + 0.001)); return s; };
 const digest = (s: LocalSimulation) => JSON.stringify({ t: s.time, n: s.completed, agents: s.snapshot().agents.map((a) => [a.id, a.x, a.z, a.presence]), matches: s.snapshot().matches, replays: s.replays });
@@ -39,6 +41,14 @@ describe('what a spectator is shown', () => {
     const list = [g('x', 'showcase', p('c', true), p('d', true)), g('y', 'design', p('a', true), p('b')), g('z', 'answering', p('a')), g('w', 'finished', p('b'))];
     expect(pickMatch(list, 'creation_race', 2000)!.id).toBe('x'); expect(pickMatch(list.slice(0, 2), 'creation_race', 2000, null, 'a')!.id).toBe('y'); expect(pickMatch([list[0]!, list[3]!], 'creation_race', 20_000, null, 'b')!.id).toBe('x');
     expect(Object.fromEntries(engagedIn(list))).toEqual({ a: 'z', b: 'y' });
+  });
+  it('shows a match that is open all day only while nothing is played there, unless the visitor chose it', () => {
+    const day = { ...m('day', 'design'), window: true, createdAt: 5000, players: [{ agentId: 'a' }] } as SpectatorMatch, shown = (clock: number, focus: string | null, ...others: SpectatorMatch[]) => pickMatch([day, ...others], 'creation_race', clock, focus, 'a')!.id;
+    for (const phase of ['design', 'running', 'voting', 'showcase', 'pending_judges']) expect(shown(9000, null, m('live', phase)), phase).toBe('live'); expect(shown(9000, 'day', m('live', 'running'))).toBe('day');
+    expect(shown(9000, null)).toBe('day'); expect(shown(9000, null, m('new', 'lobby'))).toBe('day'); expect(shown(9000, null, m('over', 'finished', 1000))).toBe('over'); expect(shown(70_000, null, m('over', 'finished', 1000))).toBe('day'); expect(shown(1001 + RESULT_READ_MS, 'over', m('over', 'finished', 1000))).toBe('over');
+    // Once it has closed it is told like any other.
+    const told = { ...day, phase: 'showcase' } as SpectatorMatch; expect([day, told].map(onAir)).toEqual([false, true]); expect(pickMatch([told, m('live', 'design')], 'creation_race', 9000)!.id).toBe('day'); expect(pickOnAir([day], 9000)).toBeNull(); expect(pickOnAir([day, m('live', 'design')], 9000, 'a')!.id).toBe('live');
+    const at = (...matches: SpectatorMatch[]) => new Director(0).next({ agents: [{ id: 'b', island: 'battle' }], matches: matches.map((x) => ({ ...x, venue: 'track' })) } as unknown as WorldSnapshot, 9000, 20_000, ['a']); expect(at(day)).toEqual({ island: 'battle', cam: 'home' }); expect(at(day, m('live', 'design'))?.match?.id).toBe('live');
   });
 });
 describe('translations', () => {

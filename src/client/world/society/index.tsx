@@ -29,10 +29,10 @@ export const pagesAt = (venue: VenueId, kind: VenueKind) => AT[venue] ?? AT[kind
 const dated = <P extends PageProps>(p: P): P => (p.src.kind === 'local' ? { ...p, now: Date.now() } : p);
 /** One of the pages. Its overview gets the usual head; an entry brings its own. */
 export function PageView({ page, ...p }: PageProps & { page: PageId }) { const { t } = useT(), V = VIEW[page]; return <div className="society" data-page={page}>{!p.id && <PageHead icon={V.icon} title={t(`page.${page}`)} lead={t(`page.${page}.about`)} />}<V.Page {...dated(p)} /></div>; }
-/** What belongs to a place. Where that is more than one page, the visitor turns from one to the other without leaving the place. */
-export function PagesHere({ venue, kind, ...p }: PageProps & { venue: VenueId; kind: VenueKind }) {
-  const { t } = useT(), pages = pagesAt(venue, kind), [picked, pick] = useState<PageId>(), page = picked ?? pages[0]; if (!page) return null; const { Page } = VIEW[page];
-  return <section className="society" data-page={page}>{pages.length > 1 && <Pick label={t('society.here')} of={pages} value={page} set={pick} text={(k) => t(`page.${k}`)} />}<Page {...dated(p)} /></section>;
+/** What belongs to a place. Where that is more than one page, the visitor turns from one to the other without leaving the place. While an event is on there, its page is marked and comes first. */
+export function PagesHere({ venue, kind, first, event, ...p }: PageProps & { venue: VenueId; kind: VenueKind; first?: PageId; event?: boolean }) {
+  const { t } = useT(), usual = pagesAt(venue, kind), [picked, pick] = useState(first ?? (event ? 'events' : undefined)), pages = (event || picked === 'events') && !usual.includes('events') ? [...usual, 'events' as const] : usual, page = picked ?? (event ? 'events' : pages[0]); if (!page) return null; const { Page } = VIEW[page];
+  return <section className="society" data-page={page}>{pages.length > 1 && <Pick label={t('society.here')} of={pages} value={page} set={pick} text={(k) => (k === 'events' && event ? <><i className="soc-on" aria-hidden="true" />{t(`page.${k}`)} <small>{t('events.now')}</small></> : t(`page.${k}`))} />}<Page {...dated(p)} /></section>;
 }
 /** Everything there is beside the games, with one line about what is going on. In the local demo the pages its residents fill come first. */
 export function Society(p: PageProps) {

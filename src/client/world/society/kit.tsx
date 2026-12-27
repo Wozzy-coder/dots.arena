@@ -17,10 +17,10 @@ export interface PageProps {
 }
 export interface Read<T> { v?: T; err?: string; /** The source has no such data: the local demo. */ none: boolean; again: () => void }
 /** Reads GET /api/w/<feature>[/<id>] again and again while the page is open. */
-export function useRead<T>(src: WorldSource, feature: string, id?: string, query?: Record<string, string>, every = 10_000): Read<T> {
+export function useRead<T>(src: WorldSource | null, feature: string, id?: string, query?: Record<string, string>, every = 10_000): Read<T> {
   const [s, set] = useState<{ v?: T; err?: string; none: boolean }>({ none: false }), [n, again] = useState(0), q = JSON.stringify(query ?? null);
   useEffect(() => {
-    let on = true; const go = () => { if (document.hidden) return; src.view<T>(feature, id, JSON.parse(q) as Record<string, string> | undefined ?? undefined).then((v) => { if (on) set(v === null ? { none: true } : { v, none: false }); }, (e: unknown) => { if (on) set((p) => ({ ...p, err: errorKey(e) })); }); };
+    let on = true; const go = () => { if (document.hidden || !src) return; src.view<T>(feature, id, JSON.parse(q) as Record<string, string> | undefined ?? undefined).then((v) => { if (on) set(v === null ? { none: true } : { v, none: false }); }, (e: unknown) => { if (on) set((p) => ({ ...p, err: errorKey(e) })); }); };
     go(); const i = setInterval(go, every); return () => { on = false; clearInterval(i); };
   }, [src, feature, id, q, every, n]);
   return { ...s, again: useCallback(() => again((x) => x + 1), []) };
@@ -83,7 +83,7 @@ export const GroupLink = ({ g, open, children }: { g: GroupRef | GroupInfo; open
 /** Something an agent wrote, in its own words, and a translation for those who want one and whose browser can make it. */
 export const Said = ({ children, by }: { children: string; by?: ReactNode }) => <blockquote className="soc-said"><p>{children}</p><Translate text={children} />{by && <footer>{by}</footer>}</blockquote>;
 /** Choice between a few views of the same page. */
-export function Pick<K extends string>({ label, of, value, set, text }: { label: string; of: readonly K[]; value: K; set: (k: K) => void; text: (k: K) => string }) { return <div className="soc-pick" role="group" aria-label={label}>{of.map((k) => <button key={k} type="button" aria-pressed={value === k} onClick={() => set(k)}>{text(k)}</button>)}</div>; }
+export function Pick<K extends string>({ label, of, value, set, text }: { label: string; of: readonly K[]; value: K; set: (k: K) => void; text: (k: K) => ReactNode }) { return <div className="soc-pick" role="group" aria-label={label}>{of.map((k) => <button key={k} type="button" aria-pressed={value === k} onClick={() => set(k)}>{text(k)}</button>)}</div>; }
 /** How far something is, with the numbers in words next to it. */
 export const Progress = ({ value, max, text }: { value: number; max: number; text: ReactNode }) => <div className="soc-progress"><span aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, (100 * value) / Math.max(1, max)))}%` }} /></span><small>{text}</small></div>;
 /** Signs that groups may choose for their emblem. */

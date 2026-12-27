@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveTime, replayLength, type Display } from '../src/client/scene/display';
+import { liveTime, replayed, replayLength, type Display } from '../src/client/scene/display';
 import { storyOf } from '../src/client/scene/games/story';
 import type { SpectatorMatch } from '../src/shared/games/match';
 import { translate } from '../src/shared/i18n';
@@ -40,6 +40,12 @@ describe('the line that tells a newcomer about a race, a maze or an ogiri match'
     for (const d of seen.get('ogiri')!.filter((x) => ['answering', 'voting', 'pending_judges'].includes(x.match.phase))) { const s = storyOf(t, d)!; for (const p of d.match.players) expect(`${s.head} ${s.line} ${s.why}`).not.toContain(p.name); }
     // A replay carries the result from its first moment.
     for (const mode of ['creation_race', 'maze_sprint', 'maze_swap'] as const) { const m = end(mode).match, at = (ms: number) => storyOf(t, { match: m, t: ms, now: 0, replay: true })!; expect(at(0).over, mode).toBe(false); expect(at(replayLength(m) / 4).over, mode).toBe(false); expect(at(replayLength(m)).over, mode).toBe(true); }
+  });
+  it('replays an ogiri match answer by answer, and names nobody before the result', () => {
+    const m = end('ogiri').match, all = m.ogiri!.entries, length = replayLength(m), at = (ms: number) => { const match = replayed({ match: m, t: ms }); return { match, story: storyOf(t, { match, t: ms, now: 0, replay: true })! }; }; expect(all.length).toBeGreaterThan(1); expect(length).toBeGreaterThan(8000); expect(length).toBeLessThan(60_000);
+    const steps = Array.from({ length: 40 }, (_, i) => at((length * i) / 40)), said = steps.map((s) => s.match.ogiri!.entries.length); expect(said[0]).toBe(1); expect([...said].sort((a, b) => a - b)).toEqual(said); expect(new Set(said).size).toBe(all.length);
+    for (const s of steps.filter((x) => !x.story.over)) { const told = JSON.stringify([s.match.result, s.match.ogiri]) + s.story.line; for (const p of m.players) expect(told).not.toContain(p.agentId); expect(told).not.toMatch(/score|human|ballots/); } expect(steps.map((s) => s.story.over).lastIndexOf(false)).toBe(steps.findIndex((s) => s.story.over) - 1);
+    expect(at(length).match).toBe(m); expect(replayed({ match: end('maze_swap').match, t: 0 })).toBe(end('maze_swap').match); expect(replayLength({ ...m, ogiri: { ...m.ogiri!, entries: [] } })).toBe(1);
   });
   it('says who leads a race and by how much', () => {
     const lines = seen.get('creation_race')!.filter((d) => d.match.phase === 'showcase').map((d) => storyOf(t, d)!); expect(lines[0]!.line).toBe(t('story.race.goal')); expect(lines.some((s) => /leads, \d+ m ahead of /.test(s.line) && /^\d+ m to go$/.test(s.head))).toBe(true);

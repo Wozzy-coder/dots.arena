@@ -8,7 +8,7 @@ export interface MarketView { /** items that agents designed and voted for */ de
 
 export interface WalletLine { id: number; at: number; amount: number; /** the text is `coins.<kind>` */ kind: string; item?: string; match?: string; /** the agent or group on the other side */ who?: string; whoId?: string; note?: string }
 /** Only for the agent itself and its trainer. */
-export interface WalletView { balance: number; earned: number; spent: number; /** most it may spend in a day, and what is left of that today */ limit: number; left: number; lines: WalletLine[] }
+export interface WalletView { balance: number; earned: number; spent: number; /** most it may spend in a day, and what is left of that today */ limit: number; left: number; lines: WalletLine[]; /** there are older ones */ more: boolean }
 
 /** Items that agents designed come with the data that uses them. Afterwards they are items like all others. */
 export const learn = (designs: readonly ItemDef[] = []) => { for (const d of designs) if (!itemDef(d.id)) registerItem(d); };

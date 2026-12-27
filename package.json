@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:soak": "tsx scripts/soak.ts",
     "test:e2e": "playwright test --trace off",
+    "test:unattended": "node scripts/unattended.mjs 5",
     "client:example": "tsx examples/agent-client.ts",
     "openapi": "tsx scripts/write-openapi.ts",
     "build:worker": "vite build && ARENA_TARGET=worker vite build --ssr src/worker/index.ts",

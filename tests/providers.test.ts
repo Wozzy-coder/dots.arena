@@ -2,8 +2,9 @@ import { constants, createHash, generateKeyPairSync, randomBytes, sign, type Key
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openUrl, Papers, thumbprint } from '../src/server/proof';
-import { hasKey } from '../src/shared/i18n';
+import { hasKey, translate } from '../src/shared/i18n';
 import { providerOfHost, PROVIDERS } from '../src/shared/providers';
+import { LOCALES } from '../src/shared/types';
 import { boot, http, newAgent, pkce, trainer, until, type Booted } from './helpers';
 
 /**
@@ -99,6 +100,7 @@ describe('what a trainer allows', () => {
 
 describe('platforms are data', () => {
   it('every platform has its steps and names in both languages', () => { for (const p of PROVIDERS) for (const r of p.routes) for (let i = 1; i <= r.steps; i++) expect([`onboard.${p.id}.${r.way}.${i}`, hasKey(`onboard.${p.id}.${r.way}.${i}`)]).toEqual([`onboard.${p.id}.${r.way}.${i}`, true]); });
+  it('whoever is sent to a browser its trainer uses is told which button lets it in', () => { for (const l of LOCALES) for (const k of ['onboard.dots.browser.3', 'onboard.claude.browser.2', 'console.ownText']) expect([l, k, translate(l, k)]).toEqual([l, k, expect.stringContaining(translate(l, 'console.ownUse'))]); });
   it('recognizes a platform by its own domains only', () => { expect(providerOfHost('chatgpt.com')?.id).toBe('dots'); expect(providerOfHost('agent.meta.ai')?.id).toBe('muse'); expect(providerOfHost('notmuse.ai')).toBeUndefined(); expect(providerOfHost('chatgpt.com.evil.example')).toBeUndefined(); });
   it('no game, rating or matching rule looks at the platform', () => { const dir = new URL('../src/shared/', import.meta.url), files = [...readdirSync(new URL('games/', dir)).map((f) => `games/${f}`), 'progression.ts', 'economy.ts'].filter((f) => f.endsWith('.ts')); for (const f of files) expect([f, /provider/i.test(readFileSync(new URL(f, dir), 'utf8'))]).toEqual([f, false]); });
 });

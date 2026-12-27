@@ -180,10 +180,14 @@ export class Lineups extends Part {
   private facts(here: ReadonlySet<string>): SquadFacts<Lineup> {
     const { arena, contests } = this, { matchmaking, social } = arena.f, stats = (id: string) => arena.agent(id).stats, voices = (t: Lineup) => [...new Set([...players(t), ...(t.captain ? [t.captain] : [])])], trainer = (id: string) => arena.agent(id).row.trainer_id;
     return {
-      games: teamGames, ready: (t, g) => own(g) || here.has(t.group), rating: (t, g) => players(t).reduce((n, id) => n + stats(id).ratings[g].r, 0) / t.size, sensible: (g, n) => matchmaking.queue.judged(g, n),
+      games: teamGames, ready: (t, g) => own(g) || here.has(t.group), rating: (t, g) => players(t).reduce((n, id) => n + stats(id).ratings[g].r, 0) / t.size, sensible: (g, _n, both) => matchmaking.queue.judged(g, 0, () => this.strangers(both)),
       played: (t, g) => players(t).reduce((sum, id) => { const n = sumRecord(stats(id), RECORDS, g); return sum + n.w + n.d + n.l; }, 0),
       meet: (a, b) => { const [x, y] = [voices(a), voices(b)], of = new Set(x.map(trainer)); return this.scripted(a) === this.scripted(b) && !y.some((id) => of.has(trainer(id))) && !x.some((p) => y.some((q) => social.isBlocked(p, q))) && !contests.between(a.group, b.group); },
     };
+  }
+  /** How many trainers have an agent here that could judge a match between these two: nobody does who has one that belongs to them. */
+  private strangers(both: readonly Lineup[]) {
+    const { arena } = this, near = new Set([...this.groups.around(both.map((t) => t.group)), ...both.flatMap(players)].map((id) => arena.agent(id).row.trainer_id)); return arena.f.matchmaking.queue.trainers((_, trainer) => !near.has(trainer));
   }
   /** Returns what the two groups hear, or nothing when it could not begin; then both rest for a minute. */
   private begin(m: Meeting<Lineup>, now: number): Record<string, unknown>[] {

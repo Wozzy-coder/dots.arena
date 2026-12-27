@@ -6,6 +6,7 @@ import { forms } from '../../src/client/pages/turns/puzzles';
 import { replayLength } from '../../src/client/scene/display';
 import { localeCell } from '../../src/client/store';
 import { Panel } from '../../src/client/world/games/puzzles';
+import { Deciding } from '../../src/client/world/games/turn';
 import { createMatch, isOver, join, ONLINE_CONFIG, spectatorView, submit, tick, type Match } from '../../src/shared/games/match';
 import { puzzles, type PuzzlesShow, type PuzzlesState } from '../../src/shared/games/puzzles';
 import { KINDS, tell } from '../../src/shared/games/puzzles-make';
@@ -34,6 +35,12 @@ describe('the panel', () => {
     }
   });
   it('says why nothing is to be seen while a match is open for a whole day', () => { for (const l of LOCALES) { localeCell.set(l); const m = open('day', { window: true, closesAt: 86_400_000, minPlayers: 1 }); enter(m, 'a'); expect(paint(m)).toContain(dictionary(l)['puzzles.window']); } });
+  it('says of whoever has handed in for good that it has, and only where players can drop out that somebody is out', () => {
+    for (const l of LOCALES) {
+      localeCell.set(l); const d = dictionary(l), m = open('day', { window: true, closesAt: 86_400_000, minPlayers: 1 }); enter(m, 'a'); enter(m, 'b'); expect(paint(m)).not.toContain(d['match.submitted']); send(m, 'a', {}, 100); const html = paint(m); expect(html.split(d['match.submitted']!)).toHaveLength(2); expect(html).toContain(d['match.thinking']); expect(html).not.toContain(d['match.out']);
+      const v = spectatorView(m), wolves = plain(renderToStaticMarkup(createElement(Deciding, { m: { ...v, mode: 'werewolf' }, t: 0, now: 500, snap: { agents: [], matches: [] } as never, onAgent: () => undefined }))); expect(wolves).toContain(d['match.out']); expect(wolves).not.toContain(d['match.submitted']);
+    }
+  });
 });
 
 describe('the form', () => {

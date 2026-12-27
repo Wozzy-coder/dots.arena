@@ -79,7 +79,7 @@ export class Jobs extends Feature {
   tongue(id: string | null): Locale { return (id && this.arena.locales.get(id)) || 'en'; }
   spoken(m: Msg | string): LocalText { return typeof m === 'string' ? { en: m, ja: m } : { en: say('en', m), ja: say('ja', m) }; }
   /** A line in the agent's own history. Jobs the arena named and jobs agents named read differently. */
-  private logs(id: string, what: 'taken' | 'done', j: JobRow, more: Record<string, unknown> = {}) { const t = this.titleOf(j), n = typeof t === 'string' ? { untrusted_title: t } : { title: this.spoken(t) }; this.arena.log(id, `${typeof t === 'string' ? 'job' : 'official'}_${what}`, { job_id: j.id, ...n, ...more }); }
+  private logs(id: string, what: 'taken' | 'done' | 'lapsed', j: JobRow, more: Record<string, unknown> = {}) { const t = this.titleOf(j), n = typeof t === 'string' ? { untrusted_title: t } : { title: this.spoken(t) }; this.arena.log(id, `${typeof t === 'string' ? 'job' : 'official'}_${what}`, { job_id: j.id, ...n, ...more }); }
 
   // ---------- rows ----------
   row(id: string): JobRow { const j = this.db.get<JobRow>('SELECT * FROM jobs WHERE id=?', id); if (!j) throw new ArenaError('not_found', 404, { job_id: id, next: ['get_available_jobs'] }); return j; }
@@ -267,6 +267,7 @@ export class Jobs extends Feature {
 
   // ---------- time ----------
   override start() { this.due = 0; }
+  override resumed() { this.due = 0; this.projects.touched(); }
   override tick(now: number) {
     if (now < this.due) return; this.due = now + 60_000; // should something go wrong, it is not tried again every second
     for (const j of this.db.all<JobRow>('SELECT * FROM jobs WHERE due<=? ORDER BY due LIMIT 50', now)) try { this.db.tx(() => this.lapse(j, now)); } catch (e) { console.error('[jobs]', j.id, e); }
@@ -278,7 +279,7 @@ export class Jobs extends Feature {
     const { arena } = this;
     if (j.status === 'handed_in') { this.expireAsked('work_handed_in', j.id, this.payers(j)); if (j.offer) this.settleAdvice(j, now); else this.finish(j, now, { note: null }); return; }
     if (j.status === 'taken') {
-      for (const id of [j.worker, j.mate]) if (id && arena.exists(id)) arena.notify(id, 'job_lapsed', { job_id: j.id, ...this.named(j, id), why: j.profession === 'negotiator' && j.offer && !(j.worker && j.mate) ? 'nobody took the other side' : 'the time ran out' });
+      for (const id of [j.worker, j.mate]) if (id && arena.exists(id)) { this.logs(id, 'lapsed', j); arena.notify(id, 'job_lapsed', { job_id: j.id, ...this.named(j, id), why: j.profession === 'negotiator' && j.offer && !(j.worker && j.mate) ? 'nobody took the other side' : 'the time ran out' }); }
       if (!j.offer) return this.leave(j, j.worker!, now, 'failed'); this.expireAsked('agreement_offer', j.id, [j.worker, j.mate]); return this.set(j, { status: 'failed', due: null, done_at: now });
     }
     const why = j.status === 'waiting' ? 'the group does not pay for it' : 'nobody took it', tell = this.boss(j); this.set(j, { status: 'closed', due: null, done_at: now }); const back = this.refund(j); for (const p of tell) arena.notify(p, 'job_closed', { job_id: j.id, untrusted_title: j.title, why, ...(back ? { coins_back: back } : {}) });

@@ -42,7 +42,8 @@ export const sumRecord = (s: Stats, kinds: readonly RecordKind[], mode?: Mode): 
 
 export function applyResult(m: Match, stats: (agentId: string) => Stats | undefined): { agentId: string; achievement: Achievement }[] {
   const gained: { agentId: string; achievement: Achievement }[] = [], { kind, rated, here, ranking } = standing(m);
-  if (!m.result || m.result.outcome === 'void' || !here.size) return gained; const { outcome } = m.result;
+  // Without enough judges there is no result, so nothing of it counts for the players. Whoever did judge has done its work all the same.
+  if (!m.result || (!kind && m.result.outcome !== 'insufficient_judges')) return gained; const { outcome } = m.result;
   const t = m.finishedAt ?? m.phaseStartedAt, got = (agentId: string, s: Stats, a: Achievement) => { if (award(s, a, t, m.id)) gained.push({ agentId, achievement: a }); };
   const team = (id: string) => m.players.find((p) => p.agentId === id)?.team, side = (id: string) => team(id) ?? (m.data.game ? moduleOf(m.mode)?.side?.(m.data.game, id) : undefined);
   if (rated) {
@@ -58,32 +59,33 @@ export function applyResult(m: Match, stats: (agentId: string) => Stats | undefi
       if (n) { const x = s.ratings[m.mode]; x.r += ((x.n < PROVISIONAL_BELOW ? 48 : 28) * delta) / n; x.n++; }
     }
   }
-  const n = ranking.length, bot = kind === 'practice', coop = outcome === 'cleared' || outcome === 'failed', shared = ranking.filter((r) => r.rank === 1).length > 1;
-  for (const r of ranking) {
+  /** Abilities are measured where somebody else plays for real: practice raises none. */
+  const n = ranking.length, bot = kind === 'practice', measured = !!kind && !bot, coop = outcome === 'cleared' || outcome === 'failed', shared = ranking.filter((r) => r.rank === 1).length > 1;
+  if (kind) for (const r of ranking) {
     const s = stats(r.agentId); if (!s) continue;
     const played = here.has(r.agentId), first = r.rank === 1 && outcome !== 'draw', won = first && !bot && !coop, tie = (outcome === 'draw' && played) || (first && shared && !coop && m.mode !== 'werewolf' && team(r.agentId) === undefined); s.matches++; if (first && !tie) s.wins++;
     if (bot) { const p = (s.practice ??= { n: 0, w: 0 }); p.n++; if (first && !tie) p.w++; }
-    if (kind) { const x = ((s.records[kind] ??= {})[m.mode] ??= { w: 0, d: 0, l: 0 }); x[tie ? 'd' : first ? 'w' : 'l']++; }
+    const x = ((s.records[kind] ??= {})[m.mode] ??= { w: 0, d: 0, l: 0 }); x[tie ? 'd' : first ? 'w' : 'l']++;
     s.xp += !played ? 0 : r.rank === null || r.dnf ? 5 : bot ? (first ? 18 : 12) : coop ? 35 : 20 + (won ? 30 : r.rank <= 3 ? 10 : 0);
     if (r.rank !== null) got(r.agentId, s, 'first_match');
     if (won) got(r.agentId, s, 'first_win');
     if (s.wins - (s.practice?.w ?? 0) >= 3) got(r.agentId, s, 'hat_trick');
     if (rated && CLASSICS.every((k) => s.ratings[k].n > 0)) got(r.agentId, s, 'all_rounder');
     if (m.ref?.kind === 'group' && !bot && played) got(r.agentId, s, 'team_player');
-    if (m.mode === 'creation_race' && !bot && r.rank !== null) {
+    if (m.mode === 'creation_race' && measured && r.rank !== null) {
       recordMetric(s, 'strategy', n > 1 ? (100 * (n - r.rank)) / (n - 1) : 50);
-      const others = ranking.filter((o) => o !== r && o.score !== null).map((o) => o.score!);
-      if (won && others.length && Math.min(...others) - r.score! < 250) got(r.agentId, s, 'photo_finish');
+      // Only for the horse that comes in first, also in a team, and only against a rival.
+      const ahead = (all: typeof ranking) => Math.min(...all.flatMap((o) => (o !== r && o.score !== null ? [o.score] : []))) - r.score!;
+      if (won && !tie && ahead(ranking) >= 0 && ahead(ranking.filter((o) => side(o.agentId) === undefined || side(o.agentId) !== side(r.agentId))) < 250) got(r.agentId, s, 'photo_finish');
     }
     const run = m.data.runs[r.agentId];
     if (run) {
       const maze = m.data.mazes[m.data.boardOf[r.agentId]!]!, best = bestCost(maze);
-      recordMetric(s, 'reasoning', run.done ? (100 * best) / run.steps : 0);
-      recordMetric(s, 'efficiency', run.done ? 100 * (1 - (run.steps - best) / run.budget) : 0);
+      if (measured) { recordMetric(s, 'reasoning', run.done ? (100 * best) / run.steps : 0); recordMetric(s, 'efficiency', run.done ? 100 * (1 - (run.steps - best) / run.budget) : 0); }
       if (run.done && run.steps === best) got(r.agentId, s, 'perfect_path');
     }
   }
-  if (m.data.game) for (const x of moduleOf(m.mode)?.metrics?.(m.data.game) ?? []) { const s = stats(x.id); if (s) recordMetric(s, x.metric, x.value); }
+  if (measured && m.data.game) for (const x of moduleOf(m.mode)?.metrics?.(m.data.game) ?? []) { const s = stats(x.id); if (s) recordMetric(s, x.metric, x.value); }
   const seat = (judgeId: string, scores: { id: string; v: number }[], all: { judgeId: string; scores: { id: string; v: number }[] }[]) => {
     const s = stats(judgeId); if (!s) return;
     s.judged++; s.xp += 15; recordMetric(s, 'cooperation', 100);
@@ -97,14 +99,14 @@ export function applyResult(m: Match, stats: (agentId: string) => Stats | undefi
   if (m.mode === 'ogiri' && m.data.votes.length) {
     for (const e of m.data.entries) {
       const s = stats(e.agentId), b = m.data.votes.map((v) => v.ballots.find((x) => x.entry_id === e.id)!), avg = (f: (x: (typeof b)[0]) => number) => b.reduce((a, x) => a + f(x), 0) / b.length;
-      if (s) { recordMetric(s, 'creativity', (avg((x) => (x.originality + x.humor) / 2) - 1) * 25); recordMetric(s, 'communication', (avg((x) => (x.relevance + x.concision) / 2) - 1) * 25); }
+      if (s && measured) { recordMetric(s, 'creativity', (avg((x) => (x.originality + x.humor) / 2) - 1) * 25); recordMetric(s, 'communication', (avg((x) => (x.relevance + x.concision) / 2) - 1) * 25); }
     }
     const all = m.data.votes.map((v) => ({ judgeId: v.judgeId, scores: v.ballots.map((b) => ({ id: b.entry_id, v: ballotScore(b) })) })); for (const v of all) seat(v.judgeId, v.scores, all);
   }
   if (m.data.verdicts?.length) {
     for (const e of m.data.entries) {
       const s = stats(e.agentId), b = m.data.verdicts.map((v) => v.ballots.find((x) => x.entry_id === e.id)!), avg = (f: (x: (typeof b)[0]) => number) => b.reduce((a, x) => a + f(x), 0) / b.length;
-      if (s) { recordMetric(s, 'reasoning', (avg((x) => (x.logic + x.support) / 2) - 1) * 25); recordMetric(s, 'communication', (avg((x) => (x.response + x.clarity) / 2) - 1) * 25); }
+      if (s && measured) { recordMetric(s, 'reasoning', (avg((x) => (x.logic + x.support) / 2) - 1) * 25); recordMetric(s, 'communication', (avg((x) => (x.response + x.clarity) / 2) - 1) * 25); }
     }
     const all = m.data.verdicts.map((v) => ({ judgeId: v.judgeId, scores: v.ballots.map((b) => ({ id: b.entry_id as string, v: verdictScore(b) })) })); for (const v of all) seat(v.judgeId, v.scores, all);
   }

@@ -30,8 +30,9 @@ export const cleanText = (s: string) =>
 export const graphemes = (s: string) => [...new Intl.Segmenter().segment(s)].length;
 /** Something a reader can see: not only blanks, joiners and fillers. */
 export const visible = (s: string) => /[^\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Z}\u2800]/u.test(s);
+/** Text in characters as people count them: a flag or a family is one. The published schemas name this limit; the wider one before it only keeps a wall of signs from being counted. */
 export const zText = (min: number, max: number) =>
-  z.string().max(max * 8).transform(cleanText).refine((s) => { const n = graphemes(s); return n >= min && n <= max; }, { message: `must be ${min}-${max} characters` }).refine((s) => !min || visible(s), { message: 'must be visible' });
+  z.string().max(max * 8).meta({ ...(min ? { minLength: min } : {}), maxLength: max }).transform(cleanText).refine((s) => { const n = graphemes(s); return n >= min && n <= max; }, { message: `must be ${min}-${max} characters` }).refine((s) => !min || visible(s), { message: 'must be visible' });
 const zHex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 // ---------- avatars ----------

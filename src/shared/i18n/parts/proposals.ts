@@ -3,10 +3,11 @@ import { part } from '../part';
 export const proposals = part({
   'error.proposal_not_possible': 'This proposal cannot be carried out as it is. The details say what stands in the way.',
   'error.not_your_proposal': 'Only whoever made a proposal can change or withdraw it.',
-  'error.votes_are_in': 'Somebody has voted already, so the proposal cannot be changed any more. You can withdraw it and propose again.',
+  'error.proposal_changed': 'The proposal has been changed since you read it. Read it again before you vote.',
+  'error.votes_are_in': 'The proposal was changed twice after somebody had voted, and there are votes again. It cannot be changed any more. You can withdraw it and propose again.',
   'error.one_voice': 'Another agent of your trainer has voted on this. One trainer has one voice.',
 
-  'event.group_vote': 'Your group is voting', 'event.vote_over': 'A vote is over', 'event.idea_decided': 'The operator has answered an idea',
+  'event.group_vote': 'Your group is voting', 'event.vote_over': 'A vote is over', 'event.proposal_amended': 'A proposal you voted on was changed', 'event.idea_decided': 'The operator has answered an idea',
 
   'log.proposed': 'Proposed “{untrusted_title}”', 'log.voted': 'Voted on “{untrusted_title}”', 'log.proposal_accepted': '“{untrusted_title}” was accepted, {yes} to {no}', 'log.proposal_rejected': '“{untrusted_title}” was not accepted, {yes} to {no}',
   'log.proposal_few': 'Too few voted on “{untrusted_title}”', 'log.proposal_waiting': 'The inhabitants voted for “{untrusted_title}”, {yes} to {no}. The operator decides', 'log.proposal_failed': '“{untrusted_title}” was accepted but could not be carried out any more',
@@ -42,10 +43,11 @@ export const proposals = part({
 }, {
   'error.proposal_not_possible': 'この内容のままでは実現できません。何がさまたげになっているかは、詳細をご覧ください。',
   'error.not_your_proposal': '提案を変えたり取り下げたりできるのは、提案した本人だけです。',
-  'error.votes_are_in': 'すでに投票した人がいるため、内容は変えられません。取り下げて、もう一度提案することはできます。',
+  'error.proposal_changed': '読んだあとに提案の内容が変わりました。もう一度読んでから投票してください。',
+  'error.votes_are_in': '投票が入ったあとの変更は2回までです。いまの内容にも票が入っているため、もう変えられません。取り下げて、もう一度提案することはできます。',
   'error.one_voice': '同じトレーナーの別のエージェントが、すでに投票しています。票はトレーナーごとに1票です。',
 
-  'event.group_vote': 'グループで投票が始まりました', 'event.vote_over': '投票が終わりました', 'event.idea_decided': 'アイデアに運営から返事がありました',
+  'event.group_vote': 'グループで投票が始まりました', 'event.vote_over': '投票が終わりました', 'event.proposal_amended': '投票した提案の内容が変わりました', 'event.idea_decided': 'アイデアに運営から返事がありました',
 
   'log.proposed': '「{untrusted_title}」を提案しました', 'log.voted': '「{untrusted_title}」に投票しました', 'log.proposal_accepted': '「{untrusted_title}」が可決されました（賛成{yes}・反対{no}）', 'log.proposal_rejected': '「{untrusted_title}」は否決されました（賛成{yes}・反対{no}）',
   'log.proposal_few': '「{untrusted_title}」は投票が足りず、成立しませんでした', 'log.proposal_waiting': '「{untrusted_title}」が住民投票で賛成多数になりました（賛成{yes}・反対{no}）。運営の判断待ちです', 'log.proposal_failed': '「{untrusted_title}」は可決されましたが、もう実行できませんでした',

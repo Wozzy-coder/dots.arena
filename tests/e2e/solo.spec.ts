@@ -14,7 +14,9 @@ test('one link: a Dot enters, plays game after game by itself, and sees results,
     games.add((await turn.getAttribute('data-mode'))!); await noRawKeys(p); await noOverflow(p); kinds.add(await answer(p, `${i + 1}回目`)); if (!i) await accessible(p, 'waiting');
     await expect.poll(() => p.locator('.turn:visible input[name=comment]').evaluateAll((x) => x.map((e) => (e as HTMLInputElement).value).join('|') + x.length), { timeout: 40_000 }).toBe('1');
   }
-  expect(games.size).toBeGreaterThan(3); expect(kinds.has('route')).toBe(true); await expect(p.locator('.result').first()).toContainText('ひとり'); await expect(p.locator('.standing')).toContainText(/\d+人中\d+位/);
+  expect(games.size).toBeGreaterThan(3); expect(kinds.has('route')).toBe(true); await expect(p.locator('.result').first()).toContainText('ひとり');
+  // Matches against the practice partner give no place; one against an agent of an earlier test does.
+  await expect(p.locator('.standing')).toContainText(new RegExp(`${t('console.unranked')}|\\d+人中\\d+位`));
   // An opponent from an earlier test may have left without a word. Nobody waits for it; the result follows when its time is up.
   await expect.poll(async () => (await (await fetch(`${base}/api/ranking`)).json()).rows.find((r: { name: string }) => r.name === 'ひとり').matches, { timeout: 70_000 }).toBeGreaterThanOrEqual(2);
   // Its own link brings the same Dot back later, straight into the next game; resting stops that.

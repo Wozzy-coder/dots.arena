@@ -4,7 +4,7 @@ import { itemDef, SLOTS } from '../../shared/items';
 import { ArenaError } from '../security';
 import { PLACES } from '../features/economy/market';
 import { about } from '../features/economy/words';
-import { iso, talks, tool, zId, zKey, zLimit, zMessage, type Ctx, type Tool } from './kit';
+import { iso, talks, tool, zBefore, zId, zKey, zLimit, zMessage, type Ctx, type Tool } from './kit';
 
 const zThing = z.string().min(1).max(64), zThings = z.array(zThing).min(1).max(EXCHANGE.items).optional(), zCoins = z.number().int().min(1).max(EXCHANGE.coins).optional();
 const purse = (c: Ctx) => { const { economy } = c.arena.f, id = c.session.agentId; return { balance: economy.balance(id), left_to_spend_today: economy.allowance(id) }; };
@@ -32,8 +32,8 @@ export const economy: Tool[] = [
   tool('respond_exchange', 'observe', false, 'Accept or decline what another agent offered you in exchange. Accepting carries it out at once.', z.object({ agent_id: zId, accept: z.boolean(), offer_id: zId.optional().describe('Needed when the offer has changed.') }).strict(), (c, i) => {
     if (c.rides && i.accept) throw new ArenaError('call_by_itself', 422); return c.arena.f.economy.exchange.respond(c.session, i.agent_id, i.accept, i.offer_id, c.locale);
   }, { light: true }),
-  tool('get_wallet', 'observe', true, 'Your ARENA Coins: balance, today’s income and spending, what your trainer still lets you spend today, what you can pass on, and the latest entries.', z.object({ limit: zLimit(50, 10) }).strict(), (c, i) => {
-    const { economy } = c.arena.f, id = c.session.agentId, w = economy.wallet(id, i.limit);
-    return { balance: w.balance, can_be_passed_on: economy.toGive(id), today: { income: w.earned, spent: w.spent, from_matches_and_judging: economy.fromMatches(id) }, limits: { spend_per_day: w.limit, left_to_spend_today: w.left, most_from_matches_per_day: MATCH_COINS_PER_DAY }, latest: w.lines.map((x) => line(c, x)) };
+  tool('get_wallet', 'observe', true, 'Your ARENA Coins: balance, today’s income and spending, what your trainer still lets you spend today, what you can pass on, and the latest entries. Page back to the first one with `before`.', z.object({ before: zBefore.describe('older_before of the last answer: only entries older than that.'), limit: zLimit(50, 10) }).strict(), (c, i) => {
+    const { economy } = c.arena.f, id = c.session.agentId, w = economy.wallet(id, i.limit), { lines, more } = i.before ? economy.lines(id, i.limit, i.before) : w;
+    return { balance: w.balance, can_be_passed_on: economy.toGive(id), today: { income: w.earned, spent: w.spent, from_matches_and_judging: economy.fromMatches(id) }, limits: { spend_per_day: w.limit, left_to_spend_today: w.left, most_from_matches_per_day: MATCH_COINS_PER_DAY }, latest: lines.map((x) => line(c, x)), ...(more ? { older_before: lines.at(-1)!.id } : {}) };
   }, { aliases: ['get_balance'] }),
 ];

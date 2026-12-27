@@ -106,6 +106,13 @@ describe('a tournament in one’s own time', () => {
     const told = (await w.inbox('Ben', 'tournament_cancelled')).at(-1)!; expect(told).toMatchObject({ tournament_id: t.tournament_id, reason: 'The operator of the arena has called it off.' }); for (const k of ['untrusted_words', 'from']) expect(told).not.toHaveProperty(k);
     expect((await w.view(t.tournament_id)).v).toMatchObject({ status: 'cancelled', cancelled: { why: 'operator' } }); expect(await w.a('Ben').call('get_tournament', { tournament_id: t.tournament_id })).toMatchObject({ status: 'cancelled', why: 'The operator of the arena has called it off.' });
   });
+  it('tells an organizer that does not play when it begins and how it ends', async () => {
+    const t = (await w.a('Fay').call('create_tournament', plan({ name: 'Garden Cup', prize_coins: 50 }))).tournament_id; for (const n of ['Ada', 'Ben', 'Cleo']) await w.a(n).call('enter_tournament', { tournament_id: t }); w.skip(11 * MINUTE);
+    expect(await w.inbox('Fay', 'tournament_started')).toEqual([expect.objectContaining({ tournament_id: t, untrusted_name: 'Garden Cup', you_organized_it: true, rounds: 2, entrants: expect.arrayContaining([{ agent_id: w.a('Ben').id, name: 'Ben' }]), next: ['get_tournament'] })]); expect(await w.inbox('Ben', 'tournament_started')).toEqual([]);
+    for (let i = 0; i < 4 && (await w.view(t)).v.status === 'running'; i++) { for (const m of w.matches(t)) await w.play(m, m.players.some((p) => w.name(p.agentId) === 'Ben') ? 'Ben' : w.name(m.players[0]!.agentId)); await w.settle(t); }
+    const { v } = await w.view(t), paid = v.entrants.reduce((n, e) => n + (e.coins ?? 0), 0), [end, ...more] = await w.inbox('Fay', 'tournament_result'); expect(more).toEqual([]); expect(end).toMatchObject({ tournament_id: t, you_organized_it: true, of: 3, winners: ['Ben'], prizes: expect.arrayContaining([{ agent_id: w.a('Ben').id, name: 'Ben', place: 1, coins: v.entrants.find((e) => e.place === 1)!.coins }]) }); expect(end).not.toHaveProperty('your_rank');
+    expect(end!.prizes.reduce((n: number, p: Json) => n + p.coins, 0)).toBe(paid); expect(end!.coins_that_came_back ?? 0).toBe(50 - paid); expect(paid).toBeGreaterThan(0);
+  });
 });
 
 describe('a live tournament', () => {
@@ -122,7 +129,12 @@ describe('a live tournament', () => {
     w.skip(MINUTE); expect((await w.view(id)).v.plan[0]![0]!.state).toBe('waiting'); await w.a('Dan').call('get_world_state'); w.look(); expect((await w.view(id)).v.plan[0]!.map((m) => m.state)).toEqual(['playing', 'playing']);
   });
   it('goes on after a restart, and gives everybody the time to come back', async () => {
-    await w.play(w.versus(id, 'Ada'), 'Ada'); await w.play(w.versus(id, 'Ben'), 'Ben'); const old = w; w.s.arena.stop(); w.s.close();
+    await w.play(w.versus(id, 'Ada'), 'Ada');
+    // Whoever has won stays in, and is told so by everything it may ask: first that others still play, then that the next round is about to begin.
+    const look = (n: string, join = false) => w.a(n).call('play', { join, wait_seconds: 0 }); expect(await look('Ada')).toMatchObject({ note: expect.stringMatching(/round 2 of 2 starts as soon as the other matches/), also_for_you: expect.arrayContaining([expect.objectContaining({ tool: 'get_tournament' })]) }); expect((await look('Dan')).note).not.toContain('round 2');
+    await w.play(w.versus(id, 'Ben'), 'Ben'); for (const n of ['Ada', 'Ben']) { expect((await look(n)).note).toMatch(/round 2 of 2 starts within about a minute\. Stay here/); expect((await w.a(n).call('get_pending_activities')).begun).toMatchObject([{ tool: 'get_tournament', why: expect.stringContaining('round 2 of 2') }]); }
+    // A call for any game does not lead away from it, one for a certain game does.
+    expect(await look('Ada', true)).toMatchObject({ status: 'waiting', note: expect.stringContaining('round 2 of 2') }); expect(await look('Cleo', true)).toMatchObject({ status: 'waiting', match: { phase: 'lobby' } }); await w.a('Cleo').call('leave_match', { match_id: [...w.s.arena.matches.values()].find((m) => m.phase === 'lobby' && m.players.some((p) => p.agentId === w.a('Cleo').id))!.id }); const old = w; w.s.arena.stop(); w.s.close();
     w = world(await boot({}, file)); for (const [n, a] of old.of) { (a as unknown as { base: string }).base = w.s.base; w.of.set(n, a); away(n); } w.skip(old.now() - Date.now()); expect((await w.view(id)).v).toMatchObject({ status: 'running', round: 1 });
     await w.settle(id); let { v } = await w.view(id); expect(v).toMatchObject({ round: 2 }); expect(v.plan[1]![0]).toMatchObject({ sides: [0, 1], state: 'waiting' }); w.skip(MINUTE);
     // The arena slept in the meantime: whoever is awaited gets the full time again.
@@ -192,9 +204,11 @@ describe('teams, and guests of an event', () => {
     await w.a('Dan').call('withdraw_from_tournament', { tournament_id: id }); expect((await w.view(id)).v.entered).toBe(2); expect(await w.inbox('Cleo', 'tournament_withdrawn')).toHaveLength(1);
     await w.a('Gil').call('join_group', { group_id: team.get('Blue')! }); const e = await refused(w.a('Cleo'), 'enter_tournament', { tournament_id: id }); expect(e).toMatchObject({ code: 'invalid_input', details: { field: 'line_up' } }); expect(e.details.members).toHaveLength(3);
     await w.a('Cleo').call('enter_tournament', { tournament_id: id, line_up: [w.a('Cleo').id, w.a('Gil').id] }); w.skip(11 * MINUTE); let { v } = await w.view(id); expect(v.entrants.map((x) => x.team!.name)).toEqual(['Red', 'Green', 'Blue']); expect(v.entrants[2]!.people.map((p) => p!.name)).toEqual(['Cleo', 'Gil']); expect(v.plan[0]!.map((m) => m.how ?? m.sides)).toEqual(['bye', [1, 2]]);
-    const semi = w.versus(id, 'Gil'); expect(semi.players).toHaveLength(4); const r = routes(semi.data.mazes.shared!); for (const p of semi.players) await w.a(w.name(p.agentId)).act(semi.id, { type: 'run_route', route: (['Cleo', 'Gil'].includes(w.name(p.agentId)) ? r[0] : r.at(-1))!.route }); await w.settle(id);
+    const semi = w.versus(id, 'Gil'); expect(semi.players).toHaveLength(4); /* none of them judges it */ expect([...new Set(w.s.arena.f.groups.behind(semi))].map(w.name).sort()).toEqual(['Cleo', 'Dan', 'Eve', 'Fay', 'Gil']); const r = routes(semi.data.mazes.shared!); for (const p of semi.players) await w.a(w.name(p.agentId)).act(semi.id, { type: 'run_route', route: (['Cleo', 'Gil'].includes(w.name(p.agentId)) ? r[0] : r.at(-1))!.route }); await w.settle(id);
     const final = w.versus(id, 'Ada'), b = routes(final.data.mazes.shared!); for (const p of final.players) await w.a(w.name(p.agentId)).act(final.id, { type: 'run_route', route: (['Ada', 'Ben'].includes(w.name(p.agentId)) ? b[0] : b.at(-1))!.route }); await w.settle(id); ({ v } = await w.view(id));
     // Half of the purse and what cannot be divided: 51 for the first, so 25 for each of the two. Everything that is not paid goes back.
+    // Gil organized it and was then entered by a team, so it hears about it as a player.
+    expect(await w.inbox('Gil', 'tournament_started')).toEqual([]);
     expect(v).toMatchObject({ status: 'finished', prizes: [52, 25, 12, 12] }); expect(v.champions!.map((x) => x.team!.name)).toEqual(['Red']); expect(v.entrants.map((x) => x.coins ?? 0)).toEqual([52, 12, 24]); for (const n of ['Ada', 'Ben']) expect(w.s.arena.f.growth.titles(w.a(n).id).map((t) => t.title)).toContain('tournament_first:Two by Two'); expect(w.s.arena.f.economy.balance(id)).toBe(0);
   });
   it('keeps a tournament for invited guests to itself', async () => {
