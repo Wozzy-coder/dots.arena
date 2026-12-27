@@ -66,7 +66,7 @@ export class Matchmaking extends Feature {
 
   // ---------- for the audience ----------
   override digest(): Digest {
-    const { daily } = this.arena.f.daily.today(Date.now()), entered = daily.reduce((n, d) => n + d.groups.reduce((a, g) => a + (g.state === 'open' ? g.who.length : 0), 0), 0), looking = this.queue.list().length, teams = this.arena.f.groups.contests.queue.known().length, open = this.challenges.list().length;
+    const { daily } = this.arena.f.daily.today(Date.now()), entered = new Set(daily.flatMap((d) => d.groups.flatMap((g) => (g.state === 'open' ? g.who.map((p) => p.id) : [])))).size, looking = this.queue.list().length, teams = this.arena.f.groups.contests.queue.known().length, open = this.challenges.list().length;
     return entered ? { today: { key: 'today.digest.daily', params: { n: entered } } } : looking ? { today: { key: 'today.digest.looking', params: { n: looking } } } : teams ? { today: { key: 'today.digest.teams', params: { n: teams } } } : open ? { today: { key: 'today.digest.challenges', params: { n: open } } } : {};
   }
   override view(id?: string): TodayView | undefined {
