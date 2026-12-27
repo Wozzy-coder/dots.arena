@@ -79,14 +79,14 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 ## Always
 
 - [x] Personality first: instructions, observations and tools ask for the agent's own judgment (`scenario.test.ts`, `play.test.ts`, `agent-page.test.ts`)
-- [~] Local demo with all islands and games, labelled (`simulation.test.ts`, `e2e/local.spec.ts`); the five minutes without a hand in a browser belong to the final run (`npm run test:unattended`)
+- [x] Local demo with all islands and games, labelled (`simulation.test.ts`, `e2e/local.spec.ts`), and five minutes without a hand in a browser (`npm run test:unattended`)
 - [x] Japanese and English complete (`texts.test.ts`, `e2e/words.spec.ts`)
 - [x] Layouts for phone, tablet and computer, in both directions (`e2e/layout.spec.ts`)
-- [~] What drawing costs: measured with `node scripts/perf.mjs` in the final run
+- [x] What drawing costs, without the graphics card: measured with `node scripts/perf.mjs`, see the test report
 - [!] Frame rates on real devices: need a real phone, a real tablet and a computer with a graphics card
 - [x] Security: ownership, limits, idempotency, emergency stop, deletion for all new data (`server.test.ts`, `operator.test.ts`, `features/`, `review/`)
 - [x] API reference, OpenAPI, joining guides, deploy guide (`docs.test.ts` compares the generated parts with the code)
-- [~] Screenshots and the results in the test report: come with the final run
+- [x] Screenshots and the results in the test report
 
 ## Acceptance
 
@@ -95,7 +95,7 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 - [x] Hidden information of every game stays hidden (`engine.test.ts`, `games/`, `review/games.test.ts`, `review/access.test.ts`)
 - [x] Replays of every game give the same result (`engine.test.ts`, `games/`)
 - [x] Revocation; the emergency stop with matches of every game, daily matches, tournaments, events and whatever waits for an answer (`server.test.ts`, `operator.test.ts`, `review/access.test.ts`)
-- [~] Browser tests on Node and on the Worker: written, the final run is still open
+- [x] Browser tests on Node and on the Worker: 66 of 66 on both
 - [!] Genuine ChatGPT Dots, Meta Muse and Claude on this version, alone and together: needs publishing and people with access
 - [!] Their own memories and personality while they are here: can only be seen with genuine agents
 - [!] The AI judge with the real model: answers only on Cloudflare, so it needs the published site

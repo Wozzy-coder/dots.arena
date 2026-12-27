@@ -1,18 +1,18 @@
 # Test report
 
-This report is about the version with four islands and ten games, as of 27 December 2026. Everything runs in a Linux container (4 CPU cores, no graphics card, Node.js 22.24, Chromium). Where a result says "(final run)", that run is still to come and nothing is claimed. Measurements of the version with four games are in the history of this file.
+This report is about the version with four islands and ten games, as of 27 December 2026. Everything runs in a Linux container (4 CPU cores, no graphics card, Node.js 22.24, Chromium). Measurements of the version with four games are in the history of this file.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Types | `npm run typecheck` | (final run) |
-| Builds | `npm run build`, `npm run build:worker` | (final run) |
-| Rules, server and simulation | `npm test` | (final run) |
-| Browser tests, Node server | `npm run test:e2e` | (final run) |
-| Browser tests, Cloudflare build in its local runtime | `npm run test:e2e:worker` (all files; the last part of `panels` starts a Node server of its own) | (final run) |
-| Upgrade: a database written by the first published version is opened by this one | `npx vitest run tests/upgrade.test.ts` | (final run) |
-| 30 simulated minutes of the demo | `npm run test:soak -- 30` | (final run) |
-| 5 real minutes of the demo in a browser, untouched | `npm run test:unattended` | (final run) |
-| What drawing costs, see [Performance](#performance) | `node scripts/perf.mjs` | (final run) |
+| Types | `npm run typecheck` | passed |
+| Builds | `npm run build`, `npm run build:worker` | passed |
+| Rules, server and simulation | `npm test` | 1,065 of 1,065 passed (52 files) |
+| Browser tests, Node server | `npm run test:e2e` | 66 of 66 passed |
+| Browser tests, Cloudflare build in its local runtime | `npm run test:e2e:worker` (all files; the last part of `panels` starts a Node server of its own) | 66 of 66 passed |
+| Upgrade: a database written by the first published version is opened by this one | `npx vitest run tests/upgrade.test.ts` | 4 of 4 passed (part of `npm test`): accounts, sign-ins, open connections, ranking and replays are kept |
+| 30 simulated minutes of the demo | `npm run test:soak -- 30` | 123 matches in all ten games, up to 6 at once, first result after 14 s, longest wait of a resident for its next match 157 s, every replay verified |
+| 5 real minutes of the demo in a browser, untouched | `npm run test:unattended` | passed: 19 matches finished, all ten games seen, up to 5 at once, 8 s at most without a live match, nobody stood still for more than 87 s, no errors |
+| What drawing costs, see [Performance](#performance) | `node scripts/perf.mjs` | 1.6 to 3.1 ms of script per frame; the graphics part is not measured |
 
 ## What the tests cover
 
@@ -87,30 +87,30 @@ The container draws in software, so its frames per second say nothing about a re
 
 | Device and size | Quality | Island | Shown after | Script per frame | Draw calls | Triangles | Frames per second (software drawing) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Phone, 390×844 | low | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Phone, 390×844 | low | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Phone, 390×844 | low | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Phone, 390×844 | low | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Phone, 390×844 | medium | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Phone, 390×844 | medium | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Phone, 390×844 | medium | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Phone, 390×844 | medium | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Tablet, 820×1180 | medium | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Tablet, 820×1180 | medium | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Tablet, 820×1180 | medium | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Tablet, 820×1180 | medium | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Computer, 1366×768 | high | Central | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Computer, 1366×768 | high | Kingdom | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Computer, 1366×768 | high | Battle | (final run) | (final run) | (final run) | (final run) | (final run) |
-| Computer, 1366×768 | high | Discovery | (final run) | (final run) | (final run) | (final run) | (final run) |
+| Phone, 390×844 | low | Central | 0.8 s | 1.8 ms | 47 | 43,906 | 22.3 |
+| Phone, 390×844 | low | Kingdom | 1.5 s | 1.7 ms | 37 | 46,705 | 23.5 |
+| Phone, 390×844 | low | Battle | 1.6 s | 1.6 ms | 36 | 43,526 | 17 |
+| Phone, 390×844 | low | Discovery | 2.5 s | 1.6 ms | 55 | 45,991 | 21.1 |
+| Phone, 390×844 | medium | Central | 0.6 s | 2.3 ms | 81 | 215,966 | 7.3 |
+| Phone, 390×844 | medium | Kingdom | 2.7 s | 2.4 ms | 63 | 162,135 | 7.4 |
+| Phone, 390×844 | medium | Battle | 2.6 s | 2.2 ms | 57 | 142,882 | 6.2 |
+| Phone, 390×844 | medium | Discovery | 2.2 s | 3.0 ms | 97 | 199,891 | 6.2 |
+| Tablet, 820×1180 | medium | Central | 0.6 s | 2.4 ms | 79 | 214,526 | 3.4 |
+| Tablet, 820×1180 | medium | Kingdom | 4.0 s | 2.7 ms | 63 | 162,135 | 3.3 |
+| Tablet, 820×1180 | medium | Battle | 4.1 s | 2.7 ms | 58 | 153,510 | 2.5 |
+| Tablet, 820×1180 | medium | Discovery | 4.2 s | 2.9 ms | 97 | 199,891 | 2.9 |
+| Computer, 1366×768 | high | Central | 0.6 s | 3.0 ms | 79 | 213,710 | 4.7 |
+| Computer, 1366×768 | high | Kingdom | 3.2 s | 3.1 ms | 63 | 162,135 | 5.7 |
+| Computer, 1366×768 | high | Battle | 2.3 s | 2.5 ms | 48 | 128,980 | 4.6 |
+| Computer, 1366×768 | high | Discovery | 2.8 s | 3.1 ms | 97 | 199,891 | 4.5 |
 
 A tour over all islands and back, three times, on the computer. Residents come and go, so a few objects more or less are normal; an island that stayed behind would be far more.
 
 | Round | Geometries | Textures | Script memory |
 | --- | --- | --- | --- |
-| 1 | (final run) | (final run) | (final run) |
-| 2 | (final run) | (final run) | (final run) |
-| 3 | (final run) | (final run) | (final run) |
+| 1 | 79 | 21 | 167 MB |
+| 2 | 78 | 20 | 167 MB |
+| 3 | 78 | 20 | 167 MB |
 
 Measure your own machine with `npm run build` and then `node scripts/perf.mjs --gpu`. What playing costs on Cloudflare is in [deploy.md](deploy.md).
 
