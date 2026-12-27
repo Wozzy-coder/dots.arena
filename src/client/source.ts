@@ -5,6 +5,7 @@ import type { Persona } from '../shared/sim/residents';
 import type { AgentProfile, AgentView, FeedItem, RankRow, WorldSnapshot } from '../shared/view';
 import type { Avatar, Mode } from '../shared/types';
 import { say, translate } from '../shared/i18n';
+import { setMonuments } from './scene/monuments';
 import { learn } from '../shared/views/economy';
 import type { RoomView } from '../shared/views/homes';
 import { isHome, islandDef, ownerOfHome, registerIsland, setRoomLook, START } from '../shared/world/islands';
@@ -64,7 +65,7 @@ export class OnlineSource implements WorldSource {
   }
   private on(m: Wire) {
     const s = this.snap;
-    if (m.t === 'snapshot') { if (this.status === 'lost') void renew(); for (const d of m.world.islands ?? []) if (!islandDef(d.id)) try { registerIsland(d); } catch (e) { console.warn('island skipped', d.id, e); } this.snap = { ...m.world, agents: this.mine(m.world.agents) }; this.offset = m.world.time - Date.now(); this.status = 'ready'; this.tries = 0; this.changed(); }
+    if (m.t === 'snapshot') { if (this.status === 'lost') void renew(); setMonuments(m.world.monuments); for (const d of m.world.islands ?? []) if (!islandDef(d.id)) try { registerIsland(d); } catch (e) { console.warn('island skipped', d.id, e); } this.snap = { ...m.world, agents: this.mine(m.world.agents) }; this.offset = m.world.time - Date.now(); this.status = 'ready'; this.tries = 0; this.changed(); }
     else if (m.t === 'agents') this.snap = { ...s, agents: this.mine(m.agents) };
     // Positions of the watched island. Everybody else keeps what the list of agents said last.
     else if (m.t === 'pos') { const p = new Map(m.a.map((x) => [x[0], x])), island = m.island; this.snap = { ...s, agents: s.agents.map((a) => { const q = p.get(a.id); if (!q) return a; const [, x, z, heading, mv, emote, presence] = q; return { ...a, ...(island ? { island } : {}), x, z, heading, moving: !!mv, emote, presence }; }) }; }

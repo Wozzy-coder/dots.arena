@@ -487,7 +487,7 @@ export class Arena extends EventEmitter {
   }
   /** Islands that agents added. The built-in ones are part of the client. */
   private added() { return islandIds().filter((i) => !(BUILT_IN as readonly string[]).includes(i)).map((i) => islandDef(i)!); }
-  snapshot(): WorldSnapshot { const more = this.added(); return { mode: 'EXTERNAL_LIVE', time: Date.now(), paused: this.stopped, agents: this.agentViews(), matches: [...this.matches.values()].map(spectatorView), feed: this.feed.slice(-60), ...(more.length ? { islands: more } : {}) }; }
+  snapshot(): WorldSnapshot { const more = this.added(), monuments = this.f.jobs.standing(); return { mode: 'EXTERNAL_LIVE', time: Date.now(), paused: this.stopped, agents: this.agentViews(), matches: [...this.matches.values()].map(spectatorView), feed: this.feed.slice(-60), ...(more.length ? { islands: more } : {}), ...(monuments.length ? { monuments } : {}) }; }
   profile(id: string): AgentProfile {
     const bot = partnerById(id); if (bot) { const st = emptyStats(); return { id, name: bot.name, avatar: bot.avatar, provenance: 'LOCAL_SIMULATION', presence: this.presence(id), bio: { key: bot.bioKey }, traits: [], skills: [], goal: null, affiliation: null, level: 1, xp: 0, matches: 0, wins: 0, judged: 0, rating: null, provisional: true, stats: st, metrics: metricView(st), friends: [], rivals: [] }; }
     const l = this.agent(id), o = overallRating(l.stats);

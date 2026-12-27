@@ -11,12 +11,13 @@ import { sea, skyDome } from './kit';
 import { Particles } from './particles';
 import { defaultShots, Rig, type CamMode, type Look, type Shot } from './rig';
 import { Solids } from './solid';
+import { Monuments } from './monuments';
 import type { IslandScene, Placement, VenueView, ViewFrame } from './view';
 
 interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; seen: number; moved: number; /** the game it is drawn in, and what it says there */ view: VenueView | null; venue: VenueId | null; says?: string }
 interface Sign { venue: Venue; at: { x: number; y: number; z: number }; root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string; half: number }
 /** Everything that belongs to the island on the screen and goes away with it. */
-interface Stage { def: IslandDef; land: IslandScene; root: THREE.Group; water: ReturnType<typeof sea> | null; views: { venue: Venue; mode: Venue['modes'][number]; view: VenueView }[]; signs: Map<VenueId, Sign>; since: number }
+interface Stage { def: IslandDef; land: IslandScene; root: THREE.Group; water: ReturnType<typeof sea> | null; views: { venue: Venue; mode: Venue['modes'][number]; view: VenueView }[]; signs: Map<VenueId, Sign>; monuments: Monuments; plates: Map<string, HTMLElement>; since: number }
 const FALLBACK: Avatar = { shape: 'round', color: '#c9c3d8', accent: '#fff1d6', eyes: 'dot', accessory: 'none', image: null };
 const V = new THREE.Vector3(), el = (cls: string, parent: HTMLElement, tag = 'div') => { const e = document.createElement(tag); e.className = cls; parent.append(e); return e; };
 /** Frees what a part of the scene holds on the graphics card. Shapes and materials that characters share stay. */
@@ -48,18 +49,18 @@ export class Scene3D implements ViewEngine {
   }
   private leave() {
     const { at } = this; for (const a of this.actors.values()) { a.model.dispose(); a.label.remove(); } this.actors.clear(); this.fx.clear(); if (!at) return;
-    for (const v of at.views) v.view.dispose?.(); for (const s of at.signs.values()) s.root.remove(); free(at.root); this.at = null;
+    for (const v of at.views) v.view.dispose?.(); for (const s of at.signs.values()) s.root.remove(); for (const e of at.plates.values()) e.remove(); free(at.root); this.at = null;
   }
   private enter(def: IslandDef, land: IslandScene) {
-    const { air } = land, solids = new Solids(def, land.shapes), water = air.sea ? sea(air.sea, land.coast) : null, root = new THREE.Group(), signs = new Map<VenueId, Sign>();
+    const { air } = land, solids = new Solids(def, land.shapes), water = air.sea ? sea(air.sea, land.coast) : null, root = new THREE.Group(), signs = new Map<VenueId, Sign>(), monuments = new Monuments(def.id, free);
     const views = def.venues.flatMap((venue) => venue.modes.map((mode) => ({ venue, mode, view: viewFor(mode, { venue, tint: land.tint, fx: this.fx, solids }) })));
-    root.add(skyDome(air.sky), land.root, ...(water ? [water.mesh] : []), ...views.map((v) => v.view.root)); this.scene.add(root);
+    root.add(skyDome(air.sky), land.root, ...(water ? [water.mesh] : []), ...views.map((v) => v.view.root), monuments.root); this.scene.add(root);
     (this.scene.fog as THREE.Fog).color.set(air.fog); this.hemi.color.set(air.hemi.up); this.hemi.groundColor.set(air.hemi.down); this.hemi.intensity = air.hemi.power; this.sun.color.set(air.sun.color); this.sun.intensity = air.sun.power; this.sunFrom = air.sun.from;
     for (const v of def.venues) {
       if (v.kind === 'room') continue; const e = el('sign', this.labels, 'button') as HTMLButtonElement, o = land.signs?.[v.id]; e.type = 'button'; e.dataset.venue = v.id; e.onclick = () => this.ev.onVenue(v.id);
       signs.set(v.id, { venue: v, at: { x: o?.x ?? v.center.x, y: o?.y ?? 3.2, z: o?.z ?? v.center.z }, root: e, title: el('sign-title', e, 'span'), sub: el('sign-sub', e, 'span'), key: '', half: 80 });
     }
-    this.rig.solids = solids; this.rig.shots = { ...defaultShots(def), ...land.shots } as Record<string, Shot>; if (this.frames) this.rig.arrive(); this.at = { def, land, root, water, views, signs, since: this.time }; land.quality?.(this.q);
+    this.rig.solids = solids; this.rig.shots = { ...defaultShots(def), ...land.shots } as Record<string, Shot>; if (this.frames) this.rig.arrive(); this.at = { def, land, root, water, views, signs, monuments, plates: new Map(), since: this.time }; land.quality?.(this.q);
   }
   get mode() { return this.rig.mode; }
   private bind() {
@@ -133,7 +134,7 @@ export class Scene3D implements ViewEngine {
     }
     for (const [k, a] of this.actors) if (a.seen !== this.n) { this.puff(k, a); a.model.dispose(); a.label.remove(); this.actors.delete(k); }
     for (const d of D.values()) if (d.match.result?.winners.length && d.match.phase === 'finished' && !d.replay && !this.celebrated.has(d.match.id) && f.clock >= toldAt(d.match)) { this.celebrated.add(d.match.id); if (f.clock - toldAt(d.match) < 4000 && !still && d.match.mode !== 'debate') for (const w of d.match.result.winners) { const a = this.actors.get(w); if (a) { const p = this.world(a, 2); this.fx.burst(p.x, p.y, p.z); } } }
-    this.fx.update(dt); at.land.update?.(this.time, dt, still, f); if (!still) at.water?.update(this.time);
+    this.fx.update(dt); at.land.update?.(this.time, dt, still, f); at.monuments.update(this.time, still); if (!still) at.water?.update(this.time);
     const who = seen ? this.actors.get(seen) : undefined, look = who ? this.rig.look : 'orbit', fov = look === 'eyes' ? 62 : look === 'behind' ? 46 : 34, near = look === 'eyes' ? 0.08 : 0.5; if (fov !== this.rig.fov || near !== this.rig.camera.near) { this.rig.fov = fov; this.rig.camera.near = near; this.resize(); }
     if (who && look === 'eyes') { const h = this.headingOf(seen!, true), p = this.world(who, who.saddle ? 1.3 : who.s < 0.9 ? 0.95 : 1.25); this.rig.through(dt, { x: p.x + Math.sin(h) * 0.35 * who.s, y: p.y, z: p.z + Math.cos(h) * 0.35 * who.s, h }); } else this.rig.update(dt, this.shot(D)); this.light(); this.r.render(this.scene, this.rig.camera); this.drawLabels(f, at, D, views);
   }
@@ -182,6 +183,9 @@ export class Scene3D implements ViewEngine {
     const d = D.get(mode), card = d && this.w > 900 ? at.views.find((v) => v.venue.id === mode && v.mode === d.match.mode)?.view.card?.(d, this.tx) : null; if (this.board.hidden === !!card) this.board.hidden = !card;
     if (card) { V.set(card.at.x, card.at.y, card.at.z); const p = this.project(V); if (this.board.textContent !== card.text) { this.board.textContent = card.text; this.boardH = this.board.offsetHeight; } /* stays below the header when the camera moves in */ this.put(this.board, p?.x ?? 0, Math.max(p?.y ?? 0, this.boardH + 104), !!p, 0, 0, false); }
     for (const x of list) if (!x.text || x.think) tag(x);
+    // Names of monuments, for whoever stands near enough to read them.
+    const left = new Set(at.plates.keys()); for (const m of at.monuments.names) { left.delete(m.id); let e = at.plates.get(m.id); if (!e) at.plates.set(m.id, (e = el('plate', this.labels))); if (e.textContent !== m.name) e.textContent = m.name; V.set(m.x, m.y, m.z); const p = this.project(V); this.put(e, p?.x ?? 0, p?.y ?? 0, !!p && V.set(m.x, m.y, m.z).distanceTo(cam) < 46, m.name.length * 8 + 24, 24); }
+    for (const k of left) { at.plates.get(k)!.remove(); at.plates.delete(k); }
   }
   /** Places of the built-in islands are translated; an island that agents added brings its own names. */
   private name(def: IslandDef, v: Venue) { const k = `venue.${v.id}`, t = this.tx.t(k); return t !== k ? t : this.tx.t(`venue.kind.${v.kind}`); }

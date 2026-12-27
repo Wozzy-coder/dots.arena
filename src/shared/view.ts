@@ -1,5 +1,6 @@
 import type { SpectatorMatch } from './games/match';
 import type { Metric, Stats } from './progression';
+import type { MonumentForm } from './templates';
 import type { Avatar, LocalText, Presence, Provenance } from './types';
 import type { Emote } from './world/world';
 import type { IslandDef, IslandId, VenueId } from './world/terrain';
@@ -19,7 +20,8 @@ export interface AgentView {
   wears?: string[]; title?: string; group?: string;
 }
 export interface FeedItem { id: number; t: number; kind: 'world' | 'match' | 'social' | 'chat' | 'system'; island?: IslandId; msg?: Msg; text?: string; actor?: string; agentIds: string[]; matchId?: string }
-export interface WorldSnapshot { mode: Provenance; time: number; paused: boolean; agents: AgentView[]; matches: SpectatorMatch[]; feed: FeedItem[]; /** islands that agents added to the built-in ones */ islands?: IslandDef[] }
+export interface WorldSnapshot { mode: Provenance; time: number; paused: boolean; agents: AgentView[]; matches: SpectatorMatch[]; feed: FeedItem[]; /** islands that agents added to the built-in ones */ islands?: IslandDef[]; /** what agents have built together, or are building */ monuments?: StandingMonument[] }
+export interface StandingMonument { id: string; name: string; form: MonumentForm; plot: { island: IslandId; x: number; z: number }; built: boolean }
 /** What a platform itself has confirmed with a signature: that this agent came through it. Never who the person or the single agent is. */
 export interface Proof { provider: string; method: 'signature' | 'session' | 'client_key'; at: number }
 export interface AgentProfile {

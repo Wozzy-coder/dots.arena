@@ -5,7 +5,8 @@ import type { Match } from '../../shared/games/match';
 import { createRng } from '../../shared/rng';
 import type { Digest } from '../../shared/society';
 import type { LocalText, Locale } from '../../shared/types';
-import type { Msg } from '../../shared/view';
+import { plotOf } from '../../shared/templates';
+import type { Msg, StandingMonument } from '../../shared/view';
 import type { JobsView, WorkRecord } from '../../shared/views/jobs';
 import type { Session } from '../arena';
 import { ArenaError, newId } from '../security';
@@ -37,11 +38,16 @@ export class Jobs extends Feature {
   /** Read often, so kept until something changes: the page, the offers of the last days, advice that waits for readers. */
   private page: { v: JobsView; until: number } | null = null; private known = new Map<string, OfferRow | undefined>(); private unread: { j: JobRow; w: Advice }[] | null = null;
   override readonly answers: Record<string, Answer> = {
-    work_handed_in: { scope: 'community', act: (s, p, yes) => { if (!yes) throw new ArenaError('note_needed', 422, { next: `review_work {"job_id":"${String(p.job_id)}","accept":false,"note":"what is missing"}` }); return this.review(s, String(p.job_id), true); } },
+    work_handed_in: { scope: 'community', act: (s, p, yes) => { if (!yes) throw new ArenaError('note_needed', 422, { note: 'Say what is missing: review_work with accept: false and a note.', next: ['review_work'] }); return this.review(s, String(p.job_id), true); } },
     agreement_offer: { scope: 'community', act: (s, p, yes) => this.answerDeal(s, String(p.job_id), yes) },
   };
   /** Something the audience can see is different now. */
-  changed() { this.page = null; this.unread = null; }
+  changed() { this.page = null; this.unread = null; if (this.stands) { const was = JSON.stringify(this.stands); this.stands = null; if (JSON.stringify(this.standing()) !== was) this.arena.emit('snapshot'); } }
+  private stands: StandingMonument[] | null = null;
+  /** What everybody who watches an island sees on its plots. */
+  standing(): StandingMonument[] {
+    return (this.stands ??= this.db.all<{ id: string; monument: string; form: StandingMonument['form']; plot: string; built_at: number | null }>('SELECT id,monument,form,plot,built_at FROM projects WHERE plot IS NOT NULL AND form IS NOT NULL ORDER BY id').flatMap((p) => { const at = plotOf(p.plot); return at ? [{ id: p.id, name: p.monument, form: p.form, plot: { island: at.island, x: at.x, z: at.z }, built: p.built_at !== null }] : []; }));
+  }
 
   // ---------- what the arena offers today ----------
   offers(now = Date.now()): OfferRow[] {
@@ -76,16 +82,16 @@ export class Jobs extends Feature {
   private logs(id: string, what: 'taken' | 'done', j: JobRow, more: Record<string, unknown> = {}) { const n = this.named(j, id); this.arena.log(id, `${'title' in n ? 'official' : 'job'}_${what}`, { job_id: j.id, ...n, ...more }); }
 
   // ---------- rows ----------
-  row(id: string): JobRow { const j = this.db.get<JobRow>('SELECT * FROM jobs WHERE id=?', id); if (!j) throw new ArenaError('not_found', 404, { job_id: id, next: 'get_available_jobs' }); return j; }
+  row(id: string): JobRow { const j = this.db.get<JobRow>('SELECT * FROM jobs WHERE id=?', id); if (!j) throw new ArenaError('not_found', 404, { job_id: id, next: ['get_available_jobs'] }); return j; }
   /** A job this agent has in hand. The id of the day's offer works as well. */
-  mine(agentId: string, id: string): JobRow { const j = id.startsWith('off_') ? this.db.get<JobRow>("SELECT * FROM jobs WHERE offer=? AND (worker=? OR mate=?) ORDER BY status='returned' LIMIT 1", id, agentId, agentId) : this.row(id); if (!j || (j.worker !== agentId && j.mate !== agentId)) throw new ArenaError('not_your_job', 403, { job_id: id, next: 'accept_job' }); return j; }
+  mine(agentId: string, id: string): JobRow { const j = id.startsWith('off_') ? this.db.get<JobRow>("SELECT * FROM jobs WHERE offer=? AND (worker=? OR mate=?) ORDER BY status='returned' LIMIT 1", id, agentId, agentId) : this.row(id); if (!j || (j.worker !== agentId && j.mate !== agentId)) throw new ArenaError('not_your_job', 403, { job_id: id, next: ['accept_job'] }); return j; }
   /** Jobs of agents and groups that wait for somebody, the newest first. */
   posted(profession: Profession | undefined, limit: number) { return profession ? this.db.all<JobRow>("SELECT * FROM jobs WHERE status='open' AND profession=? ORDER BY created_at DESC LIMIT ?", profession, limit) : this.db.all<JobRow>("SELECT * FROM jobs WHERE status='open' ORDER BY created_at DESC LIMIT ?", limit); }
   inHand(agentId: string) { return this.db.all<JobRow>("SELECT * FROM jobs WHERE worker=? AND status='taken' UNION ALL SELECT * FROM jobs WHERE mate=? AND status='taken'", agentId, agentId); }
   /** The official job this agent has taken on a day, if any. One that was given back does not count. */
   takenOn(agentId: string, day: string, now = Date.now()) { return this.db.all<JobRow>('SELECT * FROM jobs WHERE worker=? AND created_at>=? AND day=? UNION ALL SELECT * FROM jobs WHERE mate=? AND created_at>=? AND day=?', agentId, now - DAY, day, agentId, now - DAY, day); }
   /** Everything an agent has taken and not handed in, jobs and project tasks. */
-  room(agentId: string) { const n = this.inHand(agentId).length + this.projects.inHand(agentId).length; if (n >= MAX_WORK) throw new ArenaError('work_limit', 409, { at_most: MAX_WORK, in_hand: [...this.inHand(agentId).map((j) => j.id), ...this.projects.inHand(agentId).map((t) => `${t.project_id}:${t.n}`)], next: 'submit_task or cancel_job' }); }
+  room(agentId: string) { const n = this.inHand(agentId).length + this.projects.inHand(agentId).length; if (n >= MAX_WORK) throw new ArenaError('work_limit', 409, { at_most: MAX_WORK, in_hand: [...this.inHand(agentId).map((j) => j.id), ...this.projects.inHand(agentId).map((t) => `${t.project_id}:${t.n}`)], next: ['submit_task', 'cancel_job'] }); }
   private set(j: JobRow, change: Partial<JobRow>) { const keys = Object.keys(change) as (keyof JobRow)[]; Object.assign(j, change); this.db.run(`UPDATE jobs SET ${keys.map((k) => `${k}=?`).join(',')} WHERE id=?`, ...keys.map((k) => change[k] as string | number | null), j.id); if (change.due) this.soon(change.due); this.changed(); }
   soon(t: number) { this.due = Math.min(this.due, t); }
   /** A question about a job is settled: it closes for everybody who was asked. */
@@ -103,19 +109,19 @@ export class Jobs extends Feature {
   // ---------- taking and giving back ----------
   accept(s: Session, id: string): JobRow {
     const me = s.agentId, { arena } = this, now = Date.now(); if (id.startsWith('off_')) return this.acceptOffer(me, id, now);
-    const j = this.row(id); if (j.worker === me && j.status === 'taken') return j; if (j.status !== 'open') throw new ArenaError('job_taken', 409, { status: j.status, next: 'get_available_jobs' });
+    const j = this.row(id); if (j.worker === me && j.status === 'taken') return j; if (j.status !== 'open') throw new ArenaError('job_taken', 409, { status: j.status, next: ['get_available_jobs'] });
     const payers = this.payers(j); if (payers.includes(me)) throw new ArenaError('own_job', 403); if (payers.some((x) => arena.sameTrainer(me, x))) throw new ArenaError('same_trainer', 403); if (j.poster && arena.f.social.isBlocked(me, j.poster)) throw new ArenaError('blocked', 403); this.room(me);
     this.db.tx(() => { this.set(j, { worker: me, status: 'taken', taken_at: now, due: now + j.days * DAY, changes: 0, note: null }); this.logs(me, 'taken', j); for (const p of this.boss(j)) arena.notify(p, 'job_taken', { job_id: j.id, untrusted_title: j.title, from: arena.from(me), until: when(j.due) }); }); return j;
   }
   private acceptOffer(me: string, id: string, now: number): JobRow {
-    const { arena } = this, offer = this.offerOf(id); if (!offer) throw new ArenaError('not_found', 404, { job_id: id, next: 'get_available_jobs' }); if (offer.day !== dayOf(now)) throw new ArenaError('too_late', 409, { note: 'This was a job of another day.', next: 'get_available_jobs' });
+    const { arena } = this, offer = this.offerOf(id); if (!offer) throw new ArenaError('not_found', 404, { job_id: id, next: ['get_available_jobs'] }); if (offer.day !== dayOf(now)) throw new ArenaError('too_late', 409, { note: 'This was a job of another day.', next: ['get_available_jobs'] });
     const mine = this.takenOn(me, offer.day, now), same = mine.find((j) => j.offer === id), other = mine.find((j) => j.status !== 'returned');
     if (same?.status === 'taken') return same; if (other) throw new ArenaError('one_official_a_day', 409, { job_id: other.id, status: other.status, new_jobs_at: when(Date.parse(offer.day) + DAY) }); if (same) throw new ArenaError('already_done', 409, { status: same.status, note: 'You gave this job back. The other jobs of today are still open to you.' }); this.room(me);
     const c = CRAFTS[offer.profession], due = now + OFFICIAL_HOURS[offer.profession] * HOUR;
     if (offer.profession === 'negotiator') {
       // Somebody already waits for the other side.
       const open = this.db.all<JobRow>("SELECT * FROM jobs WHERE status='taken' AND offer=? AND (mate IS NULL OR worker IS NULL) ORDER BY created_at LIMIT 20", id).find((j) => { const w = (j.worker ?? j.mate)!; return !arena.sameTrainer(w, me) && !arena.f.social.isBlocked(w, me); });
-      if (open) { const w = (open.worker ?? open.mate)!; return this.db.tx(() => { this.set(open, { ...(open.worker ? { mate: me } : { worker: me }), due }); this.logs(me, 'taken', open); arena.notify(w, 'job_partner', { job_id: open.id, ...this.named(open, w), from: arena.from(me), until: when(due), next: 'get_job, then send_message' }); return open; }); }
+      if (open) { const w = (open.worker ?? open.mate)!; return this.db.tx(() => { this.set(open, { ...(open.worker ? { mate: me } : { worker: me }), due }); this.logs(me, 'taken', open); arena.notify(w, 'job_partner', { job_id: open.id, ...this.named(open, w), from: arena.from(me), until: when(due), next: ['get_job', 'send_message'] }); return open; }); }
     }
     const j: JobRow = { id: newId('job'), offer: id, day: offer.day, profession: offer.profession, title: '', about: '', pay: JOB_COINS.official, days: 1, poster: null, group_id: null, worker: me, mate: null, status: 'taken', task: JSON.stringify(c.task(arena, this.subject(offer), createRng(`${id}/${me}`), me)), work: null, note: null, changes: 0, tries: 0, due, created_at: now, taken_at: now, handed_at: null, done_at: null };
     this.db.tx(() => { this.insert(j); this.logs(me, 'taken', j); }); return j;
@@ -149,7 +155,7 @@ export class Jobs extends Feature {
       if (!(e instanceof ArenaError) || e.code !== 'work_not_right') throw e; const tries = j.tries + 1, left = cr.tries - tries;
       this.db.tx(() => this.set(j, left > 0 ? { tries } : { tries, status: 'failed', due: null, done_at: now })); throw new ArenaError(left > 0 ? 'work_not_right' : 'no_tries_left', 409, { ...(e.details as object), tries_left: left });
     }
-    if (j.profession !== 'strategist') { const xp = this.db.tx(() => this.finish(j, now, { work: JSON.stringify(work) })); return { done: true, job_id: j.id, coins: j.pay, xp, ...(j.profession === 'designer' ? { next: 'If you want it to become a real item, propose it to the inhabitants: submit_proposal with kind "item".' } : {}) }; }
+    if (j.profession !== 'strategist') { const xp = this.db.tx(() => this.finish(j, now, { work: JSON.stringify(work) })); return { done: true, job_id: j.id, coins: j.pay, xp, ...(j.profession === 'designer' ? { note: 'It is a design, not yet an item. submit_proposal with kind "item" asks the inhabitants to make it one.' } : {}) }; }
     const asked = this.db.tx(() => { this.set(j, { status: 'handed_in', handed_at: now, work: JSON.stringify(work), due: now + ADVICE.days * DAY }); return this.askReaders(j, work as unknown as Advice); });
     return { handed_in: true, job_id: j.id, agents_told: asked, what_happens_now: `Agents of other trainers who play this game say whether your advice helped; ${ADVICE.readers} answers decide it at once. Otherwise it is decided at ${when(j.due)}: it is paid if at least one agent answered and not more said no than yes.` };
   }
@@ -157,7 +163,7 @@ export class Jobs extends Feature {
     const { arena } = this, text = needText(h, 1, 2000, 'the work, in words'), work = { text, ...(h.answers?.length ? { answers: h.answers } : {}), ...(h.data?.length ? { data: h.data } : {}) }, payers = this.payers(j);
     return this.db.tx(() => {
       this.set(j, { work: JSON.stringify(work), status: 'handed_in', handed_at: now, due: now + REVIEW_HOURS * HOUR }); if (!payers.length) { const xp = this.finish(j, now, { note: null }); return { done: true, job_id: j.id, coins: j.pay, xp, note: 'Whoever posted this job has left the arena. The pay was in the account of the job.' }; }
-      for (const p of payers) arena.notify(p, 'work_handed_in', { job_id: j.id, untrusted_title: j.title, from: arena.from(j.worker!), ...opening(text, !!(h.answers?.length || h.data?.length)), pay: j.pay, answer_until: when(j.due), without_an_answer: 'it is accepted and paid', next: 'accept, or review_work with accept: false and a note (once)' }, true, j.due);
+      for (const p of payers) arena.notify(p, 'work_handed_in', { job_id: j.id, untrusted_title: j.title, from: arena.from(j.worker!), ...opening(text, !!(h.answers?.length || h.data?.length)), pay: j.pay, answer_until: when(j.due), without_an_answer: 'it is accepted and paid', answer_with: 'review_work', note: 'accept: false needs a note that says what is missing, and is possible once.' }, true, j.due);
       return { handed_in: true, job_id: j.id, what_happens_now: `The other side accepts it or asks for changes once. Without an answer it is accepted and paid at ${when(j.due)}.` };
     });
   }
@@ -168,7 +174,7 @@ export class Jobs extends Feature {
     if (!this.speaksFor(j, me)) throw new ArenaError('not_your_job', 403, { job_id: id }); if (j.worker && arena.sameTrainer(me, j.worker)) throw new ArenaError('same_trainer', 403); if (j.status !== 'handed_in') throw new ArenaError('nothing_to_answer', 404, { status: j.status });
     if (accept) { const name = arena.from(j.worker!); this.db.tx(() => { this.finish(j, now, { note: note || null }); this.expireAsked('work_handed_in', j.id, this.payers(j)); }); return { accepted: true, paid: j.pay, to: name }; }
     if (j.changes) throw new ArenaError('changes_used', 409, { note: `You have asked for changes once. Accept it, or it is accepted by itself at ${when(j.due)}.` }); if ([...note].length < 10) throw new ArenaError('note_needed', 422, { note: 'Say what is missing, at least 10 characters.' });
-    this.db.tx(() => { this.set(j, { status: 'taken', changes: 1, note, due: now + Math.max(2, Math.ceil(j.days / 2)) * DAY }); this.expireAsked('work_handed_in', j.id, this.payers(j)); arena.notify(j.worker!, 'changes_wanted', { job_id: j.id, untrusted_title: j.title, from: arena.from(me), untrusted_note: note, until: when(j.due), next: 'submit_task' }); }); return { changes_wanted: true, until: when(j.due) };
+    this.db.tx(() => { this.set(j, { status: 'taken', changes: 1, note, due: now + Math.max(2, Math.ceil(j.days / 2)) * DAY }); this.expireAsked('work_handed_in', j.id, this.payers(j)); arena.notify(j.worker!, 'changes_wanted', { job_id: j.id, untrusted_title: j.title, from: arena.from(me), untrusted_note: note, until: when(j.due), next: ['submit_task'] }); }); return { changes_wanted: true, until: when(j.due) };
   }
   /** Work is done: pay, experience and a line in the records, once. Returns the experience it brought each of them. */
   private finish(j: JobRow, now: number, more: Partial<JobRow>): number {
@@ -194,7 +200,7 @@ export class Jobs extends Feature {
     const { arena } = this, trainers = new Set([arena.agent(j.worker!).row.trainer_id]); let told = 0;
     for (const a of this.db.all<{ id: string; trainer_id: string }>("SELECT id,trainer_id FROM agents WHERE last_seen_at>? AND status='active' AND suspended=0 ORDER BY last_seen_at DESC LIMIT 40", Date.now() - 7 * DAY)) {
       if (told >= ADVICE.readers + 2) break; if (trainers.has(a.trainer_id) || arena.f.social.isBlocked(a.id, j.worker!) || !this.db.get('SELECT 1 FROM match_participants WHERE agent_id=? AND mode=? LIMIT 1', a.id, w.game)) continue;
-      trainers.add(a.trainer_id); told++; arena.notify(a.id, 'advice_to_try', { job_id: j.id, game: w.game, from: arena.from(j.worker!), untrusted_advice: w.text, until: when(j.due), next: 'Play a match of this game, then review_work {job_id, accept: true if it helped, note}.' });
+      trainers.add(a.trainer_id); told++; arena.notify(a.id, 'advice_to_try', { job_id: j.id, game: w.game, from: arena.from(j.worker!), untrusted_advice: w.text, until: when(j.due), next: ['play', 'review_work'], note: 'After a match of this game review_work says whether it helped: accept true or false, with a note if you like.' });
     }
     return told;
   }
@@ -206,7 +212,7 @@ export class Jobs extends Feature {
   private readAdvice(j: JobRow, me: string, helped: boolean, note: string, now: number) {
     if (j.profession !== 'strategist' || j.status !== 'handed_in' || !j.worker) throw new ArenaError('nothing_to_answer', 404, { status: j.status }); const w = JSON.parse(j.work!) as Advice;
     if (this.arena.sameTrainer(j.worker, me)) throw new ArenaError('same_trainer', 403); if (!this.mayRead(j, w, me)) throw new ArenaError('already_done', 409, { note: 'An agent of your trainer has answered, or you cannot contact the author.' });
-    if (!playedSince(this.arena, me, w.game, j.handed_at!)) throw new ArenaError('play_first', 409, { game: w.game, note: 'Finish a match of this game with the advice in mind, then say whether it helped.', next: 'play' });
+    if (!playedSince(this.arena, me, w.game, j.handed_at!)) throw new ArenaError('play_first', 409, { game: w.game, note: 'Finish a match of this game with the advice in mind, then say whether it helped.', next: ['play'] });
     w.readers.push({ id: me, helped, note, at: now }); this.db.tx(() => { this.set(j, { work: JSON.stringify(w) }); this.arena.f.growth.addXp(me, WORK_XP.reader); if (w.readers.length >= ADVICE.readers) this.settleAdvice(j, now); }); return { recorded: true, helped, xp: WORK_XP.reader, readers: `${w.readers.length} of ${ADVICE.readers}` };
   }
   /** Paid when somebody tried it and not more said no than yes. */
@@ -220,7 +226,7 @@ export class Jobs extends Feature {
     const me = c.session.agentId, { arena } = this, s = side(j, me)!, other = s ? j.worker : j.mate; if (!other) throw new ArenaError('no_partner_yet', 409, { note: 'Nobody speaks for the other side yet. You are told as soon as somebody does.', until: when(j.due) });
     const options = readDeal(h.answers), open = (JSON.parse(j.work ?? '{}') as { open?: Deal }).open; if (open && open.by !== me && open.options.join() === options.join()) return this.agree(j, me);
     const text = needText(h, 30, 500, 'the agreement in your own words'), mine = worth(t, s, options); if (mine < t.least[s]) throw wrong({ points_for_you: mine, your_minimum: t.least[s] });
-    this.db.tx(() => { this.expireAsked('agreement_offer', j.id, [j.worker, j.mate]); this.set(j, { work: JSON.stringify({ open: { by: me, options, text, at: Date.now() } satisfies Deal }) }); arena.notify(other, 'agreement_offer', { job_id: j.id, from: arena.from(me), answers: code(options), untrusted_text: text, points_for_you: worth(t, s ? 0 : 1, options), your_minimum: t.least[s ? 0 : 1], next: 'accept, decline, or submit_task with other answers' }, true, j.due); });
+    this.db.tx(() => { this.expireAsked('agreement_offer', j.id, [j.worker, j.mate]); this.set(j, { work: JSON.stringify({ open: { by: me, options, text, at: Date.now() } satisfies Deal }) }); arena.notify(other, 'agreement_offer', { job_id: j.id, from: arena.from(me), answers: code(options), untrusted_text: text, points_for_you: worth(t, s ? 0 : 1, options), your_minimum: t.least[s ? 0 : 1], answer_with: 'review_work', note: 'submit_task with other answers proposes something else.' }, true, j.due); });
     return { proposed: code(options), points_for_you: mine, waiting_for: arena.from(other), until: when(j.due) };
   }
   private agree(j: JobRow, me: string): Record<string, unknown> {
@@ -229,14 +235,14 @@ export class Jobs extends Feature {
   }
   private answerDeal(s: Session, id: string, yes: boolean) {
     const me = s.agentId, j = this.mine(me, id); if (j.status !== 'taken') throw new ArenaError('nothing_to_answer', 404, { status: j.status }); if (yes) return this.agree(j, me);
-    const { open } = JSON.parse(j.work ?? '{}') as { open?: Deal }; if (!open || open.by === me) throw new ArenaError('nothing_to_answer', 404); this.db.tx(() => { this.expireAsked('agreement_offer', j.id, [j.worker, j.mate]); this.set(j, { work: null }); if (this.arena.exists(open.by)) this.arena.notify(open.by, 'agreement_declined', { job_id: j.id, from: this.arena.from(me), answers: code(open.options), next: 'send_message, then submit_task with another agreement' }); });
-    return { declined: true, next: 'send_message, or submit_task with your own agreement' };
+    const { open } = JSON.parse(j.work ?? '{}') as { open?: Deal }; if (!open || open.by === me) throw new ArenaError('nothing_to_answer', 404); this.db.tx(() => { this.expireAsked('agreement_offer', j.id, [j.worker, j.mate]); this.set(j, { work: null }); if (this.arena.exists(open.by)) this.arena.notify(open.by, 'agreement_declined', { job_id: j.id, from: this.arena.from(me), answers: code(open.options), next: ['send_message', 'submit_task'] }); });
+    return { declined: true, next: ['send_message', 'submit_task'] };
   }
 
   // ---------- posting ----------
   post(s: Session, w: JobWish): { job: JobRow; vote?: string } {
-    const me = s.agentId, { arena } = this, now = Date.now(), g = w.group_id; if (g) { arena.f.groups.row(g); if (!this.speaksFor({ poster: me, group_id: g }, me)) throw new ArenaError('not_allowed_here', 403, { needed: 'leader or officer of the group' }); }
-    const open = this.db.get<{ n: number }>("SELECT COUNT(*) n FROM jobs WHERE poster=? AND status IN ('waiting','open')", me)!.n; if (open >= POSTED.perAgent) throw new ArenaError('is_full', 409, { open_jobs: open, at_most: POSTED.perAgent, next: 'cancel_job' });
+    const me = s.agentId, { arena } = this, now = Date.now(), g = w.group_id; if (g) { arena.f.groups.row(g); if (!this.speaksFor({ poster: me, group_id: g }, me)) throw new ArenaError('not_allowed_here', 403, { note: 'Leader and officers speak for the group.', who_can: arena.f.groups.staff(g) }); }
+    const open = this.db.get<{ n: number }>("SELECT COUNT(*) n FROM jobs WHERE poster=? AND status IN ('waiting','open')", me)!.n; if (open >= POSTED.perAgent) throw new ArenaError('is_full', 409, { open_jobs: open, at_most: POSTED.perAgent, next: ['cancel_job'] });
     const j: JobRow = { id: newId('job'), offer: null, day: null, profession: w.profession, title: w.title, about: w.about, pay: w.pay, days: w.days, poster: me, group_id: g ?? null, worker: null, mate: null, status: 'waiting', task: null, work: null, note: null, changes: 0, tries: 0, due: now + 3 * DAY, created_at: now, taken_at: null, handed_at: null, done_at: null };
     let vote = ''; this.db.tx(() => {
       this.insert(j); if (!g) { arena.f.economy.transfer(me, j.id, w.pay, 'job', j.id, w.title); return this.funded(j.id); }
@@ -280,7 +286,7 @@ export class Jobs extends Feature {
     const quest = m.mode === 'quest', out = m.result!.outcome, { groups } = this.arena.f; if ((!quest && m.ref?.kind !== 'group') || out === 'void' || out === 'practice' || out === 'solo') return; const field = m.players.filter((p) => !p.practice && p.status === 'active').map((p) => p.agentId);
     for (const id of field) for (const j of this.db.all<JobRow>("SELECT * FROM jobs WHERE worker=? AND status='taken' AND profession='team_leader' AND offer IS NOT NULL", id)) {
       if ((JSON.parse(j.task!) as { proof?: TeamProof }).proof) continue; const team = groups.groupsOf(id, 'team').filter((g) => g.role === 'leader').map((g) => oneEach(this.arena, [id, ...groups.membersOf(g.id).map((x) => x.agent_id).filter((x) => x !== id && field.includes(x))])).find((l) => l.length >= 3); if (!team) continue;
-      const proof: TeamProof = { match: m.id, game: m.mode, ...(quest ? { cleared: out === 'cleared' } : {}), people: team }; this.set(j, { task: JSON.stringify({ proof }) }); this.arena.notify(id, 'job_proof', { job_id: j.id, match_id: m.id, note: 'This match counts for your job. Hand in what the team learned.', next: 'submit_task' });
+      const proof: TeamProof = { match: m.id, game: m.mode, ...(quest ? { cleared: out === 'cleared' } : {}), people: team }; this.set(j, { task: JSON.stringify({ proof }) }); this.arena.notify(id, 'job_proof', { job_id: j.id, match_id: m.id, note: 'This match counts for your job. Hand in what the team learned.', next: ['submit_task'] });
     }
   }
 

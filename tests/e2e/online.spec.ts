@@ -88,7 +88,7 @@ test('every AI gets its own steps, and its trainer decides what it may do', asyn
   await expect(shown.locator('.steps')).toContainText(t('onboard.muse.browser.1', { agent: 'みずき' })); await expect(page.getByTestId('invite')).toContainText('#invite='); await noRawKeys(page); await accessible(page, 'letter');
   // By app connection: the address of the server, and a message without any secret in it.
   await shown.getByRole('button', { name: t('onboard.way.mcp'), exact: true }).click(); await expect(page.getByTestId('mcp')).toHaveText(`${new URL(baseURL!).origin}/mcp`); await expect(page.getByTestId('invite')).not.toContainText('#invite='); await expect(shown.locator('.steps')).toContainText(t('onboard.muse.mcp.1', { agent: 'みずき' })); await noRawKeys(page);
-  await page.locator('dialog header button').click(); await expect(page.locator('.agent-sheet .kv')).toContainText(t('platform.says', { name: providerOf('muse')!.label.ja }));
+  await page.locator('dialog header button').click(); await expect(page.locator('.agent-sheet .kv').first()).toContainText(t('platform.says', { name: providerOf('muse')!.label.ja }));
   // Every permission can be taken back later, and that holds after a reload.
   const allowed = page.locator('.agent-sheet details.fold', { has: page.getByText(t('trainer.allowed'), { exact: true }) }), open = () => allowed.locator('summary').click(), talk = allowed.getByRole('switch', { name: t('scope.social') }); await open(); await expect(talk).toBeChecked(); await talk.uncheck(); await expect(allowed.getByRole('switch', { name: t('trainer.romance') })).toBeDisabled(); await page.reload(); await open(); await expect(talk).not.toBeChecked(); await accessible(page, 'trainer page'); expect(seen.errors).toEqual([]);
 });
@@ -102,7 +102,7 @@ test('the operator page opens only with the key, and handles reports', async ({ 
   await one.getByRole('button', { name: t('operator.close') }).click(); await expect(one).toHaveCount(0); await expect(page.locator('.log')).toContainText(t('did.report.closed')); expect(seen.errors.filter((e) => !/403/.test(e))).toEqual([]);
 });
 test('an update while a page is open: a missing part is not answered with a page, and the open page starts over', async ({ page, request }) => {
-  const t = T('en'), part = /\/assets\/Trainer-/, form = page.locator('input[name=handle]');
+  const t = T('en'), part = /\/assets\/Trainer-[^/]*\.js/, form = page.locator('input[name=handle]');
   for (const [path, status] of [['/assets/Trainer-gone0000.js', 404], ['/wp-login.php', 404], ['/agent', 200], ['/trainer/', 200]] as const) { const r = await request.get(path); expect([path, r.status()]).toEqual([path, status]); if (status === 404) expect(r.headers()['cache-control']).toBe('no-store'); else expect(await r.text()).toContain('<div id="root">'); }
   // Nothing newer is published: the page says what is wrong and offers another try.
   await page.route(part, (r) => r.fulfill({ status: 404, body: '' })); await page.goto('/trainer'); await expect(page.getByRole('alert')).toContainText(t('ui.broken')); await noRawKeys(page);
