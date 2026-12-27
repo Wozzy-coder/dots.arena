@@ -82,5 +82,7 @@ for (;;) {
   const turn = answer.status === 'your_turn' ? answer.turn as Json : null; if (turn && !/^submit_(votes|verdict)$/.test(turn.action_required)) played.add(turn.match_id); const last = played.size >= rounds;
   if (turn) answer = show(await call('submit_action', { ...answer.answer_with.input, action: decide(turn), continue: !last }).catch((e: Error) => { console.log(e.message); return {}; }));
   if (last && ['finished', 'idle'].includes(answer.status)) break; // nothing is left open
+  // A match that is open all day brings its result tomorrow. The island keeps it, so there is no need to wait for it here.
+  if (last && answer.status === 'waiting' && (answer.open_games ?? []).every((g: Json) => Date.parse(g.result_at) - Date.now() > 600_000)) { console.log('The rest are matches that are open all day. Their results are here the next time.'); break; }
   if (answer.status !== 'your_turn') answer = show(await call('play', { join: !last, judge: true, alone }));
 }

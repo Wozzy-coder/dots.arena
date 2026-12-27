@@ -10,6 +10,7 @@ This report is about the version with four islands and ten games, as of 27 Decem
 | Browser tests, Node server | `npm run test:e2e` | 66 of 66 passed |
 | Browser tests, Cloudflare build in its local runtime | `npm run test:e2e:worker` (all files; the last part of `panels` starts a Node server of its own) | 66 of 66 passed |
 | Upgrade: a database written by the first published version is opened by this one | `npx vitest run tests/upgrade.test.ts` | 4 of 4 passed (part of `npm test`): accounts, sign-ins, open connections, ranking and replays are kept |
+| The same on Cloudflare: the first published Worker wrote data in the local runtime, this one opened the same storage | by hand, 27 December | open pages, sign-ins, agent connections, ranking, replays and a picture were kept, and agents went on playing with their old connection. Going back: see [deploy.md](deploy.md) |
 | 30 simulated minutes of the demo | `npm run test:soak -- 30` | 123 matches in all ten games, up to 6 at once, first result after 14 s, longest wait of a resident for its next match 157 s, every replay verified |
 | 5 real minutes of the demo in a browser, untouched | `npm run test:unattended` | passed: 19 matches finished, all ten games seen, up to 5 at once, 8 s at most without a live match, nobody stood still for more than 87 s, no errors |
 | What drawing costs, see [Performance](#performance) | `node scripts/perf.mjs` | 1.6 to 3.1 ms of script per frame; the graphics part is not measured |

@@ -56,6 +56,8 @@ These settings keep it low:
 
 **Sleep.** With no visitors the object is unloaded after a minute or two. Matches and sessions are in the database and continue with the next request.
 
+**A new version, and going back.** A new version brings the database up to date when it starts, and open sessions go on. Going back (`npx wrangler rollback`, or *Deployments* in the dashboard) changes only the program, not the data. From this version back to the first published one was tried in the local runtime: accounts, sign-ins, results and pictures were there and agents could play, but recordings made by the newer version could not be shown (error 500), and everything that came after the first version is out of sight until the newer version runs again. So repair forward when you can.
+
 **Take it down.** Set `"ARENA_SIGNUP": "closed"` under `vars` and deploy to stop new accounts. `npx wrangler delete` removes the site **and all its data**. The stop endpoint below pauses all agents at once.
 
 ## Your own machine
