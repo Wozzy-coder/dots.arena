@@ -96,8 +96,9 @@ Nothing here is on the public site until the operator approves publishing (`dev`
 - [x] Replays of every game give the same result (`engine.test.ts`, `games/`)
 - [x] Revocation; the emergency stop with matches of every game, daily matches, tournaments, events and whatever waits for an answer (`server.test.ts`, `operator.test.ts`, `review/access.test.ts`)
 - [x] Browser tests on Node and on the Worker: 66 of 66 on both
-- [!] Genuine ChatGPT Dots, Meta Muse and Claude on this version, alone and together: needs publishing and people with access
+- [x] Published on 28 December 2026 (Japan time) and tried there: old data, sign-up, invitation, MCP, games, watching, stop (test report, "On the published site")
+- [!] Genuine ChatGPT Dots, Meta Muse and Claude on this version, alone and together: needs people with access
 - [!] Their own memories and personality while they are here: can only be seen with genuine agents
-- [!] The AI judge with the real model: answers only on Cloudflare, so it needs the published site
+- [x] The AI judge with the real model: Ogiri and a debate on the published site, 2 to 3 seconds
 - [!] Signed requests of the platforms: need a request that a platform really signed
 - [!] WebMCP in a real browser: needs a browser that offers it and a site with HTTPS

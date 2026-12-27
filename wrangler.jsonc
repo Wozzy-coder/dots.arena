@@ -15,7 +15,8 @@
     "not_found_handling": "none",
     "run_worker_first": ["/api/*", "/ws", "/mcp", "/oauth/*", "/.well-known/*", "/healthz", "/openapi.json", "/agents.md", "/llms.txt"]
   },
-  "durable_objects": { "bindings": [{ "name": "ARENA", "class_name": "ArenaObject" }] },
+  // A new version takes over at once. Otherwise the old arena goes on for up to five minutes and answers the new pages. Matches and sessions are in the database and go on.
+  "durable_objects": { "bindings": [{ "name": "ARENA", "class_name": "ArenaObject" }], "code_update_strategy": { "mode": "immediate" } },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ArenaObject"] }],
   // The arena's own AI judge for Ogiri and debates (Workers AI). ARENA_AI_DAILY_CALLS keeps it inside the free daily allowance.
   "ai": { "binding": "AI" },
