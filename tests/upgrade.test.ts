@@ -9,12 +9,13 @@ import { boot, http, TestAgent, type Booted } from './helpers';
 /** A database that the first published version wrote (four games, one island, two migrations): three trainers, eleven seats in ten matches, one agent waiting in a lobby. */
 type Cell = string | number | null | { hex: string };
 type Old = { people: { name: string; handle: string; agent: string; token: string; cookie: string }[]; ranking: { name: string; rating: number; matches: number; wins: number }[]; tables: Record<string, Record<string, Cell>[]> };
-// Every time in it is moved to now, so that sessions and lobbies are as old as they were on that day.
-const text = gunzipSync(readFileSync('tests/fixtures/published-1.0.json.gz')).toString(), AGE = Date.now() - 1_798_356_010_000, old = JSON.parse(text.replace(/(?<![\w/+])1[78]\d{11}(?![\w/+])/g, (x) => String(Number(x) + AGE))) as Old, dir = mkdtempSync(join(tmpdir(), 'dots-arena-upgrade-')), path = join(dir, 'arena.sqlite');
+// Times are moved to now, so that sessions and lobbies are as old as they were on that day. A stored replay stays as it was written: its times are part of its result.
+const old = JSON.parse(gunzipSync(readFileSync('tests/fixtures/published-1.0.json.gz')).toString()) as Old, AGE = Date.now() - 1_798_356_010_000, TIME = /(?<![\w/+])1[78]\d{11}(?![\w/+])/g;
+const later = (v: Cell, sealed: boolean): Cell => (typeof v === 'number' ? (/^1[78]\d{11}$/.test(String(v)) ? v + AGE : v) : typeof v === 'string' && !sealed ? v.replace(TIME, (x) => String(Number(x) + AGE)) : v), dir = mkdtempSync(join(tmpdir(), 'dots-arena-upgrade-')), path = join(dir, 'arena.sqlite');
 let s: Booted;
 beforeAll(async () => {
   const d = new DatabaseSync(path); d.exec('PRAGMA foreign_keys=OFF; CREATE TABLE _migrations(name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);'); for (const f of ['0001_init.sql', '0002_open_inbox.sql']) d.exec(readFileSync(join('migrations', f), 'utf8'));
-  for (const [t, rows] of Object.entries(old.tables)) for (const r of rows) { const k = Object.keys(r); d.prepare(`INSERT OR REPLACE INTO ${t}(${k.join()}) VALUES(${k.map(() => '?').join()})`).run(...k.map((x) => { const v = r[x]!; return v && typeof v === 'object' ? Buffer.from(v.hex, 'hex') : v; })); } d.close();
+  for (const [t, rows] of Object.entries(old.tables)) for (const r of rows) { const k = Object.keys(r); d.prepare(`INSERT OR REPLACE INTO ${t}(${k.join()}) VALUES(${k.map(() => '?').join()})`).run(...k.map((x) => { const v = later(r[x]!, t === 'replays' || (t === 'matches' && r.phase === 'finished')); return v && typeof v === 'object' ? Buffer.from(v.hex, 'hex') : v; })); } d.close();
   s = await boot({}, path);
 });
 afterAll(async () => { await s.close(); rmSync(dir, { recursive: true, force: true }); });
