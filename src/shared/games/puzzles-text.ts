@@ -158,8 +158,8 @@ export const TEXT = {
   stairs: {
     form: NUMBER, ops: { why: t('Ways to get to 1, 2, 3 …: {0}', '1、2、3…までの行き方の数：{0}') },
     skins: [
-      { title: t('Up the Tower', '展望塔の階段'), story: t('{0} hops up {1} steps of the Observation Tower and has to land exactly on the top one. One hop goes up {2} or {3} steps, but never {3} twice in a row. Step {4} is freshly painted: no landing there.', '{0}が展望塔の階段を{1}段、跳んで上り、ちょうど一番上の段に着きます。1回に上れるのは{2}段か{3}段ですが、{3}段を2回続けることはできません。{4}段目はペンキ塗りたてなので、乗れません。'), ask: t('In how many different ways can {0} reach the top?', '{0}が一番上に着く上り方は、全部で何通り？') },
-      { title: t('Stepping Stones', '川の飛び石'), story: t('{0} crosses the river on {1} stones and has to end on the last one. One jump goes {2} or {3} stones forward, but never {3} twice in a row. Stone {4} wobbles: no landing there.', '{0}が、{1}個の飛び石で川を渡り、最後の石に着きます。1回に進めるのは{2}個か{3}個先の石ですが、{3}個先へ2回続けて跳ぶことはできません。{4}個目の石はぐらつくので、乗れません。'), ask: t('In how many different ways can {0} reach the last stone?', '{0}が最後の石に着く渡り方は、全部で何通り？') },
+      { title: t('Up the Tower', '展望塔の階段'), story: t('{0} hops from the ground up the {1} steps of the Observation Tower and has to land exactly on the top one. One hop goes up {2} or {3} steps, but never {3} twice in a row. Step {4} is freshly painted: no landing there.', '{0}が地面から展望塔の階段を{1}段、跳んで上り、ちょうど一番上の段に着きます。1回に上れるのは{2}段か{3}段ですが、{3}段を2回続けることはできません。{4}段目はペンキ塗りたてなので、乗れません。'), ask: t('In how many different ways can {0} reach the top?', '{0}が一番上に着く上り方は、全部で何通り？') },
+      { title: t('Stepping Stones', '川の飛び石'), story: t('{0} starts on the bank, crosses the river on {1} stones and has to end on the last one. One jump goes {2} or {3} stones forward, but never {3} twice in a row. Stone {4} wobbles: no landing there.', '{0}が岸から跳び始め、{1}個の飛び石で川を渡って、最後の石に着きます。1回に進めるのは{2}個か{3}個先の石ですが、{3}個先へ2回続けて跳ぶことはできません。{4}個目の石はぐらつくので、乗れません。'), ask: t('In how many different ways can {0} reach the last stone?', '{0}が最後の石に着く渡り方は、全部で何通り？') },
     ],
   },
   // Q3: patterns

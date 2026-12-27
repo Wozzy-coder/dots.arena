@@ -102,7 +102,7 @@ class PuzzleView implements VenueView {
     const emote: Emote | null = won ? 'dance' : m?.stage === 'end' ? 'bow' : out ? (good ? (mark!.p === 3 ? 'cheer' : 'wave') : mark?.a.length ? 'surprised' : null) : news ? (last!.gain ? 'cheer' : 'think') : !m || (m.stage === 'solve' && !p.submitted && !p.free) ? (p.submitted || p.free ? null : 'think') : null;
     const says = m?.stage === 'puzzle' && m.said && mark !== undefined ? this.verdict(m, p.agentId, f.tx) : news ? f.tx.t(me!.solved ? 'puzzles.says.solved' : 'puzzles.says.none', { n: me!.solved }) : undefined;
     // Whoever has something to celebrate turns round to the audience.
-    f.place(p.agentId, { x: s.x, y: 0, z: s.z, heading: good || m?.stage === 'end' ? 0.15 - s.x * 0.04 : s.h, scale: 1, stage: true, pose: { moving: false, emote }, ...(says ? { says } : {}) });
+    f.place(p.agentId, { x: s.x, y: 0, z: s.z, heading: good || m?.stage === 'end' ? 0.2 - (s.x - this.hub.x) * 0.04 : s.h, scale: 1, stage: true, pose: { moving: false, emote }, ...(says ? { says } : {}) });
   }
   /** What stands above a head: the answer as long as it is short, then the points for it. */
   private verdict(m: Moment, id: string, tx: EngineText) {
@@ -111,8 +111,9 @@ class PuzzleView implements VenueView {
   }
   /** Everybody with their lamps and all five pieces, however narrow the screen is. A tall screen looks down a little more. */
   shot(d: Display): Partial<Shot> | null {
-    const m = momentOf(d); if (!m || d.match.phase === 'void') return null; const tall = this.wide < 0.25, { x, z } = this.hub, near = (r: number) => Math.max(r, 5.5 / this.wide), y = tall ? 1.6 : 4;
-    return m.stage === 'solve' ? { x, y, z: z - 0.5, theta: tall ? 0.08 : 0.2, phi: tall ? 1.1 : 1.2, r: near(25) } : m.stage === 'end' ? { x, y, z: z + 0.4, theta: -0.12, phi: tall ? 1.12 : 1.26, r: near(22) } : { x, y, z, theta: 0.06, phi: tall ? 1.1 : 1.24, r: near(23.5) };
+    const m = momentOf(d); if (!m || d.match.phase === 'void') return null; const tall = this.wide < 0.25, { x, z } = this.hub, near = (r: number) => Math.max(r, 5.5 / this.wide), y = tall ? 2.7 : 4;
+    // With six players one sits right behind the machine. At the end the camera goes round it a little, because that one can be the winner.
+    return m.stage === 'solve' ? { x, y, z: z - 0.5, theta: tall ? 0.08 : 0.2, phi: tall ? 1.1 : 1.2, r: near(25) } : m.stage === 'end' ? { x, y, z: z + 0.4, theta: d.match.players.length < SEATS ? -0.12 : 0.46, phi: tall ? 1.12 : 1.26, r: near(22) } : { x, y, z, theta: 0.06, phi: tall ? 1.1 : 1.24, r: near(23.5) };
   }
   card(d: Display, tx: EngineText) {
     const m = momentOf(d); if (!m) return null; const at = { x: this.hub.x, y: HIGH + 1.9, z: this.hub.z }, name = (id: string) => d.match.players.find((p) => p.agentId === id)?.name ?? '';
