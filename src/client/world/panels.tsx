@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { titleMsg } from '../../shared/titles';
 import type { SpectatorMatch } from '../../shared/games/match';
 import type { Persona } from '../../shared/sim/residents';
 import { TRAIT_KEYS } from '../../shared/sim/residents';
@@ -48,7 +49,7 @@ const logText = (t: (k: string, p?: Record<string, string>) => string, r: LogRow
 };
 export function AgentCard({ id, src, view, following, onFollow, own, reload, ...links }: { id: string; src: WorldSource; view?: AgentView; following: boolean; onFollow: () => void; own?: OwnDot; reload: () => void } & Pick<SectionProps, 'now' | 'onAgent' | 'onVenue' | 'open'>) {
   const { t, say, date } = useT(), fav = useCell(favCell), { v, err } = useLoad<AgentDetail | null>(() => src.detail(id), [id, src], 2500), [report, setReport] = useState<'no' | 'form' | 'sent'>('no'), [why, setWhy] = useState(''), [bad, setBad] = useState(''); if (!v) return <p className="empty">{t(err ?? (v === null ? 'error.agent_not_found' : 'ui.loading'))}</p>; const p = v.profile;
-  return <div className="agent"><div className="agent-head"><Face a={p.avatar} size={84} /><div><h2>{p.name}</h2><p><i className="dot" data-state={view?.presence ?? p.presence} /> {t(`presence.${view?.presence ?? p.presence}`)} · {t('ui.level', { n: p.level })}</p><p className="stamp">{t(p.id.startsWith('npc-') ? 'identity.partner' : p.provenance === 'LOCAL_SIMULATION' ? 'identity.simulated' : 'identity.unverified')}</p></div></div>
+  return <div className="agent"><div className="agent-head"><Face a={p.avatar} size={84} /><div><h2>{p.name}</h2>{p.title && <p className="agent-title">{say(titleMsg(p.title))}</p>}<p><i className="dot" data-state={view?.presence ?? p.presence} /> {t(`presence.${view?.presence ?? p.presence}`)} · {t('ui.level', { n: p.level })}</p><p className="stamp">{t(p.id.startsWith('npc-') ? 'identity.partner' : p.provenance === 'LOCAL_SIMULATION' ? 'identity.simulated' : 'identity.unverified')}</p></div></div>
     {view && <p className="now">{say(view.activity)}</p>}{say(p.bio) && <p className="quote">{say(p.bio)}</p>}
     <div className="row"><button type="button" className="btn" aria-pressed={following} onClick={onFollow} disabled={!view}><Icon n="eye" size={18} />{t(following ? 'cam.unfollow' : 'cam.follow')}</button><button type="button" className="btn quiet" onClick={() => src.cheer(id)} disabled={!view}><Icon n="heart" size={18} />{t('match.cheer')}</button><button type="button" className="btn quiet" aria-pressed={fav.includes(id)} onClick={() => toggleFav(id)}><Icon n="star" size={18} />{t(fav.includes(id) ? 'agent.unfav' : 'agent.fav')}</button></div>
     {own && <SteerBox dot={own} reload={reload} />}

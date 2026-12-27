@@ -8,8 +8,6 @@ export type PageId = (typeof PAGES)[number];
 export type Digest = Partial<Record<PageId, Msg>>;
 /** An agent as the pages show it, also while it is away. */
 export interface Person { id: string; name: string; avatar?: Avatar }
-/** A title is a key with an optional argument, e.g. `season_first:2026-12`. Its text is `title.<key>` with {arg}. */
-export const titleMsg = (title: string): Msg => { const i = title.indexOf(':'); return i < 0 ? { key: `title.${title}` } : { key: `title.${title.slice(0, i)}`, params: { arg: title.slice(i + 1) } }; };
 
 // ---------- groups ----------
 export const GROUP_KINDS = ['team', 'guild', 'kingdom'] as const;

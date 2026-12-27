@@ -5,7 +5,9 @@ import type { Persona } from '../shared/sim/residents';
 import type { AgentProfile, AgentView, FeedItem, RankRow, WorldSnapshot } from '../shared/view';
 import type { Avatar, Mode } from '../shared/types';
 import { say, translate } from '../shared/i18n';
-import { islandDef, registerIsland, START } from '../shared/world/islands';
+import { learn } from '../shared/views/economy';
+import type { RoomView } from '../shared/views/homes';
+import { isHome, islandDef, ownerOfHome, registerIsland, setRoomLook, START } from '../shared/world/islands';
 import type { IslandId } from '../shared/world/terrain';
 import { api, clearLocal, loadLocal, localeCell, saveLocal, settingsCell } from './store';
 import { renew } from './fresh';
@@ -53,7 +55,13 @@ export class OnlineSource implements WorldSource {
     ws.onclose = () => { if (this.closed) return; const had = this.status === 'ready' || this.status === 'lost'; this.status = had ? 'lost' : ++this.tries >= 3 ? 'unavailable' : 'connecting'; this.changed(); this.timer = window.setTimeout(() => this.open(), Math.min(15_000, 800 * 1.7 ** Math.min(8, this.tries++))); };
   }
   private tell() { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'watch', island: this.island })); }
-  watch(island: IslandId) { if (island === this.island) return; this.island = island; this.tell(); }
+  private room = 0;
+  /** A home is drawn from what stands in it; the server is asked again while somebody looks, because the owner may be moving things. */
+  watch(island: IslandId) {
+    if (island === this.island) return; this.island = island; this.tell(); clearInterval(this.room); if (!isHome(island)) return;
+    const owner = ownerOfHome(island), read = () => { this.view<RoomView>('homes', owner, { look: '1' }).then((v) => { if (v?.look && this.island === island) { learn(v.designs); setRoomLook(owner, v.look); this.changed(); } }, () => undefined); };
+    read(); this.room = window.setInterval(read, 10_000);
+  }
   private on(m: Wire) {
     const s = this.snap;
     if (m.t === 'snapshot') { if (this.status === 'lost') void renew(); for (const d of m.world.islands ?? []) if (!islandDef(d.id)) try { registerIsland(d); } catch (e) { console.warn('island skipped', d.id, e); } this.snap = { ...m.world, agents: this.mine(m.world.agents) }; this.offset = m.world.time - Date.now(); this.status = 'ready'; this.tries = 0; this.changed(); }
@@ -71,5 +79,5 @@ export class OnlineSource implements WorldSource {
   async ranking() { return (await api<{ rows: RankRow[] }>('GET', '/api/ranking')).rows; } async replays() { return (await api<{ replays: { match_id: string; mode: Mode; created_at: number; players: string[] }[] }>('GET', '/api/replays')).replays.map((r) => ({ id: r.match_id, mode: r.mode, at: r.created_at, label: r.players.join(', ') })); }
   replay(id: string) { return api<{ match: SpectatorMatch; verified: boolean; looks: Record<string, Avatar> }>('GET', `/api/replays/${encodeURIComponent(id)}`); }
   cheer(id: string) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'cheer', agentId: id })); } async view<T>(feature: string, id?: string, query?: Record<string, string>) { return api<T>('GET', `/api/w/${feature}${id ? `/${encodeURIComponent(id)}` : ''}${query ? `?${new URLSearchParams(query)}` : ''}`); }
-  dispose() { this.closed = true; clearTimeout(this.timer); this.ws?.close(); }
+  dispose() { this.closed = true; clearTimeout(this.timer); clearInterval(this.room); this.ws?.close(); }
 }

@@ -392,6 +392,7 @@ export class Arena extends EventEmitter {
   // ---------- agent operations (called by tools) ----------
   /** Puts an agent on a seat and brings it to the place. Taking a seat elsewhere gives up a seat in a lobby that has not started. */
   seat(m: Match, id: string, o: { solo?: boolean; alone?: boolean; team?: number } = {}) {
+    if (m.ref?.kind === 'daily') this.f.daily.admit(m, id);
     const a = this.agent(id), busy = this.playing(id).find((x) => x !== m), late = m.phase !== 'lobby';
     if (busy && busy.phase !== 'lobby' && !m.config.window) throw new ArenaError('already_in_match', 409, { match_id: busy.id });
     // Already waiting in this lobby and now happy to start alone: take the seat again with that wish.

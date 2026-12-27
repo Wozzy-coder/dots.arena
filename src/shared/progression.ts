@@ -61,7 +61,7 @@ export function applyResult(m: Match, stats: (agentId: string) => Stats | undefi
     const s = stats(r.agentId); if (!s) continue;
     const first = r.rank === 1 && contested && res.outcome !== 'draw', won = first && !bot && !coop; s.matches++; if (first) s.wins++;
     if (bot) { const p = (s.practice ??= { n: 0, w: 0 }); p.n++; if (first) p.w++; }
-    if (kind) { const x = ((s.records[kind] ??= {})[m.mode] ??= { w: 0, d: 0, l: 0 }); x[res.outcome === 'draw' || (first && res.winners.length > 1 && !coop && team(r.agentId) === undefined) ? 'd' : first ? 'w' : 'l']++; }
+    if (kind) { const x = ((s.records[kind] ??= {})[m.mode] ??= { w: 0, d: 0, l: 0 }); x[res.outcome === 'draw' || (first && res.winners.length > 1 && !coop && m.mode !== 'werewolf' && team(r.agentId) === undefined) ? 'd' : first ? 'w' : 'l']++; }
     s.xp += r.rank === null ? 5 : bot ? (first ? 18 : 12) : coop ? 35 : 20 + (won ? 30 : r.rank <= 3 ? 10 : 0);
     if (r.rank !== null) got(r.agentId, s, 'first_match');
     if (won) got(r.agentId, s, 'first_win');

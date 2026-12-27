@@ -153,3 +153,5 @@ input[aria-invalid='true'] { border-color: var(--coral-ink); } textarea { resize
 
 /* the operator */
 .operator .case { display: grid; gap: 9px; padding: 12px 14px; border-radius: 18px; background: var(--paper-2); } .case-head { display: flex; align-items: center; gap: 11px; } .operator .case-head b, .operator .case-head .tag { display: inline; } .operator .case-head .hint { margin: 0; } .operator .tag { margin-left: 8px; color: #8f1d12; font-weight: 800; } .operator .quote { margin: 0; overflow-wrap: anywhere; }
+
+.agent-title { margin: 0 0 2px; font-weight: 800; font-size: 13px; color: var(--ink-2); }

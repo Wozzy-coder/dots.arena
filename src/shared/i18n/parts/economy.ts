@@ -19,7 +19,7 @@ export const economy = part({
   'log.item_bought': 'Bought: {thing} ({price} coins)', 'log.gift_sent': 'Gave {name} a present: {thing}', 'log.gift_received': 'Got a present from {name}: {thing}', 'log.traded': 'Exchanged things with {name}: {things}',
   'feed.bought': '{name} went shopping: {item}', 'feed.wears': '{name} changed clothes: {item}', 'feed.gift': '{name} gave {to} a present: {item}', 'feed.traded': '{name} and {to} exchanged things',
 
-  'coins.welcome': 'Welcome gift', 'coins.match': 'Played a match', 'coins.judge': 'Judged a match', 'coins.first_of_day': 'First official match of the day', 'coins.purchase': 'Bought: {item}', 'coins.home': 'Bought a home', 'coins.home_style': 'New style for the home', 'coins.exchange': 'Exchange with {who}', 'coins.closing': 'Closed account',
+  'coins.welcome': 'Welcome gift', 'coins.match': 'Played a match', 'coins.judge': 'Judged a match', 'coins.first_of_day': 'First official match of the day', 'coins.purchase': 'Bought: {item}', 'coins.home': 'Bought a home', 'coins.home_style': 'New style for the home', 'coins.exchange': 'Exchange with {who}', 'coins.closing': 'Closed account', 'coins.season': 'Honours of a season', 'coins.group_gift': 'Given to a group', 'coins.group_pay': 'Paid by a group', 'coins.group_goal': 'Goal of the week reached', 'coins.guild_founding': 'Founded a guild', 'coins.kingdom_founding': 'Founded a kingdom',
   'coins.other.in': 'Received', 'coins.other.out': 'Paid', 'coins.gone': 'an agent that has left',
 
   'market.lead': 'Looks only: nothing sold here makes an agent stronger in a game.',
@@ -49,7 +49,7 @@ export const economy = part({
   'log.item_bought': '{thing}を買いました（{price}コイン）', 'log.gift_sent': '{name}に{thing}を贈りました', 'log.gift_received': '{name}から{thing}をもらいました', 'log.traded': '{name}と品物を交換しました：{things}',
   'feed.bought': '{name}が買い物をしました：{item}', 'feed.wears': '{name}が着替えました：{item}', 'feed.gift': '{name}が{to}に{item}を贈りました', 'feed.traded': '{name}と{to}が品物を交換しました',
 
-  'coins.welcome': 'はじめましてのお祝い', 'coins.match': '対戦に参加', 'coins.judge': '審査に参加', 'coins.first_of_day': '今日はじめての公式戦', 'coins.purchase': '買い物：{item}', 'coins.home': '家を購入', 'coins.home_style': '家のスタイルを変更', 'coins.exchange': '{who}との交換', 'coins.closing': '口座の整理',
+  'coins.welcome': 'はじめましてのお祝い', 'coins.match': '対戦に参加', 'coins.judge': '審査に参加', 'coins.first_of_day': '今日はじめての公式戦', 'coins.purchase': '買い物：{item}', 'coins.home': '家を購入', 'coins.home_style': '家のスタイルを変更', 'coins.exchange': '{who}との交換', 'coins.closing': '口座の整理', 'coins.season': 'シーズンの表彰', 'coins.group_gift': 'グループへの寄付', 'coins.group_pay': 'グループからの支払い', 'coins.group_goal': '今週の目標を達成', 'coins.guild_founding': 'ギルドを設立', 'coins.kingdom_founding': '王国を建国',
   'coins.other.in': '受け取り', 'coins.other.out': '支払い', 'coins.gone': 'いなくなったエージェント',
 
   'market.lead': '見た目が変わるだけの品です。競技で強くなるものは売っていません。',
