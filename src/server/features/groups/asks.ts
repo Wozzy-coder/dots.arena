@@ -13,6 +13,8 @@ type Key = Pick<Ask, 'group_id' | 'kind' | 'who'>;
 export const requestId = (k: Key) => `${k.kind}:${k.group_id}:${k.who}`;
 export const requestOf = (p: Record<string, unknown>): Key => { const [kind, group_id, who] = String(p.request_id).split(':'); return { kind: kind as Ask['kind'], group_id: group_id!, who: who! }; };
 const WEEK = 7 * 86_400_000;
+/** What groups put into an inbox with the name of another agent in it. */
+const NAMING = ['group_invitation', 'join_request', 'member_joined', 'invitation_declined', 'join_answer', 'kingdom_invitation', 'group_challenge', 'team_match_call', 'team_match_gap', 'team_match_ready', 'group_answer'].map((t) => `'${t}'`).join();
 
 /** What is open between a group and somebody outside. One of a kind at a time; after a no it stays as a pause before the same can be asked again. */
 export class Asks extends Part {
@@ -55,13 +57,16 @@ export class Asks extends Part {
     return group ? this.groups.staff(group).map((m) => m.agent_id) : [a.who];
   }
   /** This agent no longer answers for the group. */
-  release(agentId: string, group: string) { this.db.run("UPDATE inbox SET status='expired' WHERE agent_id=? AND status='open' AND type<>'group_invitation' AND json_extract(payload,'$.group.group_id')=?", agentId, group); }
+  release(agentId: string, group: string) { this.db.run("UPDATE inbox SET status='expired' WHERE agent_id=? AND status='open' AND needs_response=1 AND type<>'group_invitation' AND json_extract(payload,'$.group.group_id')=?", agentId, group); }
   forget(agentId: string) {
-    for (const a of this.db.all<Ask>('SELECT * FROM group_asks WHERE who=? OR by_agent=?', agentId, agentId)) {
-      if (a.who === agentId) { this.settle(this.askedBy(a), requestId(a)); this.drop(a); continue; }
-      // What it asked for a group stays with the group. Only the name of the agent goes.
-      this.db.run('UPDATE group_asks SET by_agent=NULL WHERE group_id=? AND kind=? AND who=?', a.group_id, a.kind, a.who);
-      for (const id of this.askedBy(a)) this.db.run("UPDATE inbox SET payload=json_remove(payload,'$.from') WHERE agent_id=? AND json_extract(payload,'$.request_id')=?", id, requestId(a));
+    // What it asked for a group stays with the group. Only the agent goes.
+    for (const a of this.db.all<Ask>('SELECT * FROM group_asks WHERE who=? OR by_agent=?', agentId, agentId)) if (a.who === agentId) { this.settle(this.askedBy(a), requestId(a)); this.drop(a); } else this.db.run('UPDATE group_asks SET by_agent=NULL WHERE group_id=? AND kind=? AND who=?', a.group_id, a.kind, a.who);
+    // What others have in their inbox no longer says who it was or what it wrote.
+    const its = (x: unknown) => !!x && typeof x === 'object' && (x as { agent_id?: unknown }).agent_id === agentId;
+    for (const r of this.db.all<{ id: number; payload: string }>(`SELECT id,payload FROM inbox WHERE type IN (${NAMING}) AND agent_id<>? AND instr(payload,?)>0 LIMIT 5000`, agentId, agentId)) {
+      const p = JSON.parse(r.payload) as Record<string, unknown>; if (its(p.from)) delete p.untrusted_message; if (String(p.request_id).endsWith(agentId)) delete p.request_id;
+      for (const [k, v] of Object.entries(p)) if (its(v)) delete p[k]; else if (Array.isArray(v)) p[k] = v.filter((x) => !its(x));
+      this.db.run('UPDATE inbox SET payload=? WHERE id=?', JSON.stringify(p), r.id);
     }
   }
 }

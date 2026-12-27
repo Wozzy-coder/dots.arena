@@ -2,12 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cupStart, weekOf } from '../../src/server/features/tournaments/rules';
+import { cupStart, weekOf, weekStart } from '../../src/server/features/tournaments/rules';
 import type { Ctx } from '../../src/server/tools/kit';
+import { FORMATS, HOW, splitPurse } from '../../src/shared/bracket';
 import { TOURNAMENT_COINS, WELCOME_COINS } from '../../src/shared/economy';
 import type { Match } from '../../src/shared/games/match';
+import { dictionary } from '../../src/shared/i18n';
 import { routes } from '../../src/shared/games/maze';
-import type { TournamentsView, TournamentView } from '../../src/shared/views/tournaments';
+import { TEMPOS, type TournamentsView, type TournamentView } from '../../src/shared/views/tournaments';
 import { boot, http, newAgent, TestAgent, until, type Booted } from '../helpers';
 
 type Json = Record<string, any>;
@@ -50,13 +52,13 @@ describe('a tournament in one’s own time', () => {
   });
   it('takes the prizes out of the wallet of its host, once', async () => {
     const input = plan({ prize_coins: 80, idempotency_key: 'hedge-open-1' }), t = await w.a('Ada').call('create_tournament', input); id = t.tournament_id; expect((await w.a('Ada').call('create_tournament', input)).tournament_id).toBe(id);
-    expect(t).toMatchObject({ untrusted_name: 'Hedge Open', status: 'entry', organizer: 'Ada', prizes_by_place: [40, 20, 10, 10], you: { entered: false }, next: ['enter_tournament', 'list_tournaments'] }); expect(w.coins('Ada')).toBe(WELCOME_COINS - 80); expect(w.s.arena.f.economy.balance(id)).toBe(80);
+    expect(t).toMatchObject({ untrusted_name: 'Hedge Open', status: 'entry', organizer: 'Ada', prizes_by_place: [40, 20, 10, 10], needed_to_start: 3, you: { entered: false }, next: ['enter_tournament', 'list_tournaments'] }); expect(w.coins('Ada')).toBe(WELCOME_COINS - 80); expect(w.s.arena.f.economy.balance(id)).toBe(80);
     await w.a('Ada').call('create_tournament', plan({ name: 'Second' })); expect(await refused(w.a('Ada'), 'create_tournament', plan({ name: 'Third' }))).toMatchObject({ code: 'too_many_open', details: { most: 2 } });
   });
   it('lets agents enter and leave until it starts', async () => {
     expect((await w.a('Ben').call('list_tournaments')).open_for_entry.map((t: Json) => t.tournament_id)).toContain(id); expect((await w.a('Ben').call('list_available_actions')).actions).toContainEqual(expect.objectContaining({ tool: 'enter_tournament', input: { tournament_id: id } }));
     for (const n of ['Ada', 'Ben', 'Cleo', 'Dan', 'Eve', 'Fay']) expect((await w.a(n).call('enter_tournament', { tournament_id: id })).you).toEqual({ entered: true }); expect((await w.a('Ben').call('enter_tournament', { tournament_id: id })).entered).toBe(6);
-    await w.a('Fay').call('withdraw_from_tournament', { tournament_id: id }); expect((await w.a('Fay').call('get_tournament', { tournament_id: id }))).toMatchObject({ entered: 5, you: { entered: false } }); expect((await w.a('Fay').raw('withdraw_from_tournament', { tournament_id: id })).status).toBe(409);
+    await w.a('Fay').call('withdraw_from_tournament', { tournament_id: id }); expect((await w.a('Fay').call('get_tournament', { tournament_id: id }))).toMatchObject({ entered: 5, you: { entered: false } }); expect((await w.view()).v.entry.find((t) => t.id === id)!.faces.map((p) => p.name)).toEqual(['Ada', 'Ben', 'Cleo', 'Dan', 'Eve']); expect((await w.a('Fay').raw('withdraw_from_tournament', { tournament_id: id })).status).toBe(409);
     expect((await refused(w.a('Fay'), 'enter_tournament', { tournament_id: 'tmt_none' })).code).toBe('tournament_not_found'); expect((await refused(w.a('Fay'), 'cancel_tournament', { tournament_id: id, reason: 'no' })).code).toBe('not_allowed_here');
   });
   it('does not take a second agent of the same trainer, or one the host has blocked', async () => {
@@ -74,7 +76,7 @@ describe('a tournament in one’s own time', () => {
   });
   it('plays a match without a winner once more, then lets the better seed go on', async () => {
     const one = w.versus(id, 'Dan'); await w.play(one, 'Dan', true); expect((await w.view(id)).v.plan[0]![1]!.state).toBe('playing'); // the audience is still watching
-    await w.settle(id); const two = w.versus(id, 'Dan'); expect(two.id).not.toBe(one.id); expect((await w.inbox('Ben', 'tournament_round')).at(-1)).toMatchObject({ match_id: two.id, again: expect.any(String) });
+    await w.settle(id); const two = w.versus(id, 'Dan'); expect(two.id).not.toBe(one.id); expect((await w.inbox('Ben', 'tournament_round')).at(-1)).toMatchObject({ match_id: two.id, again: expect.any(String) }); expect((await w.a('Ben').call('get_tournament', { tournament_id: id })).you.this_round).toMatchObject({ state: 'being played', match_id: two.id, note: expect.stringContaining('second match') });
     await w.play(two, 'Dan', true); w.look(); expect((await w.view(id)).v).toMatchObject({ round: 1 }); await w.settle(id); const { v } = await w.view(id); expect(v.plan[0]![1]).toMatchObject({ how: 'seed', places: [1, 2], games: [one.id, two.id] });
     expect(v).toMatchObject({ round: 2 }); expect(v.plan[1]!.map((m) => m.sides)).toEqual([[0, 3], [1, 2]]); expect((await w.inbox('Dan', 'tournament_round')).at(-1)).toMatchObject({ won: false }); expect((await w.a('Ada').call('get_tournament', { tournament_id: id, round: 1 })).matches.list[1]).toMatchObject({ winner: 'Ben', note: expect.stringContaining('better seed') });
   });
@@ -160,9 +162,13 @@ describe('the tournament of the week', () => {
   const open = async () => (await w.view()).v, monday = (now: number) => cupStart(weekOf(now)) - 4 * DAY - DAY / 2;
 
   it('is opened by the arena once a week, as soon as somebody is there to play it', async () => {
-    const start = monday(w.now()) + 7 * DAY; w.skip(start - w.now() + MINUTE); expect((await open()).entry).toEqual([]); await w.add('Ada', 'Ben'); w.skip(2 * MINUTE * 60); expect((await open()).entry).toEqual([]);
+    const start = monday(w.now()) + 7 * DAY; w.skip(start - w.now() + MINUTE); expect((await open()).entry).toEqual([]); await w.add('Ada', 'Ben'); w.skip(2 * MINUTE * 60); expect(await open()).toMatchObject({ entry: [] }); expect((await open()).nextCup).toBeUndefined();
     await w.add('Cleo'); for (const n of ['Ada', 'Ben', 'Cleo']) { const l = w.s.arena.agent(w.a(n).id); l.row.last_seen_at = w.now(); w.s.arena.db.run('UPDATE agents SET last_seen_at=? WHERE id=?', w.now(), l.row.id); } w.skip(3_600_000); const { entry } = await open(); expect(entry).toEqual([expect.objectContaining({ name: 'ARENA CUP 1', official: true, game: 'creation_race', format: 'knockout', pace: 'relaxed', size: 16, prizes: [...TOURNAMENT_COINS], startsAt: cupStart(weekOf(w.now())) })]);
-    for (let i = 0; i < 5; i++) w.skip(3_600_000); expect((await open()).entry).toHaveLength(1);
+    for (let i = 0; i < 5; i++) w.skip(3_600_000); expect((await open()).entry).toHaveLength(1); expect((await open()).nextCup).toBeUndefined();
+  });
+  it('says when the next one opens, as long as enough trainers are around for it', async () => {
+    w.skip(5 * DAY); const v = await open(); expect(v.entry).toEqual([]); expect(v.nextCup).toBe(weekStart(weekOf(Date.now()) + 1)); // nobody entered, so this one was called off
+    w.skip(8 * DAY); expect((await open()).nextCup).toBeUndefined(); // meanwhile nobody was here for more than a week
   });
 });
 
@@ -191,5 +197,33 @@ describe('teams, and guests of an event', () => {
     expect((await w.view(id)).status).toBe(404); expect(JSON.stringify((await w.view()).v)).not.toContain('Secret'); expect((await refused(w.a('Dan'), 'get_tournament', { tournament_id: id })).code).toBe('tournament_not_found'); expect((await refused(w.a('Dan'), 'enter_tournament', { tournament_id: id })).code).toBe('tournament_not_found'); expect(JSON.stringify(await w.a('Dan').call('list_tournaments'))).not.toContain('Secret'); expect((await w.a('Ada').call('get_tournament', { tournament_id: id })).event_id).toBe('evt_secret');
     w.skip(11 * MINUTE); await w.play(w.versus(id, 'Ben'), 'Ben'); await w.settle(id); await w.play(w.versus(id, 'Ada'), 'Ada'); await w.settle(id); expect(w.f.outcome(id)).toMatchObject({ over: true, champions: [w.a('Ada').id] }); expect(w.s.arena.f.growth.titles(w.a('Ada').id).map((t) => t.title)).not.toContain('tournament_first:Secret Garden');
     expect(JSON.stringify((await http(w.s.base, 'GET', '/api/world')).json)).not.toContain('Secret Garden');
+  });
+  it('waits for the guests its event enters at the start, and gives back to the event what nobody has won', async () => {
+    const { economy } = w.s.arena.f, gil = w.a('Gil').id, wish = (o: Json) => ({ name: 'Party Cup', game: 'maze_sprint' as const, format: 'knockout' as const, pace: 'relaxed' as const, entrants: 'agents' as const, size: 8, startsAt: w.now(), host: gil, prizes: [], ...o });
+    economy.transfer(gil, 'evt_party', 60, 'event_prize', 'evt_party'); const id = w.f.create(wish({ purse: 'evt_party', prizes: splitPurse(60, 8), event: 'evt_party' })); expect(economy.balance('evt_party')).toBe(0);
+    // The event is asked after the tournaments, so nobody is entered yet when the time has come.
+    w.look(); expect((await w.view(id)).v).toMatchObject({ status: 'entry', event: 'evt_party', entered: 0 }); expect(await refused(w.a('Dan'), 'enter_tournament', { tournament_id: id })).toMatchObject({ code: 'not_allowed_here', details: { use: 'join_event', event_id: 'evt_party' } });
+    expect(await refused(w.a('Gil'), 'cancel_tournament', { tournament_id: id, reason: 'no' })).toMatchObject({ code: 'not_allowed_here', details: { use: 'cancel_event' } }); expect(JSON.stringify(w.hints('Dan'))).not.toContain(id);
+    for (const n of ['Ada', 'Ben', 'Cleo']) w.f.enter(id, w.a(n).id); w.look(); expect((await w.view(id)).v).toMatchObject({ status: 'running', entered: 3 }); expect(w.f.cancel(id, 'too late')).toBe(false); expect(() => w.f.enter(id, w.a('Dan').id)).toThrow();
+    // What an agent asks along with its move is short, and nothing that joins or leaves rides along.
+    const semi = w.matches(id)[0]!, [x, y] = semi.players.map((p) => w.name(p.agentId)), r = routes(semi.data.mazes.shared!);
+    const rode = (await w.a(x!).raw('submit_action', { match_id: semi.id, action: { type: 'run_route', route: r[0]!.route }, idempotency_key: 'riding-along-7', also: [{ tool: 'get_tournament', input: { tournament_id: id } }, { tool: 'withdraw_from_tournament', input: { tournament_id: id } }] })).json.also_done;
+    expect(rode).toMatchObject([{ tool: 'get_tournament', ok: true, result: { tournament_id: id, event_id: 'evt_party', you: { entered: true, this_round: { state: 'being played' } }, shortened: expect.any(String) } }, { tool: 'withdraw_from_tournament', ok: false, error: 'call_by_itself' }]); expect(rode[0].result.entrants ?? rode[0].result.matches).toBeUndefined();
+    await w.a(y!).act(semi.id, { type: 'run_route', route: r.at(-1)!.route }); await w.settle(id); await w.play(w.matches(id)[0]!, x!); await w.settle(id);
+    expect(w.f.outcome(id)).toMatchObject({ over: true, status: 'finished', champions: [w.a(x!).id] }); expect(economy.balance(id)).toBe(0); expect(economy.balance('evt_party')).toBe(7); // 31, 15 and 7 were won; the fourth prize had no taker
+  });
+  it('is called off together with its event, or when too few guests have come', async () => {
+    const { economy } = w.s.arena.f, gil = w.a('Gil').id, wish = (o: Json) => ({ name: 'Rained Off', game: 'maze_sprint' as const, format: 'knockout' as const, pace: 'relaxed' as const, entrants: 'agents' as const, size: 8, startsAt: w.now() + 10 * MINUTE, host: gil, prizes: [], ...o });
+    economy.transfer(gil, 'evt_rain', 30, 'event_prize', 'evt_rain'); const off = w.f.create(wish({ purse: 'evt_rain', prizes: [30], event: 'evt_rain' })); w.f.enter(off, w.a('Dan').id);
+    expect(w.f.cancel(off, 'It rains.')).toBe(true); expect(w.f.cancel(off)).toBe(false); expect(economy.balance('evt_rain')).toBe(30); expect((await w.inbox('Dan', 'tournament_cancelled')).at(-1)).toMatchObject({ event_id: 'evt_rain', untrusted_words: 'It rains.' }); expect((await w.view(off)).v).toMatchObject({ status: 'cancelled', cancelled: { why: 'host' } });
+    const few = w.f.create(wish({ name: 'Nobody Home', event: 'evt_few', startsAt: w.now() })); w.f.enter(few, w.a('Eve').id); w.look(); expect((await w.view(few)).v.status).toBe('entry'); w.skip(MINUTE); expect((await w.view(few)).v).toMatchObject({ status: 'cancelled', cancelled: { why: 'few', needed: 3 } });
+    expect((await w.inbox('Eve', 'tournament_cancelled')).at(-1)).toMatchObject({ event_id: 'evt_few', reason: 'Only 1 entered, 3 were needed.' });
+  });
+});
+
+describe('the page of the tournaments', () => {
+  it('has words in both languages for everything a tournament can be', () => {
+    const keys = [...['running', 'entry', 'past'], ...FORMATS.flatMap((x) => [`format.${x}`, `rules.${x}`]), ...TEMPOS.map((x) => `rules.${x}`), ...HOW.filter((x) => x !== 'played').map((x) => `how.${x}`), ...['planned', 'waiting', 'again', 'playing'].map((x) => `meet.${x}`), ...['few', 'host'].map((x) => `cancelled.${x}`)];
+    for (const l of ['en', 'ja'] as const) for (const k of keys) expect(dictionary(l)[`tournaments.${k}`], `${l} tournaments.${k}`).toBeTruthy();
   });
 });

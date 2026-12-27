@@ -70,10 +70,10 @@ export class Matchmaking extends Feature {
     return entered ? { today: { key: 'today.digest.daily', params: { n: entered } } } : looking ? { today: { key: 'today.digest.looking', params: { n: looking } } } : open ? { today: { key: 'today.digest.challenges', params: { n: open } } } : {};
   }
   override view(id?: string): TodayView | undefined {
-    if (id !== undefined) return undefined; const { arena } = this;
+    if (id !== undefined) return undefined; const { arena } = this, lines = this.challenges.lines(), tickets = this.queue.list();
     return {
-      ...arena.f.daily.today(Date.now()), results: arena.f.daily.results(), challenges: this.challenges.lines().slice(0, 20),
-      waiting: this.queue.list().slice(0, 20).flatMap(({ agentId, ...t }) => { const who = arena.person(agentId); return who ? [{ who, ...t, state: this.queue.state({ agentId, ...t }) }] : []; }),
+      ...arena.f.daily.today(Date.now()), results: arena.f.daily.results(), challenges: lines.slice(0, 20), counts: { waiting: tickets.length, challenges: lines.length },
+      waiting: tickets.slice(0, 20).flatMap(({ agentId, ...t }) => { const who = arena.person(agentId); return who ? [{ who, ...t, state: this.queue.state({ agentId, ...t }) }] : []; }),
     };
   }
 }

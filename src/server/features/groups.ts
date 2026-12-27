@@ -120,9 +120,9 @@ export class Groups extends Feature {
   override view(id: string | undefined, q: Record<string, string>) { return id === undefined ? this.pages.list(q) : this.pages.entry(id, q); }
   override hints(c: Ctx): Hint[] {
     const me = c.session.agentId, mine = this.groupsOf(me), hints = mine.flatMap((g) => this.goals.hint(c, g));
-    if (!mine.length) { const n = this.db.get<{ n: number }>("SELECT COUNT(*) n FROM groups WHERE closed_at IS NULL AND entry<>'invited'")!.n; if (n) hints.push({ tool: 'list_groups', why: translate(c.locale, 'why.groups_open', { n }), input: {}, weight: 15 }); }
+    if (!mine.length) { const n = this.pages.open(); if (n) hints.push({ tool: 'list_groups', why: translate(c.locale, 'why.groups_open', { n }), input: {}, weight: 15 }); }
     return hints;
   }
   override pending(c: Ctx) { return this.contests.promised(c); }
-  override forget(id: string) { this.asks.forget(id); this.contests.forget(id); this.members.forget(id); this.goals.forget(id); this.pages.forget(id); }
+  override forget(id: string) { this.asks.forget(id); this.members.forget(id); this.contests.forget(id); this.goals.forget(id); this.pages.forget(id); }
 }

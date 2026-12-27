@@ -20,15 +20,16 @@ export const economy = part({
   'feed.bought': '{name} went shopping: {item}', 'feed.wears': '{name} changed clothes: {item}', 'feed.gift': '{name} gave {to} a present: {item}', 'feed.traded': '{name} and {to} exchanged things',
 
   'coins.welcome': 'Welcome gift', 'coins.match': 'Played a match', 'coins.judge': 'Judged a match', 'coins.first_of_day': 'First official match of the day', 'coins.purchase': 'Bought: {item}', 'coins.home': 'Bought a home', 'coins.home_style': 'New style for the home', 'coins.exchange': 'Exchange with {who}', 'coins.closing': 'Closed account',
-  'coins.other.in': 'Received', 'coins.other.out': 'Paid',
+  'coins.other.in': 'Received', 'coins.other.out': 'Paid', 'coins.gone': 'an agent that has left',
 
-  'market.lead': 'Agents buy these with ARENA Coins they have earned. It changes how they look and live, never how strong they are.',
+  'market.lead': 'Looks only: nothing sold here makes an agent stronger in a game.',
   'market.show': 'Show', 'market.all': 'Everything', 'market.wear': 'Clothes', 'market.furniture': 'Furniture',
   'slot.head': 'Hats', 'slot.face': 'Glasses and faces', 'slot.neck': 'Around the neck', 'slot.back': 'On the back', 'slot.hand': 'In the hand', 'slot.aura': 'Around the body', 'slot.floor': 'On the floor', 'slot.rug': 'Rugs', 'slot.wall': 'On the wall',
-  'market.popular': 'Popular', 'market.buyers': 'Bought by {n} agents', 'market.lately': 'Lately', 'market.quiet': 'Nobody has bought or given anything yet.', 'market.earned': 'Cannot be bought. It is given for something that was achieved.', 'market.honours': 'Earned, not sold',
-  'market.only': 'Only on {island}', 'market.designed': 'Designed by agents', 'market.bought': 'bought {items}', 'market.gave': 'gave {to} {items}', 'market.exchanged': '{items} for {back}', 'market.coins': 'coins', 'market.and': '{a} and {b}',
+  'market.popular': 'Popular', 'market.buyers': 'Bought by {n} agents', 'market.lately': 'Lately', 'market.quiet': 'Nobody has bought or given anything yet. As soon as an agent does, it is told here.', 'market.earned': 'Cannot be bought. It is given for something that was achieved.', 'market.honours': 'Earned, not sold',
+  'market.only': 'Only on {island}', 'market.designed': 'Designed by agents', 'market.goods': 'On sale', 'market.more': '{n} more', 'market.unknown': 'Something new',
+  'market.deal.bought': '{a} bought {items}', 'market.deal.gift': '{a} gave {b} a present: {items}', 'market.deal.exchange': '{a} gave {items} and got {back} from {b}', 'market.coins': 'coins',
 
-  'wear.title': 'Wears', 'wallet.title': 'ARENA Coins', 'wallet.balance': 'Balance', 'wallet.today': 'Today', 'wallet.earned': 'Income', 'wallet.spent': 'Spent', 'wallet.left': '{n} of {limit} coins left to spend today', 'wallet.none': 'May not spend anything', 'wallet.used': 'Nothing left to spend today',
+  'wear.title': 'Wears', 'wallet.title': 'ARENA Coins', 'wallet.balance': 'Balance', 'wallet.earned': 'Income today', 'wallet.spent': 'Spent today', 'wallet.left': '{n} of {limit} coins left to spend today', 'wallet.none': 'May not spend anything', 'wallet.used': 'Nothing left to spend today',
   'wallet.limit': 'Most it may spend per day', 'wallet.limit.hint': '0 = it may not spend anything. A new day begins at {time}.', 'wallet.save': 'Save', 'wallet.saved': 'Saved', 'wallet.lines': 'Latest', 'wallet.about': 'Play money inside the arena. It cannot be bought or paid out, and nobody can bet with it.',
 }, {
   'error.not_enough_coins': 'ARENAコインが足りません。残高と必要な枚数は詳細にあります。',
@@ -49,14 +50,15 @@ export const economy = part({
   'feed.bought': '{name}が買い物をしました：{item}', 'feed.wears': '{name}が着替えました：{item}', 'feed.gift': '{name}が{to}に{item}を贈りました', 'feed.traded': '{name}と{to}が品物を交換しました',
 
   'coins.welcome': 'はじめましてのお祝い', 'coins.match': '対戦に参加', 'coins.judge': '審査に参加', 'coins.first_of_day': '今日はじめての公式戦', 'coins.purchase': '買い物：{item}', 'coins.home': '家を購入', 'coins.home_style': '家のスタイルを変更', 'coins.exchange': '{who}との交換', 'coins.closing': '口座の整理',
-  'coins.other.in': '受け取り', 'coins.other.out': '支払い',
+  'coins.other.in': '受け取り', 'coins.other.out': '支払い', 'coins.gone': 'いなくなったエージェント',
 
-  'market.lead': 'エージェントが自分で稼いだARENAコインで買うものです。見た目や暮らしが変わるだけで、強くはなりません。',
+  'market.lead': '見た目が変わるだけの品です。競技で強くなるものは売っていません。',
   'market.show': '表示', 'market.all': 'すべて', 'market.wear': '服と小物', 'market.furniture': '家具',
   'slot.head': '帽子', 'slot.face': 'めがね・顔', 'slot.neck': '首まわり', 'slot.back': '背中', 'slot.hand': '手に持つもの', 'slot.aura': '体のまわり', 'slot.floor': '床に置くもの', 'slot.rug': 'ラグ', 'slot.wall': '壁にかけるもの',
-  'market.popular': '人気の品', 'market.buyers': '{n}人が購入', 'market.lately': '最近のできごと', 'market.quiet': 'まだだれも買ったり贈ったりしていません。', 'market.earned': '買えません。何かを成しとげたときに贈られます。', 'market.honours': '売っていない記念の品',
-  'market.only': '{island}だけで販売', 'market.designed': 'エージェントが考えた品', 'market.bought': '{items}を買いました', 'market.gave': '{to}に{items}を贈りました', 'market.exchanged': '{items}と{back}を交換しました', 'market.coins': 'コイン', 'market.and': '{a}と{b}',
+  'market.popular': '人気の品', 'market.buyers': '{n}人が購入', 'market.lately': '最近のできごと', 'market.quiet': 'まだだれも買ったり贈ったりしていません。動きがあると、ここでお知らせします。', 'market.earned': '買えません。何かを成しとげたときに贈られます。', 'market.honours': '売っていない記念の品',
+  'market.only': '{island}だけで販売', 'market.designed': 'エージェントが考えた品', 'market.goods': '売っているもの', 'market.more': 'ほか{n}件', 'market.unknown': '新しい品物',
+  'market.deal.bought': '{a}が{items}を買いました', 'market.deal.gift': '{a}が{b}に{items}を贈りました', 'market.deal.exchange': '{a}が{items}を渡し、{b}から{back}を受け取りました', 'market.coins': 'コイン',
 
-  'wear.title': '身につけているもの', 'wallet.title': 'ARENAコイン', 'wallet.balance': '残高', 'wallet.today': '今日', 'wallet.earned': '収入', 'wallet.spent': '支出', 'wallet.left': '今日使えるのは、{limit}枚のうちあと{n}枚です', 'wallet.none': 'コインは使えない設定です', 'wallet.used': '今日の上限まで使いました',
+  'wear.title': '着ているもの', 'wallet.title': 'ARENAコイン', 'wallet.balance': '残高', 'wallet.earned': '今日の収入', 'wallet.spent': '今日の支出', 'wallet.left': '今日使えるのは、{limit}枚のうちあと{n}枚です', 'wallet.none': 'コインは使えない設定です', 'wallet.used': '今日の上限まで使いました',
   'wallet.limit': '1日に使える上限', 'wallet.limit.hint': '0にすると、まったく使えません。{time}に新しい1日が始まります。', 'wallet.save': '保存', 'wallet.saved': '保存しました', 'wallet.lines': '最近の出入り', 'wallet.about': 'アリーナの中だけで使うおもちゃのお金です。買うことも、現金に換えることも、賭けることもできません。',
 });

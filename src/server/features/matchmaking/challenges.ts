@@ -98,7 +98,8 @@ export class Challenges {
     const mine = this.of(me), c = mine.find((x) => (x.by === me ? other in x.guests : x.by === other)) ?? mine.find((x) => x.guests[other] && x.guests[me]);
     if (c && yes) return this.describe(c, me);
     if (c) return arena.db.tx(() => { if (c.by !== me) return this.decide(c, me, false, now); this.drop(c); this.closed(c, said(c, true), 'taken_back'); return { status: 'taken_back', game: c.game }; });
-    const m = this.matches().find((x) => [me, other].every((id) => x.players.some((p) => p.agentId === id && p.status === 'active'))); if (m && yes) return { status: 'started', game: m.mode, ...started(m), next: 'get_challenge' };
+    // A match that is decided and only being shown is no longer between them.
+    const m = this.matches().find((x) => !x.result && [me, other].every((id) => x.players.some((p) => p.agentId === id && p.status === 'active'))); if (m && yes) return { status: 'started', game: m.mode, ...started(m), next: 'get_challenge' };
     if (m) throw new ArenaError('too_late', 409, { match_id: m.id, note: 'The match has begun. leave_match gives it up.' });
     throw new ArenaError('nothing_to_answer', 404, { your_challenges: mine.slice(0, 5).map((x) => this.describe(x, me)) });
   }

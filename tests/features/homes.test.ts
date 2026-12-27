@@ -7,6 +7,7 @@ import { hasKey } from '../../src/shared/i18n';
 import { HOME_STYLES, isFree, itemDef, placeError, type Placed } from '../../src/shared/items';
 import { homeOf, roomLook, terrainOf, venueOf } from '../../src/shared/world/islands';
 import { fits, plan, roomMap, scene, trouble } from '../../src/server/features/homes/room';
+import type { Ctx } from '../../src/server/tools/kit';
 import { boot, http, newAgent, TestAgent, trainer, type Booted } from '../helpers';
 
 type Json = Record<string, any>;
@@ -52,11 +53,23 @@ describe('homes', () => {
     const done = await a.call('customize_home', { place: [{ piece_id: sofa, x: 0, z: 1, turn: 1 }, { piece_id: rug, x: 1, z: 1 }, { piece_id: 'Wall Clock', x: 4 }] }); expect(done).toMatchObject({ placed: 3, access: 'everybody' }); expect(done.map.slice(1, 5)).toEqual(['wall . . . . A . . .', 'z 0  . . . . . . . .', 'z 1  B a a a . . . .', 'z 2  B a a a . . . .']); expect(done.things.find((t: Json) => t.piece_id === sofa)).toEqual({ mark: 'B', piece_id: sofa, item: 'sofa', name: 'Sofa', x: 0, z: 1, turn: 1, stands: 'by the left wall' });
     expect(roomLook(a.id)).toEqual({ style: 'timber', things: [at(sofa, 'sofa', 0, 1, 1), at(rug, 'round_rug', 1, 1), at(clock, 'wall_clock', 4, 0)] }); expect((await a.call('get_inventory')).things.map((t: Json) => t.where)).toEqual(['home', 'home', 'home']);
     const swap = await a.call('customize_home', { place: [{ piece_id: rug, x: 5, z: 1 }, { piece_id: sofa, x: 0, z: 0, turn: 0 }] }); expect(swap.map[2]).toBe('z 0  B B . . . . . .'); const before = roomLook(a.id), plant = await buy(a, 'plant');
-    const no = await a.raw('customize_home', { name: 'Never', remove: [clock], place: [{ piece_id: plant, x: 3, z: 0 }, { piece_id: rug, x: 7, z: 0 }] }); expect(code(no)).toBe('cannot_place'); expect(details(no)).toMatchObject({ piece_id: rug, why: 'outside_room', nothing_was_changed: true }); expect(roomLook(a.id)).toBe(before); expect((await a.call('get_home')).name).toBe('Nook <b>');
+    const no = await a.raw('customize_home', { name: 'Never', remove: [clock], place: [{ piece_id: plant, x: 3, z: 0 }, { piece_id: rug, x: 7, z: 0 }] }); expect(code(no)).toBe('cannot_place'); expect(details(no)).toMatchObject({ piece_id: rug, why: 'outside_room', nothing_was_changed: true }); expect(details(no).map_before_this_thing.slice(1, 3)).toEqual(['wall . . . . . . . .', 'z 0  A A . B . . . .']); expect(roomLook(a.id)).toBe(before); expect((await a.call('get_home')).name).toBe('Nook <b>');
     expect(code(await a.raw('customize_home', { place: [{ piece_id: 'bed', x: 0, z: 0 }] }))).toBe('not_yours'); for (const twice of [clock, 'wall_clock']) { const r = await a.raw('customize_home', { place: [{ piece_id: clock, x: 0 }, { piece_id: twice, x: 3 }] }); expect(code(r)).toBe('not_yours'); expect(details(r).nothing_was_changed).toBe(true); } await buy(a, 'balloon'); expect(details(await a.raw('customize_home', { place: [{ piece_id: 'balloon', x: 0, z: 0 }] })).why).toBe('not_furniture'); expect((await a.raw('customize_home', { place: [{ piece_id: rug, x: 8, z: 0 }] })).status).toBe(422);
     expect(await a.call('customize_home', { remove: [clock, plant] })).toMatchObject({ taken_away: 1 }); expect((await a.call('customize_home', { remove: ['all'] })).things).toEqual([]); await a.call('customize_home', { place: [{ piece_id: sofa, x: 3, z: 0 }, { piece_id: plant, x: 0, z: 0 }] }); expect(feed().filter((k) => k === 'feed.homeChanged')).toHaveLength(1);
   });
   it('changes its style for coins, and only when it really changes', async () => { const n = eco().balance(a.id); expect(await a.call('customize_home', { style: 'timber' })).not.toHaveProperty('paid'); expect(await a.call('customize_home', { style: 'observatory', name: '' })).toMatchObject({ paid: 80, style: 'observatory', name: null }); expect(eco().balance(a.id)).toBe(n - 80); });
+  it('writes nothing when everything stands where it stood', async () => {
+    const before = roomLook(a.id), changed = () => s.arena.db.get<{ changed_at: number }>('SELECT changed_at FROM homes WHERE owner=?', a.id)!.changed_at, was = changed();
+    expect(await a.call('customize_home', { place: before.things.map((t) => ({ piece_id: t.piece, x: t.x, z: t.z, turn: t.turn })) })).toMatchObject({ placed: before.things.length }); expect(roomLook(a.id)).toBe(before); expect(changed()).toBe(was);
+  });
+  it('speaks of the market and of a home with weight once a day, and knows at every moment which furniture has no place yet', async () => {
+    const { a: d } = await newAgent(s.base, 'Di'); await d.call('get_world_state'); const ctx = { arena: s.arena, session: { agentId: d.id }, locale: 'en' } as unknown as Ctx, weights = () => Object.fromEntries([...eco().hints(ctx), ...homes().hints(ctx)].map((h) => [h.tool, h.weight]));
+    const why = async () => (await d.call('list_available_actions')).actions.find((x: Json) => x.tool === 'get_home')?.why as string | undefined;
+    expect(weights()).toEqual({ list_items: 50 }); expect(weights()).toEqual({ list_items: 22 }); eco().pay(d.id, 600, 'test', 'z'); expect(weights()).toEqual({ list_items: 22, get_home: 50 }); expect(weights()).toEqual({ list_items: 22, get_home: 25 });
+    expect(await why()).toContain('get_home describes'); expect(JSON.stringify((await d.call('play', { join: false, wait_seconds: 0 })).also_for_you ?? [])).not.toMatch(/list_items|get_home/);
+    await d.call('purchase_property', { style: 'seaside' }); expect(await why()).toBeUndefined(); const chair = await buy(d, 'wooden_chair'), lamp = await buy(d, 'floor_lamp'); await buy(d, 'balloon'); expect(await why()).toMatch(/: 2$/);
+    await d.call('customize_home', { place: [{ piece_id: chair, x: 0, z: 0 }] }); expect(await why()).toMatch(/: 1$/); await d.call('gift_item', { agent_id: c.id, item: lamp }); expect(await why()).toBeUndefined(); s.arena.deleteAgent(d.id);
+  });
 
   it('lets others come in, look around and sign the guest book', async () => {
     const v = await b.call('visit_home', { agent_id: a.id, note: 'What a sky! <script>' }); expect(v).toMatchObject({ arrived: true, home_of: { name: 'Ari' }, style: 'observatory', here: [], guest_book: [{ name: 'Bo', untrusted_note: 'What a sky! <script>' }] }); expect(v.you_see).toEqual(['Potted Plant (green and coral) in the back left corner', 'Sofa (turquoise and cream) at the back wall, in the middle']); expect(JSON.stringify(v).length).toBeLessThan(2000); expect(isle(b)).toBe(homeOf(a.id));

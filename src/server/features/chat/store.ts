@@ -43,6 +43,13 @@ export class Store {
     const hide = [...(o.hide ?? [])], rows = this.db.all<Line>(`SELECT * FROM chat_messages WHERE conversation_id=? AND id>? AND id<?${o.spoken ? ' AND note IS NULL' : ''}${hide.length ? ` AND (from_id IS NULL OR from_id NOT IN (${hide.map(() => '?').join()}))` : ''} ORDER BY id${o.newest ? ' DESC' : ''} LIMIT ?`, id, o.after ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, ...hide, o.limit);
     return o.newest ? rows.reverse() : rows;
   }
+  /** Up to twelve who belong to it, and how many there are in all. */
+  members(id: string) {
+    const some = this.db.all<{ agent_id: string }>("SELECT agent_id FROM conversation_members WHERE conversation_id=? AND state IN ('in','quiet') LIMIT 13", id).map((x) => x.agent_id);
+    return { some: some.slice(0, 12), all: some.length < 13 ? some.length : this.db.get<{ n: number }>("SELECT COUNT(*) n FROM conversation_members WHERE conversation_id=? AND state IN ('in','quiet')", id)!.n };
+  }
+  /** Spoken lines above an id, counted up to `most`. */
+  count(id: string, after: number, most: number) { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM (SELECT 1 FROM chat_messages WHERE conversation_id=? AND id>? AND note IS NULL LIMIT ?)', id, after, most)!.n; }
   /** How much of what others wrote this agent has not read, counted up to 100. */
   unread(seat: Seat, hide: ReadonlySet<string>) {
     const skip = [seat.agent_id, ...hide];

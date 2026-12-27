@@ -1,0 +1,11 @@
+/* Homes: every home as a card with a picture of its room, and one home with its guest book. */
+.homes { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); } .society > .homes:not(:first-child) { margin-top: 14px; } .homes section { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+.homes-list { display: grid; gap: 12px; }
+.homes-card { display: grid; gap: 9px; padding: 10px 10px 12px; border-radius: 20px; background: #fff6e4; } .homes-card[data-on='true'] { box-shadow: inset 0 0 0 2.5px var(--coral); }
+.homes-pic { position: relative; } .homes-pic > svg { display: block; width: 100%; height: auto; border-radius: 14px; }
+.homes-in { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 3px 5px 3px 11px; border-radius: 19px; background: rgb(255 250 240 / 0.93); white-space: nowrap; } .homes-in small { font-weight: 800; font-size: 12px; } .homes-in small:last-child { padding-right: 6px; }
+.homes-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 3px; } .homes-line .who { min-height: 40px; }
+.homes-what { display: grid; flex: 1 1 120px; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; } .homes-what small { font-size: 12.5px; color: var(--ink-2); }
+.homes-shut { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 13.5px; color: var(--ink-2); }
+.homes-card .row { padding: 0 3px; } .homes .btn.small { min-height: 40px; } .homes .kv { align-items: center; } .homes .row .who { min-height: 40px; }
+.homes-things { display: flex; flex-wrap: wrap; gap: 6px; } .homes-things li { display: inline-flex; align-items: center; gap: 5px; padding: 3px 12px 3px 6px; border-radius: 18px; background: #fff6e4; font-size: 13.5px; }

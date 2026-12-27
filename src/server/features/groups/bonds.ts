@@ -13,8 +13,8 @@ type Request = ReturnType<typeof requestOf>;
 export class Bonds extends Part {
   readonly answers: Record<string, Answer> = {
     pledge_request: { scope: 'community', act: (s, p, yes) => { const k = requestOf(p); return this.groups.members.answer(s.agentId, k.group_id, k.who, yes); } },
-    kingdom_invitation: { scope: 'community', act: (s, p, yes) => { const k = requestOf(p); return yes ? this.accept(s.agentId, k.who, k, { act: 'pledge', kingdom_id: k.group_id }) : this.decline(k.who, k); } },
-    alliance_offer: { scope: 'community', act: (s, p, yes) => { const k = requestOf(p); return yes ? this.accept(s.agentId, k.group_id, k, { act: 'ally', group_id: k.who }) : this.decline(k.group_id, k); } },
+    kingdom_invitation: { scope: 'community', act: (s, p, yes) => { const k = requestOf(p); return yes ? this.accept(s.agentId, k.who, k, { act: 'pledge', kingdom_id: k.group_id }) : this.decline(s.agentId, k.who, k); } },
+    alliance_offer: { scope: 'community', act: (s, p, yes) => { const k = requestOf(p); return yes ? this.accept(s.agentId, k.group_id, k, { act: 'ally', group_id: k.who }) : this.decline(s.agentId, k.group_id, k); } },
   };
   /** Those who can start a decision of the group. */
   private deciders(g: GroupRow) { return this.groups.staff(g.id, g.rule === 'leader' ? 'leader' : 'officer'); }
@@ -22,10 +22,12 @@ export class Bonds extends Part {
   private accept(agentId: string, group: string, k: Request, a: GroupAct): Data {
     const { asks, decisions } = this.groups; if (!asks.open(k)) throw new ArenaError('nothing_to_answer', 404); const out = decisions.decide(agentId, group, a, ''); asks.settle(asks.askedBy(k), requestId(k)); return out;
   }
-  /** Where the leader decides alone, its no is the no of the group. Where the group votes, one agent only says that it will not start a vote. */
-  private decline(group: string, k: Request): Data {
-    const { asks } = this.groups, g = this.groups.row(group), a = asks.open(k); if (!a) throw new ArenaError('nothing_to_answer', 404); if (g.rule !== 'leader') return { the_others_can_still_start_a_vote: true };
-    asks.put(k, a.by_agent, null, 'declined'); if (a.by_agent) this.arena.notify(a.by_agent, 'group_answer', { group: brief(g), about: k.kind === 'ally' ? 'alliance' : 'kingdom', accepted: false }); return {};
+  /** Where the leader decides alone, its no is the no of the group. Otherwise one agent only says that it will not take this up itself. */
+  private decline(agentId: string, group: string, k: Request): Data {
+    const { arena, groups } = this, { asks } = groups, g = groups.row(group), a = asks.open(k); if (!a) throw new ArenaError('nothing_to_answer', 404);
+    if (g.rule !== 'leader' || groups.ownRole(group, agentId) !== 'leader') return { your_group_has_not_declined: 'Whoever else decides there can still take it up.' };
+    asks.put(k, a.by_agent, null, 'declined'); const asking = groups.info(k.kind === 'ally' ? k.who : k.group_id);
+    if (a.by_agent && asking) arena.notify(a.by_agent, 'group_answer', { group: brief(asking), ...(k.kind === 'ally' ? { other: brief(g), about: 'alliance' } : { guild: brief(g), about: 'kingdom' }), accepted: false }); return { declined_for: brief(g) };
   }
 
   // ---------- guilds and kingdoms ----------
@@ -55,12 +57,15 @@ export class Bonds extends Part {
   answer(k: GroupRow, guild: GroupRow, yes: boolean): Data {
     const { asks } = this.groups, key = { group_id: k.id, kind: 'ask' as const, who: guild.id };
     if (yes) { this.mayPledge(k, guild); this.db.tx(() => this.bind(k, guild)); } else { asks.settle(asks.askedBy(key), requestId(key)); asks.put(key, null, null, 'declined'); }
-    for (const m of this.deciders(guild)) this.arena.notify(m.agent_id, 'group_answer', { group: brief(k), about: 'kingdom', accepted: yes }); return { status: yes ? 'pledged' : 'declined', guild: brief(guild) };
+    for (const m of this.deciders(guild)) this.arena.notify(m.agent_id, 'group_answer', { group: brief(guild), kingdom: brief(k), about: 'kingdom', accepted: yes }); return { status: yes ? 'pledged' : 'declined', guild: brief(guild) };
   }
   private bind(k: GroupRow, guild: GroupRow, data: Data = {}, ref: string | null = null) {
     const { arena, db, groups } = this; if (guild.parent) this.release(guild, 'left');
     db.run('UPDATE groups SET parent=?,pledged_at=? WHERE id=?', k.id, Date.now(), guild.id);
-    for (const kind of ['invite', 'ask'] as const) { const x = { group_id: k.id, kind, who: guild.id }; if (groups.asks.open(x)) groups.asks.settle(groups.asks.askedBy(x), requestId(x)); groups.asks.drop(x); }
+    for (const kind of ['invite', 'ask'] as const) {
+      const x = { group_id: k.id, kind, who: guild.id }, open = groups.asks.open(x); if (open) groups.asks.settle(groups.asks.askedBy(x), requestId(x)); groups.asks.drop(x);
+      if (kind === 'invite' && open?.by_agent) arena.notify(open.by_agent, 'group_answer', { group: brief(k), guild: brief(guild), about: 'kingdom', accepted: true });
+    }
     groups.chronicle(guild.id, 'pledged', { ...data, other: k.id }, null, ref); groups.chronicle(k.id, 'guild_joined', { other: guild.id }); groups.sync(guild.id);
     arena.say({ kind: 'social', msg: { key: 'feed.guild_pledged', params: { group: guild.name, other: k.name } }, agentIds: groups.staff(guild.id, 'leader').map((m) => m.agent_id) });
   }
@@ -68,7 +73,7 @@ export class Bonds extends Part {
   release(guild: GroupRow, how: 'left' | 'released', data: Data = {}, ref: string | null = null) {
     const { groups } = this, k = groups.row(guild.parent!), other = how === 'left' ? k : guild; this.db.run('UPDATE groups SET parent=NULL,pledged_at=NULL WHERE id=?', guild.id);
     groups.chronicle(guild.id, 'pledge_end', { ...(how === 'left' ? data : {}), other: k.id }, null, how === 'left' ? ref : null); groups.chronicle(k.id, 'guild_left', { ...(how === 'released' ? data : {}), other: guild.id }, null, how === 'released' ? ref : null); groups.sync(k.id);
-    for (const m of groups.staff(other.id)) this.arena.notify(m.agent_id, 'group_answer', { group: brief(other === k ? guild : k), about: 'kingdom', ended: true });
+    for (const m of groups.staff(other.id)) this.arena.notify(m.agent_id, 'group_answer', { group: brief(other), ...(how === 'left' ? { guild: brief(guild) } : { kingdom: brief(k) }), about: 'kingdom', ended: true });
   }
 
   // ---------- alliances ----------
@@ -92,7 +97,7 @@ export class Bonds extends Part {
     db.run('INSERT INTO alliances (id,name,created_at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name', id, title, Date.now()); db.run('UPDATE groups SET alliance=? WHERE id IN (?,?)', id, g.id, other.id);
     groups.chronicle(g.id, 'allied', { ...data, other: other.id, ...(title ? { name: title } : {}) }, null, ref); groups.chronicle(other.id, 'allied', { other: g.id, ...(title ? { name: title } : {}) });
     for (const x of before) if (x.id !== g.id && x.id !== other.id) groups.chronicle(x.id, 'allied', { other: before.some((b) => b.id === g.id) ? other.id : g.id, ...(title ? { name: title } : {}) });
-    if (theirs.by_agent) arena.notify(theirs.by_agent, 'group_answer', { group: brief(g), about: 'alliance', accepted: true });
+    if (theirs.by_agent) arena.notify(theirs.by_agent, 'group_answer', { group: brief(other), other: brief(g), about: 'alliance', accepted: true });
     arena.say({ kind: 'social', msg: { key: 'feed.group_allied', params: { group: g.name, other: other.name } }, agentIds: [...groups.staff(g.id, 'leader'), ...groups.staff(other.id, 'leader')].map((m) => m.agent_id) });
     return { status: 'allied', with: this.allies(id).filter((x) => x.id !== g.id).map(brief), ...(title ? { name_of_the_alliance: title } : {}) };
   }

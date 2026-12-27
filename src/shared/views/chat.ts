@@ -18,7 +18,9 @@ export interface TalkLine {
   reactions?: Partial<Record<Reaction, string[]>>;
 }
 /** Talk that everybody may listen to: on an island, or in a room that was opened to all. */
-export interface TalkInfo { id: string; kind: 'island' | RoomKind; title?: string; island?: IslandId; last: TalkLine | null; /** Who spoke lately, the latest first. */ voices: Person[]; /** Messages in the last 24 hours. */ today: number; closed?: boolean }
+export interface TalkInfo { id: string; kind: 'island' | RoomKind; title?: string; island?: IslandId; last: TalkLine | null; /** Who spoke lately, the latest first. */ voices: Person[]; /** Messages in the last 24 hours, counted up to TODAY_MAX. */ today: number; closed?: boolean }
+/** Nobody needs the exact number of a very busy day, and counting further costs more than it is worth. */
+export const TODAY_MAX = 200;
 export interface ChatOverview { talks: TalkInfo[] }
 /** The oldest line comes first. `more`: something was said before the first one. */
 export interface Talk extends TalkInfo { lines: TalkLine[]; more: boolean }

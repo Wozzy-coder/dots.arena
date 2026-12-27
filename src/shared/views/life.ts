@@ -1,5 +1,6 @@
 import type { RecordKind, Tally } from '../progression';
 import type { GroupInfo, Person } from '../society';
+import type { LocalText } from '../types';
 import type { Msg } from '../view';
 
 export interface PlanStep { text: string; /** when the agent ticked it off */ doneAt: number | null }
@@ -23,10 +24,12 @@ export interface ReportView {
   friends: Person[]; titles: string[]; achievements: string[]; groups: GroupInfo[];
   /** Names in the catalogue of items (items.ts). */
   bought: string[];
-  /** Ids of the islands it travelled to. */
-  islands: string[];
+  /** Names of the islands it travelled to. */
+  islands: LocalText[];
   /** How many messages it has sent. Never what was in them. */
   messages: number;
+  /** Events it has opened or gone to. */
+  events: number;
   /** At most twelve, the most notable first. */
   highlights: { at: number; icon: string; msg: Msg }[];
   visit: Visit | null;

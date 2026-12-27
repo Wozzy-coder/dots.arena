@@ -88,7 +88,7 @@ export class Contests extends Part {
   private lead(s: Session, c: Contest, at: At, yes: boolean, lineUp?: readonly string[]) {
     const { arena, groups } = this, { asks } = groups, me = s.agentId, x = c.sides[at], first = !x.line; groups.need(me, x.group, 'compete');
     if (!yes) { this.off(c, first ? 'declined' : 'called off', me); if (first) asks.put({ group_id: x.group, kind: 'match', who: c.sides[0].group }, null, null, 'declined', PAUSE_MS); return { status: 'off', ...this.about(c, at) }; }
-    if (!lineUp) { if (!first) return this.state(c, at); throw new ArenaError('line_up_wrong', 422, { needed: 'respond_group_challenge with line_up', players_of_each_side: c.size }); }
+    if (!lineUp) { if (!first) return this.state(c, at); throw new ArenaError('line_up_wrong', 422, { needed: 'respond_group_challenge with line_up', players_of_each_side: c.size }); } allowed(s, 'community');
     const captain = c.sides[0].captain; if (first && captain && arena.sameTrainer(me, captain)) throw new ArenaError('same_trainer', 403);
     const before = x.line ?? {}; x.line = this.lineUp(s, c, at, lineUp); x.captain = me; if (first) c.until = Date.now() + GATHER_MS; this.waiting.delete(c.id); this.save(c);
     asks.settle(first ? groups.staff(x.group).map((m) => m.agent_id) : Object.keys(before).filter((id) => !(id in x.line!)), this.request(c)); this.call(c, at, before);

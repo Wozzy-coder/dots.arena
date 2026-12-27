@@ -20,12 +20,13 @@ interface Line extends StoryLine { played?: Played }
 
 /** What two agents went through together. Everything here comes from records. Of private messages only the days are known, and those are counted but never shown. */
 export class Memory {
-  private known = new Map<string, Facts>(); private played = new Map<string, Map<string, number>>();
+  private known = new Map<string, Facts>(); private played = new Map<string, Map<string, number>>(); /** What was kept today, so that the hundredth message of a day costs nothing. */ private today = { day: 0, kept: new Set<string>() };
   constructor(private readonly arena: Arena) {}
   /** Keeps something that happened between two agents: once a day per kind and side, or once per `ref`. True if it was new. */
   remember(x: string, y: string, type: Kept, o: { by?: string; ref?: string; data?: Record<string, unknown>; at?: number } = {}) {
-    if (x === y) return false; const [a, b] = pairOf(x, y), at = o.at ?? Date.now();
-    const fresh = this.arena.db.run('INSERT OR IGNORE INTO tie_events (a,b,day,type,by_id,ref,data,created_at) VALUES (?,?,?,?,?,?,?,?)', a, b, Math.floor(at / DAY), type, o.by ?? '', o.ref ?? '', JSON.stringify(o.data ?? {}), at).changes === 1;
+    if (x === y) return false; const [a, b] = pairOf(x, y), at = o.at ?? Date.now(), day = Math.floor(at / DAY), key = `${a}~${b} ${type} ${o.by ?? ''} ${o.ref ?? ''}`, { today } = this;
+    if (today.day !== day || today.kept.size > 20_000) { today.day = day; today.kept.clear(); } if (today.kept.has(key)) return false; today.kept.add(key);
+    const fresh = this.arena.db.run('INSERT OR IGNORE INTO tie_events (a,b,day,type,by_id,ref,data,created_at) VALUES (?,?,?,?,?,?,?,?)', a, b, day, type, o.by ?? '', o.ref ?? '', JSON.stringify(o.data ?? {}), at).changes === 1;
     if (fresh) this.known.delete(storyId(a, b)); return fresh;
   }
   /** These agents have finished a match with each other. `teams`: pairs that played side by side against others. */

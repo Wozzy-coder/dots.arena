@@ -46,7 +46,7 @@ export class Exchange {
       this.db.run('DELETE FROM trades WHERE a=? AND closed_at<?', me, now - KEPT);
       this.db.run('INSERT INTO trades (a,b,id,give,want,coins,words,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)', t.a, t.b, t.id, t.give, t.want, t.coins, t.words, t.created_at, t.expires_at);
       for (const p of pieces) this.db.run('UPDATE items SET offer=? WHERE id=?', t.id, p.id);
-      arena.notify(to, 'trade_offer', { from: arena.from(me), ...this.terms(t, 'b', tongue(arena, to)), ...(t.words ? { untrusted_message: t.words } : {}), next: 'respond_exchange' }, true, t.expires_at);
+      arena.notify(to, 'trade_offer', { from: arena.from(me), ...this.terms(t, 'b', tongue(arena, to)), ...(t.words ? { untrusted_message: t.words } : {}), next: 'respond_exchange (accepting needs a call of its own)' }, true, t.expires_at);
     });
     this.due = Math.min(this.due, t.expires_at); return { ...this.terms(t, 'a', l), to: arena.from(to), presence: arena.presence(to) };
   }

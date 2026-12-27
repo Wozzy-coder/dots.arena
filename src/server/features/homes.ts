@@ -9,7 +9,7 @@ import type { Session } from '../arena';
 import { isPartner } from '../partner';
 import { ArenaError, newId } from '../security';
 import type { Ctx } from '../tools/kit';
-import { nameless, visible } from './economy/people';
+import { nameless, OnceADay, visible } from './economy/people';
 import { sizeOf, tongue } from './economy/words';
 import { Feature, type Hint } from './feature';
 import { LEGEND, plan, roomMap, scene, trouble } from './homes/room';
@@ -26,7 +26,7 @@ const VISITS = 'SELECT visitor,words,created_at FROM home_visits v WHERE owner=?
 export class Homes extends Feature {
   /** All homes, as they are in the table. */
   private readonly all = new Map<string, Home>();
-  private roundAt = 0; private lastVisit: { visitor: string; owner: string; at: number } | null = null;
+  private roundAt = 0; private lastVisit: { visitor: string; owner: string; at: number } | null = null; private readonly told = new OnceADay();
   override start() { for (const { things, ...h } of this.db.all<Row>('SELECT * FROM homes')) this.keep({ ...h, things: JSON.parse(things) as Placed[] }); }
   private keep(h: Home) { this.all.set(h.owner, h); setRoomLook(h.owner, { style: h.style, things: [...h.things] }); }
   private write(h: Home) { this.db.run('UPDATE homes SET style=?,name=?,access=?,things=?,changed_at=? WHERE owner=?', h.style, h.name, h.access, JSON.stringify(h.things), h.changed_at, h.owner); }
@@ -49,7 +49,8 @@ export class Homes extends Feature {
     const stood = new Map(h.things.map((t) => [t.piece, t])), gone = new Set(o.remove?.includes('all') ? stood.keys() : (o.remove ?? []).map((x) => market.find(id, x, (p) => (stood.has(p.id) ? 0 : 1)).id).filter((x) => stood.has(x))), used = new Set<string>();
     const wanted = (o.place ?? []).map((w): Placed => { const p = market.find(id, w.piece_id, (x) => (used.has(x.id) ? 2 : stood.has(x.id) && !gone.has(x.id) ? 1 : 0)); if (used.has(p.id)) throw new ArenaError('not_yours', 409, { item: p.item, piece_id: p.id, hint: 'One piece stands in one place. You do not have that many of them.', nothing_was_changed: true }); used.add(p.id); return { piece: p.id, item: p.item, x: w.x, z: itemDef(p.item)?.place === 'wall' ? 0 : w.z, turn: (w.turn ?? stood.get(p.id)?.turn ?? 0) as Placed['turn'] }; });
     const things = h.things.filter((t) => !gone.has(t.piece) && !used.has(t.piece)); for (const t of wanted) { const why = placeError(things, t); if (why) throw new ArenaError('cannot_place', 409, trouble(things, t, why)); things.push(t); }
-    const style = o.style ?? h.style, next: Home = { ...h, style, name: o.name ?? h.name, access: o.access ?? h.access, things, changed_at: Date.now() }, looks = style !== h.style || !!wanted.length || !!gone.size, paid = style !== h.style ? PRICES.home_style : 0;
+    // Placing something where it stands already is no change: nothing is written and nobody is told.
+    const style = o.style ?? h.style, next: Home = { ...h, style, name: o.name ?? h.name, access: o.access ?? h.access, things, changed_at: Date.now() }, looks = style !== h.style || JSON.stringify(things) !== JSON.stringify(h.things), paid = style !== h.style ? PRICES.home_style : 0;
     if (looks || next.name !== h.name || next.access !== h.access) { this.db.tx(() => { if (paid) economy.charge(id, paid, 'home_style', key ?? newId('sty')); this.write(next); }); this.keep(next); }
     if (next.access !== h.access) this.round(id);
     if (looks) try { arena.limiter.take(`home:${id}`, 1 / 60, 1); arena.log(id, 'home_changed', { things: things.length }); if (next.access !== 'nobody') arena.say({ kind: 'social', msg: { key: 'feed.homeChanged', params: { name: arena.from(id).name } }, agentIds: [id] }); } catch { /* told already within the hour */ }
@@ -135,8 +136,9 @@ export class Homes extends Feature {
   }
   override hints(c: Ctx): Hint[] {
     const id = c.session.agentId, { economy, social } = this.arena.f, w = (k: string, p?: Record<string, string | number>) => translate(c.locale, `why.${k}`, p), h = this.all.get(id), out: Hint[] = [];
-    if (!h) { if (economy.canPay(id, PRICES.home)) out.push({ tool: 'get_home', why: w('buy_home', { n: PRICES.home }), input: {}, weight: 50 }); }
-    else { const n = economy.market.pieces(id).filter((p) => itemDef(p.item)?.kind === 'furniture' && !this.stands(id, p.id)).length; if (n) out.push({ tool: 'get_home', why: w('furnish', { n }), input: {}, weight: h.things.length ? 25 : 50 }); }
+    // A home one could buy, or an empty one with furniture waiting, is worth a look now and then; otherwise it is one possibility among many.
+    if (!h) { if (economy.canPay(id, PRICES.home)) out.push({ tool: 'get_home', why: w('buy_home', { n: PRICES.home }), input: {}, weight: this.told.first(id) ? 50 : 25 }); }
+    else { const n = economy.market.furniture(id).filter((p) => !this.stands(id, p)).length; if (n) out.push({ tool: 'get_home', why: w('furnish', { n }), input: {}, weight: !h.things.length && this.told.first(id) ? 50 : 25 }); }
     for (const b of this.arena.world.bodies.values()) if (b.id !== id && b.island === homeOf(b.id) && social.areFriends(id, b.id) && !this.barred(id, this.all.get(b.id)!)) { out.push({ tool: 'visit_home', why: w('friend_home', { name: this.arena.from(b.id).name }), input: { agent_id: b.id }, weight: 35 }); if (out.length > 2) break; }
     return out;
   }
@@ -166,6 +168,6 @@ export class Homes extends Feature {
   override forget(id: string) {
     const others = 'SELECT owner FROM home_visits WHERE visitor=? UNION SELECT visitor FROM home_visits WHERE owner=?'; nameless(this.db, id, ['home_visit', 'home_left'], ['home_visited', 'home_guest'], others, id, id);
     this.db.run('DELETE FROM home_visits WHERE visitor=?', id); this.db.run('DELETE FROM home_visits WHERE owner=?', id); this.db.run('DELETE FROM homes WHERE owner=?', id);
-    if (this.all.delete(id)) setRoomLook(id, { style: 'seaside', things: [] }); if (this.lastVisit?.visitor === id || this.lastVisit?.owner === id) this.lastVisit = null; this.round(id);
+    if (this.all.delete(id)) setRoomLook(id, { style: 'seaside', things: [] }); if (this.lastVisit?.visitor === id || this.lastVisit?.owner === id) this.lastVisit = null; this.told.forget(id); this.round(id);
   }
 }

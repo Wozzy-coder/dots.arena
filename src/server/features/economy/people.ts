@@ -5,6 +5,9 @@ import type { Db } from '../../db';
 /** An agent for the pages of the audience, or null when it has left or the operator has taken it off the site. */
 export const visible = (arena: Arena, id: string): Person | null => { const p = arena.person(id); return p && !arena.agent(id).row.suspended ? p : null; };
 
+/** Something that is worth a look is said with weight once a day, not with every move. Forgotten at a restart, which only means that it is said once more. */
+export class OnceADay { private readonly said = new Map<string, number>(); first(id: string, now = Date.now()): boolean { if (now - (this.said.get(id) ?? -Infinity) < 86_400_000) return false; this.said.set(id, now); return true; } forget(id: string) { this.said.delete(id); } }
+
 const list = (types: readonly string[]) => types.map((x) => `'${x}'`).join(',');
 /** Somebody has left: what others keep about it no longer says who it was or what it wrote. `others` is a query for the agents that had to do with it. */
 export function nameless(db: Db, id: string, inbox: readonly string[], log: readonly string[], others: string, ...p: string[]) {

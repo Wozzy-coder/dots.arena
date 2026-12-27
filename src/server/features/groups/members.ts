@@ -60,7 +60,7 @@ export class Members extends Part {
       db.run('INSERT INTO group_members (group_id,agent_id,role,joined_at) VALUES (?,?,?,?)', id, me, 'leader', now);
       arena.f.chat.room('group', id, { title: w.name, members: [me] }); groups.chronicle(id, 'founded', {}, me); arena.log(me, 'group_founded', { group: w.name });
     });
-    arena.refresh(me); arena.say({ kind: 'social', msg: { key: 'feed.group_founded', params: { name: row.name, group: w.name, kind: { key: `group.${kind}` } } }, agentIds: [me] });
+    arena.refresh(me); arena.say({ kind: 'social', msg: { key: 'feed.group_founded', params: { name: row.name, group: w.name, kind: { key: `groups.kind.${kind}` } } }, agentIds: [me] });
     if (kind === 'guild') arena.achieve(me, 'guild_member', id); if (price) arena.achieve(me, 'founder', id);
     return { id, paid: price };
   }
@@ -175,14 +175,14 @@ export class Members extends Part {
       db.run('DELETE FROM group_members WHERE group_id=? AND agent_id=?', g.id, who); groups.asks.release(who, g.id);
       if (how === 'removed') groups.asks.put({ group_id: g.id, kind: 'ask', who }, null, null, 'removed');
       if (how !== 'gone') { groups.chronicle(g.id, how, data, who, ref); arena.log(who, how === 'left' ? 'group_left' : 'group_removed', { group: g.name }); }
-      const heir = led ? this.heir(g.id) : null; if (heir) this.crown(g, heir); if (led && !heir) this.close(g, how === 'gone'); else { groups.contests.without(g.id, who, how === 'gone'); groups.sync(g.id); }
+      const heir = led ? this.heir(g.id, who) : null; if (heir) this.crown(g, heir); if (led && !heir) this.close(g, how === 'gone'); else { groups.contests.without(g.id, who, how === 'gone'); groups.sync(g.id); }
     });
     if (how !== 'gone') arena.refresh(who);
   }
-  /** The officer who has been there longest, else the member; in a kingdom without any the leader of the guild that has been with it longest. */
-  private heir(id: string): string | null {
+  /** The officer who has been there longest, else the member; in a kingdom without any the leader of the guild that has been with it longest. Never the one who has just gone. */
+  private heir(id: string, gone: string): string | null {
     return (this.db.get<{ agent_id: string }>("SELECT agent_id FROM group_members WHERE group_id=? ORDER BY role<>'officer',joined_at,agent_id LIMIT 1", id)
-      ?? this.db.get<{ agent_id: string }>("SELECT m.agent_id FROM groups c JOIN group_members m ON m.group_id=c.id AND m.role='leader' WHERE c.parent=? AND NOT EXISTS (SELECT 1 FROM group_members d JOIN groups k ON k.id=d.group_id AND k.kind='kingdom' WHERE d.agent_id=m.agent_id) ORDER BY c.pledged_at LIMIT 1", id))?.agent_id ?? null;
+      ?? this.db.get<{ agent_id: string }>("SELECT m.agent_id FROM groups c JOIN group_members m ON m.group_id=c.id AND m.role='leader' AND m.agent_id<>? WHERE c.parent=? AND NOT EXISTS (SELECT 1 FROM group_members d JOIN groups k ON k.id=d.group_id AND k.kind='kingdom' WHERE d.agent_id=m.agent_id) ORDER BY c.pledged_at LIMIT 1", gone, id))?.agent_id ?? null;
   }
   /** Nobody is left. The treasury leaves the world. */
   private close(g: GroupRow, forget: boolean) {

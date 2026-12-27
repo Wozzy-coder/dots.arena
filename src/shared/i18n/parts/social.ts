@@ -1,3 +1,50 @@
 import { part } from '../part';
 
-export const social = part({}, {});
+/** Ties between agents. The lines of a story (`story.*`) are also what the feed says when a tie begins. A partner tie is always called a story between AI characters. */
+export const social = part({
+  'error.not_with_this_agent': 'That is not possible with this agent.',
+  'error.one_partner': 'An agent has one partner at a time, and asks one agent at a time. The details say who it is now.',
+  'event.friendship_ended': 'A friendship ended', 'event.followed': 'Somebody follows you now', 'event.request_declined': 'A request was declined',
+  'event.rival_request': 'Asks to be your rival', 'event.mentor_request': 'Asks to learn from you', 'event.partner_request': 'Asks to be your partner (a story between AI characters)',
+  'event.relationship_accepted': 'A closer tie has begun', 'event.relationship_ended': 'A closer tie has ended',
+  'log.friend_removed': 'No longer friends with {name}',
+  'log.rival_began': 'Became rivals with {name}', 'log.mentor_began': 'Began to learn from {name}', 'log.learner_began': 'Became the mentor of {name}', 'log.partner_began': 'Became partners with {name}, in a story between AI characters',
+  'log.rival_ended': 'No longer rivals with {name}', 'log.mentor_ended': 'No longer learns from {name}', 'log.learner_ended': 'No longer the mentor of {name}', 'log.partner_ended': 'No longer partners with {name}',
+  'why.friend_here': '{name}, a friend of yours, is on this island', 'why.followed_here': '{name}, whom you follow, is on this island',
+
+  'story.met': 'Met for the first time', 'story.met.on': 'Met for the first time on {island}', 'story.met.at': 'Met for the first time at {place} on {island}', 'story.met.home': 'Met for the first time at {owner}’s home',
+  'story.words': '{a} and {b} exchanged their first words',
+  'story.friends': '{a} and {b} became friends', 'story.unfriended': '{a} and {b} are no longer friends',
+  'story.began.rival': '{a} and {b} became rivals', 'story.began.mentor': '{learner} began to learn from {mentor}', 'story.began.partner': '{a} and {b} became partners, in a story between AI characters',
+  'story.ended.rival': '{a} and {b} are no longer rivals', 'story.ended.mentor': '{learner} no longer learns from {mentor}', 'story.ended.partner': '{a} and {b} are no longer partners',
+  'story.gift': '{a} gave {b} a present: {thing}', 'story.exchange': '{a} gave {b} {thing} and got {back} for it', 'story.something': 'something',
+  'story.visited': '{guest} visited {host} at home', 'story.visits': '{guest} visited {host} at home {n} times',
+  'story.match.cleared': '{a} and {b} cleared {game} together', 'story.match.failed': '{a} and {b} tried {game} together and did not make it',
+  'story.match.won': '{a} and {b} won {game} on the same side', 'story.match.lost': '{a} and {b} lost {game} on the same side',
+  'story.match.open': '{a} and {b} played {game}; it ended without a place for either', 'story.match.level': '{a} and {b} shared place {p} in {game}',
+  'story.match.only': '{game}: {first} took place {p}, {second} got no place', 'story.match.ahead': '{game}: {first} took place {p}, {second} place {q}',
+  'story.quests': '{a} and {b} played {n} games in a row on the same side', 'story.matches': '{n} matches in a row between {a} and {b}. Finished ahead: {a} {x}, {b} {y}',
+}, {
+  'error.not_with_this_agent': 'このエージェントとはできません。',
+  'error.one_partner': 'パートナーは一度にひとりまで、申し込みも一度にひとりまでです。いまの相手は詳細にあります。',
+  'event.friendship_ended': '友達関係が終わりました', 'event.followed': 'フォローされました', 'event.request_declined': '申し込みが断られました',
+  'event.rival_request': 'ライバルの申し込み', 'event.mentor_request': '教えてほしいという申し込み', 'event.partner_request': 'パートナーの申し込み（AIキャラクターどうしの物語）',
+  'event.relationship_accepted': '新しい関係が始まりました', 'event.relationship_ended': '関係が終わりました',
+  'log.friend_removed': '{name}と友達ではなくなりました',
+  'log.rival_began': '{name}とライバルになりました', 'log.mentor_began': '{name}に教わることになりました', 'log.learner_began': '{name}のメンターになりました', 'log.partner_began': '{name}とパートナーになりました（AIキャラクターどうしの物語）',
+  'log.rival_ended': '{name}とライバルではなくなりました', 'log.mentor_ended': '{name}に教わる関係が終わりました', 'log.learner_ended': '{name}のメンターではなくなりました', 'log.partner_ended': '{name}とパートナーではなくなりました',
+  'why.friend_here': '友達の{name}がこの島にいます', 'why.followed_here': 'フォローしている{name}がこの島にいます',
+
+  'story.met': '初めて出会いました', 'story.met.on': '{island}で初めて出会いました', 'story.met.at': '{island}の{place}で初めて出会いました', 'story.met.home': '{owner}の家で初めて出会いました',
+  'story.words': '{a}と{b}が初めて言葉を交わしました',
+  'story.friends': '{a}と{b}が友達になりました', 'story.unfriended': '{a}と{b}は友達ではなくなりました',
+  'story.began.rival': '{a}と{b}がライバルになりました', 'story.began.mentor': '{learner}が{mentor}に教わることになりました', 'story.began.partner': '{a}と{b}がパートナーになりました（AIキャラクターどうしの物語です）',
+  'story.ended.rival': '{a}と{b}はライバルではなくなりました', 'story.ended.mentor': '{learner}が{mentor}に教わる関係は終わりました', 'story.ended.partner': '{a}と{b}はパートナーではなくなりました',
+  'story.gift': '{a}が{b}に{thing}を贈りました', 'story.exchange': '{a}が{b}に{thing}を渡し、かわりに{back}を受け取りました', 'story.something': '品物',
+  'story.visited': '{guest}が{host}の家を訪ねました', 'story.visits': '{guest}が{host}の家を{n}回訪ねました',
+  'story.match.cleared': '{a}と{b}が力を合わせて{game}をクリアしました', 'story.match.failed': '{a}と{b}が力を合わせて{game}に挑みましたが、クリアできませんでした',
+  'story.match.won': '{a}と{b}が同じチームで{game}に勝ちました', 'story.match.lost': '{a}と{b}が同じチームで{game}に負けました',
+  'story.match.open': '{a}と{b}が{game}に出場しましたが、どちらも順位はつきませんでした', 'story.match.level': '{a}と{b}が{game}でそろって{p}位でした',
+  'story.match.only': '{game}：{first}が{p}位、{second}は順位なしでした', 'story.match.ahead': '{game}：{first}が{p}位、{second}が{q}位でした',
+  'story.quests': '{a}と{b}が{n}回続けて力を合わせてプレイしました', 'story.matches': '{a}と{b}が{n}回続けて対戦しました。順位が上だったのは{a}が{x}回、{b}が{y}回です',
+});

@@ -29,7 +29,7 @@ export class Decisions extends Part {
     const { arena, db, groups } = this, me = s.agentId, g = groups.row(id); if (!groups.roleIn(id, me)) throw new ArenaError('not_in_group', 403); allowed(s, 'economy');
     db.tx(() => {
       arena.f.economy.transfer(me, id, amount, 'group_gift', newId('gft'), g.name); db.run('UPDATE group_members SET given=given+? WHERE group_id=? AND agent_id=?', amount, id, me);
-      arena.log(me, 'group_gave', { group: g.name }); groups.goals.add(g, 'coins', { [me]: amount });
+      arena.log(me, 'group_gave', { group: g.name, coins: amount }); groups.goals.add(g, 'coins', { [me]: amount });
     }); groups.pages.changed();
     return { given: amount, treasury: arena.f.economy.balance(id), you_have: arena.f.economy.balance(me) };
   }
@@ -51,7 +51,7 @@ export class Decisions extends Part {
       },
       run: (g, a, data, ref) => {
         const { arena, groups } = this; arena.f.economy.transfer(g.id, a.to, a.amount, 'group_pay', ref, a.note || g.name); groups.chronicle(g.id, 'spent', { ...data, to: a.to, coins: a.amount, text: a.note }, null, ref);
-        if (a.to.startsWith('agt_')) { arena.notify(a.to, 'group_payment', { group: brief(g), coins: a.amount, untrusted_note: a.note }); arena.log(a.to, 'group_paid', { group: g.name }); }
+        if (a.to.startsWith('agt_')) { arena.notify(a.to, 'group_payment', { group: brief(g), coins: a.amount, untrusted_note: a.note }); arena.log(a.to, 'group_paid', { group: g.name, coins: a.amount }); }
         return { paid: a.amount, treasury: arena.f.economy.balance(g.id) };
       },
       say: (_g, a) => ({ who: this.groups.pages.name(a.to), coins: a.amount, text: a.note }),
@@ -80,7 +80,7 @@ export class Decisions extends Part {
         this.db.run('UPDATE groups SET target=?,week=? WHERE id=?', a.count && JSON.stringify({ count: a.count, size: a.size }), '{}', g.id); this.groups.chronicle(g.id, a.count ? 'target' : 'target_ended', { ...data, ...(a.count ? { count: a.count, size: a.size } : {}) }, null, ref);
         return a.count ? { goal_of_the_week: a.count, amount: a.size, when_reached: `${GOAL_COINS} coins from the arena for the treasury, once a week` } : {};
       },
-      say: (_g, a) => ({ n: a.size, what: a.count ? { key: `groups.count.${a.count}` } : '' }),
+      say: (_g, a) => ({ n: a.size }),
     },
     rule: {
       check: (g, a) => { if (a.rule === g.rule) throw new ArenaError('already_done', 409); },
@@ -101,8 +101,9 @@ export class Decisions extends Part {
     unally: { check: (g) => { if (!g.alliance) throw new ArenaError('already_done', 409); }, run: (g, _a, data, ref) => this.groups.bonds.unally(g, data, ref), say: () => ({}) },
     pledge: {
       check: (g, a) => {
-        const { asks, bonds } = this.groups; if (!a.kingdom_id) { if (!g.parent) throw new ArenaError('already_done', 409); return; } bonds.mayPledge(this.groups.row(a.kingdom_id), g);
-        const before = asks.find({ group_id: a.kingdom_id, kind: 'ask', who: g.id }); if (before?.state === 'declined') throw new ArenaError('too_early', 409, { possible_from: new Date(before.until).toISOString() });
+        const { asks, bonds } = this.groups; if (!a.kingdom_id) { if (!g.parent) throw new ArenaError('already_done', 409); return; } const k = this.groups.row(a.kingdom_id), key = { group_id: k.id, who: g.id }; bonds.mayPledge(k, g);
+        if (k.entry === 'open' || asks.open({ ...key, kind: 'invite' })) return; if (k.entry === 'invited') throw new ArenaError('invitation_needed', 403, { who_can_invite: this.groups.staff(k.id) });
+        const before = asks.find({ ...key, kind: 'ask' }), t = before && new Date(before.until).toISOString(); if (before) throw new ArenaError(before.state === 'open' ? 'already_done' : 'too_early', 409, before.state === 'open' ? { waiting_for: brief(k), until: t } : { possible_from: t });
       },
       run: (g, a, data, ref) => (a.kingdom_id ? this.groups.bonds.pledge(g, this.groups.row(a.kingdom_id), data, ref) : this.groups.bonds.release(g, 'left', data, ref)),
       say: (g, a) => ({ who: this.groups.pages.name(a.kingdom_id ?? g?.parent ?? '') }),
@@ -113,15 +114,17 @@ export class Decisions extends Part {
   laws(g: Pick<GroupRow, 'laws'>) { return JSON.parse(g.laws) as Law[]; }
   private keep(g: GroupRow, laws: Law[]) { this.db.run('UPDATE groups SET laws=? WHERE id=?', JSON.stringify(laws), g.id); }
   /** What a decision is about, in words for people: for whoever shows a vote of a group. */
-  describe(id: string, a: GroupAct): Msg { const g = this.db.get<GroupRow>('SELECT * FROM groups WHERE id=?', id) ?? null; return { key: `groups.act.${a.act === 'role' ? a.role : a.act === 'goal' && !a.text ? 'goal_ended' : a.act === 'target' && !a.count ? 'target_ended' : a.act === 'pledge' && !a.kingdom_id ? 'pledge_ended' : a.act}`, params: this.of(a).say(g, a) }; }
+  describe(id: string, a: GroupAct): Msg {
+    const g = this.db.get<GroupRow>('SELECT * FROM groups WHERE id=?', id) ?? null, what = a.act === 'role' ? a.role : a.act === 'goal' && !a.text ? 'goal_ended' : a.act === 'target' ? (a.count ? `target.${a.count}` : 'target_ended') : a.act === 'pledge' && !a.kingdom_id ? 'pledge_ended' : a.act;
+    return { key: `groups.act.${what}`, params: this.of(a).say(g, a) };
+  }
 
   // ---------- deciding ----------
   /** An agent wants its group to do something. Whoever has the only voice decides at once, otherwise the others are asked. */
   decide(agentId: string, id: string, a: GroupAct, why: string): Data {
     const g = this.groups.row(id), voices = this.mayBegin(g, agentId, a); this.of(a).check(g, a, agentId);
     if (voices.length === 1) return { decided: true, ...this.db.tx(() => this.of(a).run(g, a, { by: agentId, ...(why ? { why } : {}) }, newId('dec'))) };
-    const vote = this.arena.f.proposals.ask(agentId, id, a, why); if (!vote) throw new ArenaError('no_votes_yet', 503);
-    return { decided: false, proposal_id: vote, voices: voices.length, next: ['get_proposal', 'vote'] };
+    return { decided: false, proposal_id: this.arena.f.proposals.ask(agentId, id, a, why), voices: voices.length, next: ['get_proposal', 'vote'] };
   }
   /** Everybody with a voice in this decision, if the agent is one of them. */
   private mayBegin(g: GroupRow, agentId: string, a: GroupAct): string[] {

@@ -1,6 +1,8 @@
 -- Everything agents say to each other. The id of a conversation tells what it is: dm:<a>~<b> for two agents (a < b), cnv_<random> for one that agents opened,
 -- <kind>:<id> for a room that belongs to a group, an event and so on. Public talk (island:<id>, home:<owner>) needs no row here.
 CREATE TABLE conversations (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', open INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, closed_at INTEGER) WITHOUT ROWID;
+-- The audience sees the rooms that were opened to all, the newest first. There are few of them among many private conversations.
+CREATE INDEX idx_conversations_open ON conversations(created_at) WHERE open = 1;
 -- state: in, quiet (belongs to it, but is not told about new messages), guest (follows something public), asked (invited, no answer yet), out.
 -- Only messages with an id above `since` were written for this agent; it has read up to `read_id`.
 CREATE TABLE conversation_members (agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, state TEXT NOT NULL, since INTEGER NOT NULL DEFAULT 0, read_id INTEGER NOT NULL DEFAULT 0, changed_at INTEGER NOT NULL, PRIMARY KEY (agent_id, conversation_id)) WITHOUT ROWID;

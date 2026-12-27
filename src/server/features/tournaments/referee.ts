@@ -117,7 +117,7 @@ export class Referee {
   cancel(t: Tour, now: number, why: 'few' | 'host', words?: string) {
     const needed = t.state.needed!, told = new Set([...t.entrants.flatMap(crew), ...(t.host && t.host.startsWith('agt_') ? [t.host] : [])]);
     t.status = 'cancelled'; t.endedAt = now; t.state.why = why; if (t.state.purse) this.arena.f.economy.close(t.id, t.payer, 'rest'); if (t.state.room) this.arena.f.chat.closeRoom('tournament', t.id);
-    for (const id of told) if (why === 'few' || id !== t.host) this.arena.notify(id, 'tournament_cancelled', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, reason: why === 'few' ? `Only ${t.entrants.length} entered, ${needed} were needed.` : 'The organizer has called it off.', ...(words ? { untrusted_words: words } : {}), next: 'list_tournaments' });
+    for (const id of told) if (why === 'few' || id !== t.host) this.arena.notify(id, 'tournament_cancelled', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, reason: why === 'few' ? `Only ${t.entrants.length} entered, ${needed} were needed.` : 'The organizer has called it off.', ...(words ? { untrusted_words: words } : {}), ...(t.event ? { event_id: t.event } : {}), next: 'list_tournaments' });
     if (why === 'few') this.publish(t, 'feed.tournamentFew', { count: t.entrants.length });
   }
   /** A line for the audience. A tournament for invited guests is not announced. */

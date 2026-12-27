@@ -9,6 +9,8 @@ export const LATE_MS = 2 * MINUTE, BUSY_MS = 8 * MINUTE;
 export const ROUND_MS = DAY;
 /** Live: when the entrants are reminded. */
 export const SOON_MS = 5 * MINUTE;
+/** An event enters its guests when it begins. This long after the start they are still taken, and too few are not yet too few. */
+export const GUESTS_MS = MINUTE;
 export const AHEAD = { min: 5 * MINUTE, max: 14 * DAY } as const, SIZE = { min: 2, max: 16 } as const, OPEN_PER_HOST = 2, TEAM_SIZE = 2;
 /** Games in which everybody can play when they have time. Everything else needs all players at once. */
 export const OWN_TIME: readonly Mode[] = ['creation_race', 'ogiri', 'maze_sprint', 'puzzles'];

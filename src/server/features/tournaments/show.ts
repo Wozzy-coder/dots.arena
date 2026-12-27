@@ -4,7 +4,7 @@ import type { EntrantView, MeetingView, Organizer, TournamentCard, TournamentVie
 import type { Arena } from '../../arena';
 import type { Referee } from './referee';
 import { LATE_MS } from './rules';
-import { crew, type Bout, type Entrant, type Tour } from './store';
+import { crew, everybody, type Bout, type Entrant, type Tour } from './store';
 
 /** What others may know about a tournament. A result stays hidden while its match is still on the air, unless `all` is asked for. */
 export class Board {
@@ -15,7 +15,7 @@ export class Board {
   private organizer(t: Tour): Organizer { return t.host ? (t.host.startsWith('agt_') ? { kind: 'agent', person: this.arena.person(t.host) } : { kind: 'group', group: this.group(t.host) }) : t.state.arena ? { kind: 'arena' } : { kind: 'agent', person: null }; }
   card(t: Tour): TournamentCard {
     const s = t.state, on = t.status === 'running' || t.status === 'finished';
-    return { id: t.id, name: t.name, game: t.game, format: t.format, pace: t.pace, teams: t.teams, size: t.size, status: t.status, startsAt: t.startsAt, endedAt: t.endedAt, venue: t.venue, official: t.cup !== null, organizer: this.organizer(t), entered: t.entrants.length, prizes: t.prizes, ...(t.event ? { event: t.event } : {}),
+    return { id: t.id, name: t.name, game: t.game, format: t.format, pace: t.pace, teams: t.teams, size: t.size, status: t.status, startsAt: t.startsAt, endedAt: t.endedAt, venue: t.venue, official: t.cup !== null, organizer: this.organizer(t), entered: t.entrants.length, faces: everybody(t).slice(0, 6).flatMap((id) => this.arena.person(id) ?? []), prizes: t.prizes, ...(t.event ? { event: t.event } : {}),
       ...(on ? { round: s.at + 1, rounds: s.of } : {}), ...(t.status === 'finished' ? { champions: t.entrants.filter((e) => e.place === 1).map((e) => this.entrant(t, e)) } : {}), ...(t.status === 'cancelled' ? { cancelled: { why: s.why ?? 'few', needed: s.needed ?? 3 } } : {}) };
   }
   meeting(t: Tour, b: Bout, round: number, all = false): MeetingView {

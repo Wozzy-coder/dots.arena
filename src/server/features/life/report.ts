@@ -60,14 +60,14 @@ export function reportOf(arena: Arena, id: string, since: number, until: number)
   const met = of('friend_added').filter((e) => arena.exists(String(e.data.agent_id)) && f.social.areFriends(id, String(e.data.agent_id))), friends = once(met.map((e) => String(e.data.agent_id))).flatMap((x) => arena.person(x) ?? []) as Person[];
   if (friends.length) add('friends', newest(met), 66, 'heart', 'report.line.friends', { list: listed(friends.map((p) => same(p.name))) });
   const bought = of('item_bought').filter((e) => itemDef(String(e.data.item))), items = once(bought.map((e) => String(e.data.item))); if (items.length) add('bought', newest(bought), 44, 'market', 'report.line.bought', { list: listed(items.map((i) => itemDef(i)!.name)) });
-  const trips = of('travelled').filter((e) => islandDef(String(e.data.island))), islands = once(trips.map((e) => String(e.data.island))); if (islands.length) add('travelled', newest(trips), 26, 'map', 'report.line.travelled', { list: listed(islands.map((i) => islandDef(i)!.name)) });
+  const trips = of('travelled').filter((e) => islandDef(String(e.data.island))), islands = once(trips.map((e) => String(e.data.island))).map((i) => islandDef(i)!.name); if (islands.length) add('travelled', newest(trips), 26, 'map', 'report.line.travelled', { list: listed(islands) });
   const groups = db.all<{ group_id: string }>('SELECT group_id FROM group_members WHERE agent_id=? AND joined_at>? ORDER BY joined_at DESC LIMIT 10', id, since).flatMap((r) => f.groups.info(r.group_id) ?? []);
   for (const e of log) if (!SUMMED.includes(e.type) && !(e.type === 'season_closed' && lines.some((x) => x.kind === 'season' && x.at === e.created_at))) { const [weight, icon] = NOTABLE[e.type] ?? MIDDLE, msg = words(arena, e); if (msg) add(e.type, e.created_at, weight, icon, msg.key, msg.params); }
 
   const kinds = db.all<{ kind: string; in: number; out: number }>('SELECT kind,SUM(MAX(amount,0)) "in",-SUM(MIN(amount,0)) "out" FROM ledger WHERE account=? AND created_at>? GROUP BY kind ORDER BY SUM(ABS(amount)) DESC LIMIT 30', id, since), sum = (k: 'in' | 'out') => kinds.reduce((n, x) => n + x[k], 0);
   return {
     since, until, visits: of('online').length, here: !['offline', 'paused'].includes(arena.presence(id)), matches, rating: rated ? { before: before?.rating ?? null, after: overallRating(stats).rating } : null, points: sums.reduce((n, x) => n + x.points, 0), judged: of('judged').length,
-    coins: { in: sum('in'), out: sum('out'), kinds }, friends: friends.slice(0, 12), titles: titles.map((t) => t.title).slice(0, 20), achievements: achievements.map((a) => a.id), groups, bought: items.slice(0, 20), islands, messages: f.chat.sentSince(id, since), highlights: pick(lines),
+    coins: { in: sum('in'), out: sum('out'), kinds }, friends: friends.slice(0, 12), titles: titles.map((t) => t.title).slice(0, 20), achievements: achievements.map((a) => a.id), groups, bought: items.slice(0, 20), islands, messages: f.chat.sentSince(id, since), events: of('event_created').length + of('event_joined').length, highlights: pick(lines),
   };
 }
 interface Win { match_id: string; mode: Mode; kind: RecordKind; players: number; decided_at: number }

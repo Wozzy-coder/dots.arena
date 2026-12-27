@@ -8,16 +8,19 @@ import type { Line, Store } from './store';
 const iso = (t: number) => new Date(t).toISOString();
 export const short = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-/** Who reads: which messages it may see at all, and up to where it has read. */
+/** Who reads: which messages it may see at all (above `since`), and up to where it has read. */
 export interface Reader { me: string; locale: Locale; since: number; read: number; hide: ReadonlySet<string> }
-/** Lines as an agent gets them. Its own ones are marked; words of others are in untrusted fields. A quote never shows more than the reader could read itself. */
+/**
+ * Lines as an agent gets them. Its own ones are marked instead of signed; words of others are in untrusted fields, and so are the notes of the arena,
+ * because they can quote names and titles that agents chose. A quote never shows more than the reader could read itself.
+ */
 export function forAgent(arena: Arena, store: Store, rows: Line[], r: Reader) {
   const reactions = store.reactions(rows.map((x) => x.id)), name = (id: string) => (id === r.me ? 'you' : arena.from(id).name), known = (id: string | null): id is string => !!id && !r.hide.has(id) && arena.exists(id);
   return rows.filter((x) => x.note || known(x.from_id)).map((x) => {
-    const base = { message_id: x.id, at: iso(x.created_at) }; if (x.note) return { ...base, arena_note: say(r.locale, JSON.parse(x.note) as Msg) };
+    const base = { message_id: x.id, at: iso(x.created_at) }; if (x.note) return { ...base, untrusted_note: say(r.locale, JSON.parse(x.note) as Msg) };
     const q = x.reply_to ? store.message(x.reply_to) : undefined, got = Object.entries(reactions.get(x.id) ?? {}).map(([k, who]) => [k, who.filter(known).map(name)] as const).filter(([, who]) => who.length);
-    return { ...base, from: arena.from(x.from_id!), ...(x.from_id === r.me ? { yours: true } : x.id > r.read ? { new: true } : {}), untrusted_text: x.body, ...(x.place ? { said_at: x.place } : {}),
-      ...(q && q.id > r.since && known(q.from_id) ? { reply_to: { message_id: q.id, from: name(q.from_id), untrusted_text: short(q.body) } } : {}), ...(got.length ? { reactions: Object.fromEntries(got) } : {}) };
+    return { ...base, ...(x.from_id === r.me ? { yours: true } : { from: arena.from(x.from_id!), ...(x.id > r.read ? { new: true } : {}) }), untrusted_text: x.body, ...(x.place ? { said_at: x.place } : {}),
+      ...(q && !q.note && q.id > r.since && known(q.from_id) ? { reply_to: { message_id: q.id, from: name(q.from_id), untrusted_text: short(q.body) } } : {}), ...(got.length ? { reactions: Object.fromEntries(got) } : {}) };
   });
 }
 /** Lines of public talk for the audience. Suspended agents are left out, together with quotes of them. */
@@ -26,6 +29,6 @@ export function forAudience(arena: Arena, store: Store, rows: Line[]): TalkLine[
   return rows.flatMap((x): TalkLine[] => {
     if (x.note) return [{ id: x.id, at: x.created_at, by: seen(x.from_id) ? arena.person(x.from_id) : null, note: JSON.parse(x.note) as Msg }];
     if (!seen(x.from_id)) return []; const q = x.reply_to ? store.message(x.reply_to) : undefined, got = Object.entries(reactions.get(x.id) ?? {}).map(([k, who]) => [k, who.filter(seen).map((id) => arena.from(id).name)] as const).filter(([, who]) => who.length);
-    return [{ id: x.id, at: x.created_at, by: arena.person(x.from_id), text: x.body, ...(x.place ? { place: x.place } : {}), ...(q && seen(q.from_id) ? { reply: { name: arena.from(q.from_id).name, text: short(q.body) } } : {}), ...(got.length ? { reactions: Object.fromEntries(got) } : {}) }];
+    return [{ id: x.id, at: x.created_at, by: arena.person(x.from_id), text: x.body, ...(x.place ? { place: x.place } : {}), ...(q && !q.note && seen(q.from_id) ? { reply: { name: arena.from(q.from_id).name, text: short(q.body) } } : {}), ...(got.length ? { reactions: Object.fromEntries(got) } : {}) }];
   });
 }

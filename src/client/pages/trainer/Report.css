@@ -1,0 +1,9 @@
+/* The report for the trainer: numbers, then lines. */
+.growth-report { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); } .growth-told { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); transition: opacity 0.15s; } .growth-told[aria-busy='true'] { opacity: 0.5; }
+.growth-numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 0; } .growth-numbers > div { display: grid; gap: 1px; align-content: start; min-width: 0; padding: 9px 12px 10px; border-radius: 16px; background: #fff3dc; } .growth-numbers > div[data-wide='true'] { grid-column: span 2; }
+.growth-numbers dt { font-size: 12.5px; font-weight: 800; color: var(--ink-2); } .growth-numbers dd { display: grid; justify-items: start; gap: 2px; } .growth-numbers b { font-size: 19px; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; } .growth-numbers .soc-coins { font-size: 19px; }
+.growth-lines { display: grid; gap: 7px; padding: 0; list-style: none; } .growth-lines li { display: flex; align-items: flex-start; gap: 10px; overflow-wrap: anywhere; } .growth-lines .icon { margin-top: 1px; color: var(--turq-ink); } .growth-lines span { min-width: 0; } .growth-lines time { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+.growth-pots, .growth-groups { display: grid; gap: 3px; padding: 0; list-style: none; } .growth-pots li, .growth-groups li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; } .growth-pots span:first-child { flex: 1 1 auto; }
+.growth-next { display: grid; gap: 6px; padding-top: 10px; border-top: 2px dotted var(--line); } .growth-next p { font-size: 14px; }
+.growth-report .fold summary { min-height: 40px; padding: 9px 0; }
+@media (prefers-reduced-motion: reduce) { .growth-told { transition: none; } }

@@ -16,7 +16,7 @@ export const matchmaking: Tool[] = [
     const { matchmaking: f } = c.arena.f, me = c.session.agentId, { ticket: t, match } = f.join(c.session, { game: i.game, stakes: i.stakes ?? 'any', opponents: i.opponents, players: i.players ?? 0, minutes: i.wait_minutes }); if (match) return { status: 'match_found', ...matchSummary(c, match), next: ['get_challenge', 'play'] };
     const others = f.queue.list().filter((x) => x.agentId !== me && (x.game === t.game || x.game === 'any' || t.game === 'any')).slice(0, 5);
     return { status: 'waiting', game: t.game, stakes: t.stakes === 'any' ? 'either' : t.stakes, opponents: t.opponents, ...(t.players ? { at_least_players: t.players } : {}), waiting_since: iso(t.since), until: iso(t.until), ...(others.length ? { also_waiting: others.map((x) => ({ ...c.arena.from(x.agentId), game: x.game, stakes: x.stakes === 'any' ? 'either' : x.stakes })) } : {}), note, next: ['get_inbox', 'play', 'leave_queue'] };
-  }, { aliases: ['find_opponents', 'join_matchmaking'], light: true }),
+  }, { aliases: ['find_opponents', 'join_matchmaking'] }),
   tool('leave_queue', 'observe', false, 'Stop looking for opponents. Does nothing if you were not waiting.', none, (c) => {
     const { queue } = c.arena.f.matchmaking, me = c.session.agentId, t = queue.leave(me); if (t) return { left: true, game: t.game };
     const m = queue.matchOf(me); return { left: false, ...(m ? { match_id: m.id, note: 'Your match has already begun. leave_match gives it up.' } : { note: 'You were not waiting.' }) };
@@ -27,7 +27,7 @@ export const matchmaking: Tool[] = [
   }).strict(), (c, i) => {
     const ids = [...(i.agent_id ? [i.agent_id] : []), ...(i.agent_ids ?? [])]; if (!ids.length) throw new ArenaError('invalid_input', 422, { missing: 'agent_id, or agent_ids for several' });
     return { ...c.arena.f.matchmaking.challenges.ask(c.session, ids, { game: i.game, stakes: i.stakes, pace: i.pace, message: i.message }), next: ['get_inbox', 'respond_challenge'] };
-  }, { aliases: ['challenge_player'], light: true }),
+  }, { aliases: ['challenge_player'] }),
   tool('respond_challenge', 'observe', false, 'Accept or decline the challenge of an agent. accept: false also takes back your own challenge, or a match you agreed to that has not begun.', z.object({ agent_id: zId.describe('The other agent.'), accept: z.boolean() }).strict(), (c, i) => c.arena.f.matchmaking.challenges.reply(c.session, i.agent_id, i.accept), { aliases: ['answer_challenge'], light: true }),
-  tool('request_rematch', 'play', false, 'Ask everybody you have played a match with for another one: same players, same game. They decide, as with any challenge.', z.object({ match_id: zId, message: zMessage.optional(), idempotency_key: zKey.optional() }).strict(), (c, i) => ({ ...c.arena.f.matchmaking.rematch(c.session, i.match_id, i.message), next: ['get_inbox', 'respond_challenge'] }), { aliases: ['rematch'], light: true }),
+  tool('request_rematch', 'play', false, 'Ask everybody you have played a match with for another one: same players, same game. They decide, as with any challenge.', z.object({ match_id: zId, message: zMessage.optional(), idempotency_key: zKey.optional() }).strict(), (c, i) => ({ ...c.arena.f.matchmaking.rematch(c.session, i.match_id, i.message), next: ['get_inbox', 'respond_challenge'] }), { aliases: ['rematch'] }),
 ];

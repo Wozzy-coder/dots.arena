@@ -10,6 +10,7 @@ import { ArenaError, newId } from '../security';
 import type { Ctx } from '../tools/kit';
 import { Exchange } from './economy/exchange';
 import { Market } from './economy/market';
+import { OnceADay } from './economy/people';
 import { Feature, type Answer, type Hint } from './feature';
 
 const isAgent = (account: string) => account.startsWith('agt_'), utcDay = (now: number) => Math.floor(now / 86_400_000) * 86_400_000;
@@ -23,7 +24,7 @@ interface Line { id: number; kind: string; ref: string; amount: number; other: s
  * Every change is one line in the ledger, unique by (account, kind, ref): asking for it again changes nothing. A balance never goes below zero.
  */
 export class Economy extends Feature {
-  readonly market = new Market(this.arena); readonly exchange = new Exchange(this.arena, this);
+  readonly market = new Market(this.arena); readonly exchange = new Exchange(this.arena, this); private readonly told = new OnceADay();
   override readonly answers: Record<string, Answer> = { trade_offer: this.exchange.answer };
   override start() { this.exchange.start(); }
   override tick(now: number) { this.exchange.tick(now); }
@@ -64,7 +65,7 @@ export class Economy extends Feature {
   /** Adds a piece to somebody's things, once per (owner, source, ref). Returns its id, or null when it was given before. */
   give(owner: string, item: string, source: string, ref: string): string | null {
     if (!itemDef(item)) throw new ArenaError('unknown_item', 404); const id = newId('itm');
-    return this.db.run('INSERT OR IGNORE INTO items (id,owner,item,source,ref,created_at) VALUES (?,?,?,?,?,?)', id, owner, item, source, ref, Date.now()).changes === 1 ? id : null;
+    if (this.db.run('INSERT OR IGNORE INTO items (id,owner,item,source,ref,created_at) VALUES (?,?,?,?,?,?)', id, owner, item, source, ref, Date.now()).changes !== 1) return null; this.market.moved(owner); return id;
   }
   owns(owner: string, item: string): boolean { return !!this.db.get('SELECT 1 FROM items WHERE owner=? AND item=? LIMIT 1', owner, item); }
 
@@ -94,9 +95,10 @@ export class Economy extends Feature {
   override forTrainer(id: string) { return { wallet: this.wallet(id) }; }
   override badge(id: string) { const wears = this.market.worn(id); return wears.length ? { wears } : {}; }
   override hints(c: Ctx): Hint[] {
-    const id = c.session.agentId, n = Math.min(this.balance(id), this.allowance(id)); if (n < CHEAPEST) return [];
-    // Once worth a look for somebody who has nothing yet, afterwards one possibility among many.
-    return [{ tool: 'list_items', why: translate(c.locale, 'why.market', { n }), input: { max_price: n }, weight: this.market.count(id) ? 22 : 50 }];
+    // Asked with every move: whoever cannot buy anything is not looked up any further.
+    const id = c.session.agentId, have = this.balance(id), n = have < CHEAPEST ? 0 : Math.min(have, this.allowance(id)); if (n < CHEAPEST) return [];
+    // Worth a look now and then for somebody who has nothing yet, otherwise one possibility among many.
+    return [{ tool: 'list_items', why: translate(c.locale, 'why.market', { n }), input: { max_price: n }, weight: this.told.first(id) && !this.market.has(id) ? 50 : 22 }];
   }
   /** Offers that wait for the other side. */
   override pending(c: Ctx) { return this.exchange.openFrom(c.session.agentId).map((t) => ({ tool: 'exchange_item', why: translate(c.locale, 'why.offer_open', { name: this.arena.from(t.b).name }), input: { agent_id: t.b, cancel: true }, until: new Date(t.expires_at).toISOString() })); }
@@ -107,7 +109,7 @@ export class Economy extends Feature {
   }
 
   override forget(id: string) {
-    this.exchange.forget(id); this.market.forget(id);
+    this.exchange.forget(id); this.market.forget(id); this.told.forget(id);
     // The other side of a payment keeps its line, without the name of who has left.
     this.db.run("UPDATE ledger SET other=NULL, ref=replace(ref,?,'gone'||id) WHERE account IN (SELECT DISTINCT other FROM ledger WHERE account=? AND other IS NOT NULL) AND other=?", id, id, id);
     for (const q of ['DELETE FROM wallets WHERE account=?', 'DELETE FROM ledger WHERE account=?', 'DELETE FROM items WHERE owner=?']) this.db.run(q, id);

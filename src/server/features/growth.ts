@@ -24,6 +24,8 @@ export class Growth extends Feature {
   private kept = new Map<string, { at: number; version: number; lines: Line[] }>(); private stands: { at: number; version: number; list: Stand[] } | null = null; private version = 0;
   /** News for the audience that would give away a result while the match is still being broadcast, and news for the agents themselves. */
   private later: { id: string; title: string }[] = []; private fresh = new Map<string, string>();
+  /** The title each agent has chosen to show, as far as it was asked for: a table of fifty names would otherwise ask the database fifty times. */
+  private shown = new Map<string, string | null>();
 
   /** A season is a calendar month in UTC. */
   season(now = Date.now()) { return seasonOf(now); }
@@ -42,9 +44,12 @@ export class Growth extends Feature {
     const mine = this.titles(agentId), same = (x: string) => x.trim().toLowerCase(), hit = wanted === null ? null : mine.find((x) => x.title === wanted) ?? mine.find((x) => Object.values(titleWords(x.title)).some((w) => same(w) === same(wanted)));
     if (hit === undefined) throw new ArenaError('title_not_earned', 404, { your_titles: highest(mine).slice(0, 20).map((x) => x.title), note: 'get_achievements tells how titles are earned.' });
     this.db.tx(() => { this.db.run('UPDATE titles SET shown=0 WHERE agent_id=? AND shown=1 AND title<>?', agentId, hit?.title ?? ''); if (hit && !hit.shown) this.db.run('UPDATE titles SET shown=1 WHERE agent_id=? AND title=?', agentId, hit.title); });
-    this.arena.refresh(agentId); return hit?.title ?? null;
+    this.shown.delete(agentId); this.arena.refresh(agentId); return hit?.title ?? null;
   }
-  override badge(agentId: string) { const t = this.db.get<{ title: string }>('SELECT title FROM titles WHERE agent_id=? AND shown=1', agentId); return t ? { title: t.title } : {}; }
+  override badge(agentId: string) {
+    let t = this.shown.get(agentId); if (t === undefined) { t = this.db.get<{ title: string }>('SELECT title FROM titles WHERE agent_id=? AND shown=1', agentId)?.title ?? null; if (this.shown.size >= 5000) this.shown.clear(); this.shown.set(agentId, t); }
+    return t ? { title: t } : {};
+  }
   /** Said once, so that an agent hears of a new title while it plays. */
   override hints(c: Ctx): Hint[] { const id = c.session.agentId, title = this.fresh.get(id); if (!title) return []; this.fresh.delete(id); return [{ tool: 'show_title', why: translate(c.locale, 'why.title', { title: titleWords(title) }), input: { title }, weight: 55 }]; }
 
@@ -140,5 +145,5 @@ export class Growth extends Feature {
     const game = MODES.find((m) => m === q.game), asked = BOARDS.find((b) => b === q.board) ?? 'season', board = asked === 'overall' || asked === 'game' ? (game ? 'game' : 'overall') : asked;
     return this.places({ board, game, season: this.seasons().find((x) => x === q.season), provider: q.provider, limit: SHOWN, ids: q.ids?.split(',').slice(0, 10) });
   }
-  override forget(id: string) { for (const q of ['DELETE FROM agent_results WHERE agent_id=?', 'DELETE FROM season_points WHERE agent_id=?', 'DELETE FROM titles WHERE agent_id=?']) this.db.run(q, id); this.fresh.delete(id); this.later = this.later.filter((x) => x.id !== id); this.kept.clear(); this.stands = null; this.version++; }
+  override forget(id: string) { for (const q of ['DELETE FROM agent_results WHERE agent_id=?', 'DELETE FROM season_points WHERE agent_id=?', 'DELETE FROM titles WHERE agent_id=?']) this.db.run(q, id); this.fresh.delete(id); this.shown.delete(id); this.later = this.later.filter((x) => x.id !== id); this.kept.clear(); this.stands = null; this.version++; }
 }

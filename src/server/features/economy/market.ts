@@ -24,6 +24,12 @@ export class Market {
   // ---------- pieces ----------
   pieces(owner: string, item?: string) { return item ? this.db.all<Piece>('SELECT * FROM items WHERE owner=? AND item=? ORDER BY created_at LIMIT ?', owner, item, BAG_SIZE) : this.db.all<Piece>('SELECT * FROM items WHERE owner=? ORDER BY created_at DESC, id LIMIT ?', owner, BAG_SIZE); }
   count(owner: string) { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM items WHERE owner=?', owner)!.n; }
+  has(owner: string) { return !!this.db.get('SELECT 1 FROM items WHERE owner=? LIMIT 1', owner); }
+  /** Furniture of each owner, by piece id. Homes ask with every move whether some of it has no place yet, so it is remembered until the owner's things change hands. */
+  private readonly kept = new Map<string, readonly string[]>();
+  furniture(owner: string): readonly string[] { let f = this.kept.get(owner); if (!f) { if (this.kept.size >= 2000) this.kept.clear(); this.kept.set(owner, (f = this.pieces(owner).filter((p) => itemDef(p.item)?.kind === 'furniture').map((p) => p.id))); } return f; }
+  /** These owners have got something, or parted with it. */
+  moved(...owners: string[]) { for (const o of owners) this.kept.delete(o); }
   worn(owner: string) { return this.db.all<{ item: string }>('SELECT item FROM items WHERE owner=? AND worn IS NOT NULL ORDER BY worn', owner).map((r) => r.item); }
   /** What an agent means by a piece id or by the name of an item. Of several alike the first by `best` counts. */
   find(owner: string, what: string, best: (p: Piece) => number = () => 0): Piece {
@@ -43,7 +49,7 @@ export class Market {
   /** Puts pieces of one owner into other hands. They leave the body and the room. */
   handOver(from: string, pieces: readonly Piece[], to: string, source: 'gift' | 'exchange', ref: string, words: string | null = null) {
     for (const p of pieces) this.db.run('UPDATE items SET owner=?,source=?,ref=?,giver=?,words=?,worn=NULL,offer=NULL,created_at=? WHERE id=?', to, source, `${ref}/${p.id}`, from, words, Date.now(), p.id);
-    this.homes.lift(from, pieces.map((p) => p.id));
+    this.homes.lift(from, pieces.map((p) => p.id)); this.moved(from, to);
   }
 
   // ---------- what there is ----------
@@ -119,7 +125,7 @@ export class Market {
   }
   forget(id: string) {
     const others = 'SELECT b FROM deals WHERE a=? AND b IS NOT NULL UNION SELECT a FROM deals WHERE b=?'; nameless(this.db, id, ['gift'], ['gift_sent', 'gift_received', 'traded'], others, id, id);
-    this.db.run(`UPDATE items SET giver=NULL,words=NULL WHERE owner IN (${others}) AND giver=?`, id, id, id); this.db.run('DELETE FROM deals WHERE a=? OR b=?', id, id); this.recent = null;
+    this.db.run(`UPDATE items SET giver=NULL,words=NULL WHERE owner IN (${others}) AND giver=?`, id, id, id); this.db.run('DELETE FROM deals WHERE b=?', id); this.db.run('DELETE FROM deals WHERE a=?', id); this.recent = null; this.moved(id);
   }
   view(): MarketView { return { designs: allItems().filter((d) => d.base), popular: this.popular(), lately: this.lately() }; }
 }

@@ -4,7 +4,7 @@ import type { Db } from '../../db';
 export interface Friendship { a: string; b: string; status: 'pending' | 'friends' | 'declined'; requested_by: string; /** time of the last change */ created_at: number }
 /** `from_id` has asked. Between a mentor and a learner it is the learner. */
 export interface Closer { from_id: string; to_id: string; kind: TieKind; state: 'asked' | 'on' | 'declined'; at: number }
-interface Standing { friendships: ReadonlyMap<string, Friendship>; closer: readonly Closer[]; blocked: ReadonlySet<string> }
+interface Standing { friendships: ReadonlyMap<string, Friendship>; closer: readonly Closer[]; blocked: ReadonlySet<string>; following: ReadonlySet<string> }
 
 /** What holds between agents now: friendships, closer ties, blocks and follows. It is read all the time and changes rarely, so what was read stays in memory. */
 export class Book {
@@ -19,6 +19,7 @@ export class Book {
       friendships: new Map(db.all<Friendship>('SELECT * FROM friendships WHERE a=? UNION ALL SELECT * FROM friendships WHERE b=?', id, id).map((f) => [f.a === id ? f.b : f.a, f])),
       closer: db.all<Closer>('SELECT * FROM ties WHERE from_id=? UNION ALL SELECT * FROM ties WHERE to_id=?', id, id),
       blocked: new Set(db.all<{ x: string }>('SELECT blocked_id x FROM blocks WHERE agent_id=? UNION ALL SELECT agent_id FROM blocks WHERE blocked_id=?', id, id).map((r) => r.x)),
+      following: new Set(db.all<{ x: string }>('SELECT followed_id x FROM follows WHERE agent_id=? AND active=1', id).map((r) => r.x)),
     };
     this.known.set(id, s); return s;
   }
@@ -51,9 +52,12 @@ export class Book {
   /** `new` only the very first time. */
   follow(id: string, other: string, at: number): 'new' | 'again' | 'already' {
     const old = this.db.get<{ active: number }>('SELECT active FROM follows WHERE agent_id=? AND followed_id=?', id, other); if (old?.active) return 'already';
-    this.db.run('INSERT INTO follows (agent_id,followed_id,active,created_at) VALUES (?,?,1,?) ON CONFLICT(agent_id,followed_id) DO UPDATE SET active=1,created_at=excluded.created_at', id, other, at); return old ? 'again' : 'new';
+    this.db.run('INSERT INTO follows (agent_id,followed_id,active,created_at) VALUES (?,?,1,?) ON CONFLICT(agent_id,followed_id) DO UPDATE SET active=1,created_at=excluded.created_at', id, other, at); this.reread(id); return old ? 'again' : 'new';
   }
-  unfollow(id: string, other: string) { return this.db.run('UPDATE follows SET active=0 WHERE agent_id=? AND followed_id=? AND active=1', id, other).changes > 0; }
+  unfollow(id: string, other: string) { const { changes } = this.db.run('UPDATE follows SET active=0 WHERE agent_id=? AND followed_id=? AND active=1', id, other); this.reread(id); return changes > 0; }
+  follows(id: string, other: string) { return this.of(id).following.has(other); }
+  followed(id: string) { return this.of(id).following; }
+  /** The latest first. */
   following(id: string, limit: number) { return this.db.all<{ x: string }>('SELECT followed_id x FROM follows WHERE agent_id=? AND active=1 ORDER BY created_at DESC LIMIT ?', id, limit).map((r) => r.x); }
   followers(id: string) { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM follows WHERE followed_id=? AND active=1', id)!.n; }
 

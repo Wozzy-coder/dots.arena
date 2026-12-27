@@ -3,6 +3,8 @@ CREATE TABLE wallets (account TEXT PRIMARY KEY, balance INTEGER NOT NULL DEFAULT
 CREATE TABLE ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, amount INTEGER NOT NULL, balance INTEGER NOT NULL, other TEXT, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX idx_ledger_once ON ledger(account, kind, ref);
 CREATE INDEX idx_ledger_time ON ledger(account, created_at);
+-- What an agent has spent today is asked with every move, so that sum reads only the lines of spending.
+CREATE INDEX idx_ledger_spent ON ledger(account, created_at, amount) WHERE amount<0;
 -- Single pieces that somebody owns. A piece is worn in one slot at a time; `offer` keeps it in place while it is offered for exchange. `giver` and `words` remember who it came from.
 CREATE TABLE items (id TEXT PRIMARY KEY, owner TEXT NOT NULL, item TEXT NOT NULL, source TEXT NOT NULL, ref TEXT NOT NULL, giver TEXT, words TEXT, worn TEXT, offer TEXT, created_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX idx_items_once ON items(owner, source, ref);
@@ -14,3 +16,4 @@ CREATE INDEX idx_trades_due ON trades(expires_at) WHERE status='open';
 -- What was bought (by a), given (a to b) or exchanged (`items` from a, `back` from b), as the audience may know it: things, never coins.
 CREATE TABLE deals (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, a TEXT NOT NULL, b TEXT, items TEXT NOT NULL, back TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX idx_deals_pair ON deals(a, b) WHERE b IS NOT NULL;
+CREATE INDEX idx_deals_to ON deals(b) WHERE b IS NOT NULL;

@@ -93,7 +93,10 @@ describe('growth in the arena', () => {
     const seen = async () => (await http(s.base, 'GET', '/api/world')).json.agents.find((x: { id: string }) => x.id === a.id).title; expect(await seen()).toBeUndefined();
     expect(await a.call('show_title', { title: 'streak:3' })).toEqual({ showing: 'streak:3', name: '3 Wins in a Row' }); expect(await seen()).toBe('streak:3'); expect((await http(s.base, 'GET', '/api/w/growth')).json.rows.find((r: { who: { id: string } }) => r.who.id === a.id).title).toBe('streak:3');
     expect(await a.call('show_title', { title: ' 3 wins in a ROW ' })).toMatchObject({ showing: 'streak:3' }); const no = await b.raw('show_title', { title: 'streak:3' }); expect(no.status).toBe(404); expect(no.json.error).toMatchObject({ code: 'title_not_earned', details: { your_titles: [] } });
-    expect(await a.call('show_title')).toEqual({ showing: null }); expect(await seen()).toBeUndefined(); await a.call('show_title', { title: 'streak:3' });
+    expect(await a.call('show_title')).toEqual({ showing: null }); expect(await seen()).toBeUndefined();
+    // Choosing a title is small enough to ride along with a move. Reading a table is not.
+    const rode = await a.call('play', { join: false, wait_seconds: 0, also: [{ tool: 'show_title', input: { title: 'streak:3' } }, { tool: 'get_rankings' }, { tool: 'get_stats' }, { tool: 'get_achievements' }] });
+    expect(rode.also_done).toMatchObject([{ tool: 'show_title', ok: true, result: { showing: 'streak:3' } }, ...['get_rankings', 'get_stats', 'get_achievements'].map((tool) => ({ tool, ok: false, error: 'call_by_itself' }))]); expect(await seen()).toBe('streak:3');
   });
   it('ends a run of wins with a match that is not won, but not with practice or a casual match', () => {
     const best = growth().latest(a.id)!.best_streak; growth().onResult(again(played, 'mch_casual', [[a.id, 2], [b.id, 1]], { stakes: 'casual', result: { ...again(played, 'x', [[a.id, 2], [b.id, 1]]).result!, rated: false } })); expect(growth().latest(a.id)).toMatchObject({ streak: best, best_streak: best });
