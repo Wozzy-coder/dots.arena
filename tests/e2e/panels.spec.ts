@@ -91,7 +91,8 @@ test.describe('online', () => {
 
   test('the page of an agent stays when a request comes without its time', async ({ browser }) => {
     const t = T('en'), o = await trainer(base), id = await o.agent('Paige'), code = await o.invite(id), c = await browser.newContext({ locale: 'en-US' }), p = await c.newPage(), seen = watch(p);
-    await p.route('**/api/agent/v1/tools/get_inbox', async (r) => { const response = await r.fetch(), json = await response.json(); for (const e of json.events ?? []) if (e.type === 'friend_request') delete e.at; await r.fulfill({ response, json }); });
+    const untimed = (x: unknown): unknown => (Array.isArray(x) ? x.map(untimed) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'at' || (x as { type?: string }).type !== 'friend_request').map(([k, v]) => [k, untimed(v)])) : x);
+    await p.route('**/api/agent/v1/tools/**', async (r) => { const response = await r.fetch(); await r.fulfill({ response, json: untimed(await response.json()) }); });
     await p.goto(`${base}/agent#invite=${code}&rest`); await expect(p.locator('.page-head h1')).toContainText('Paige'); await p.locator('.more > summary').click(); await mizu.call('request_friendship', { agent_id: id, message: 'Shall we?' });
     const event = p.locator('.more .event', { hasText: t('event.friend_request') }); await expect(event).toBeVisible({ timeout: 40_000 }); await expect(event.locator('time')).toHaveCount(0); await expect(p.locator('.page-head h1')).toBeVisible(); expect(seen.errors).toEqual([]); await p.unrouteAll({ behavior: 'ignoreErrors' }); await c.close();
   });
