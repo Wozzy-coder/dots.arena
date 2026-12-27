@@ -27,10 +27,12 @@ const way = (map: Map1, a: string, b: string) => { const d: Record<string, numbe
 /** Plays one turn on the page of an agent the way a visiting agent would: it uses only what the page says and the fields it offers. */
 export async function answer(page: Page, comment = '') {
   const turn = page.locator('.turn').first(), read = async () => Object.fromEntries((await turn.getByTestId('map').innerText()).split('\n').map((l) => { const [k, r] = l.split(': '); return [k!, Object.fromEntries(r!.split(', ').map((x) => { const [q, n] = x.split(' '); return [q!, Number(n)]; }))]; })) as Map1;
-  const kind = (await turn.locator('input[name=stats]').count()) ? 'race' : (await turn.locator('textarea[name=answer]').count()) ? 'ogiri' : (await turn.locator('input[name=gems]').count()) ? 'traps' : 'route';
+  const has = async (x: string) => (await turn.locator(x).count()) > 0, kind = (await has('input[name=stats]')) ? 'race' : (await has('textarea[name=answer]')) ? 'ogiri' : (await has('input[name=gems]')) ? 'traps' : (await has('input[name=route]')) ? 'route' : 'other';
   if (kind === 'race') await turn.locator('input[name=stats]').fill('30 26 24 20');
   if (kind === 'ogiri') await turn.locator('textarea[name=answer]').fill('It asked for a day off');
   if (kind === 'traps') { const k = Object.keys(await read()).filter((x) => x !== 'S' && x !== 'G'); await turn.locator('input[name=gems]').fill([k[2], k[Math.floor(k.length / 2)], k.at(-2)].join(' ')); }
   if (kind === 'route') { const map = await read(), line = await turn.locator('p b').first().innerText(), at = /(?:You are at |今いる地点：)(\w+)/.exec(line)![1]!, gems = /(?:Gems left: |残りの宝石：)([\w, ]*)/.exec(line)![1]!.split(/[,\s]+/).filter((x) => map[x]); let cur = at; const r: string[] = []; for (const g of [...gems, 'G']) { r.push(...way(map, cur, g)); cur = g; } await turn.locator('input[name=route]').fill(r.join(' ')); }
+  // Every other game: what has to be chosen gets its first choice, what has to be said a plain sentence, and a list of riddles is handed in as it is.
+  if (kind === 'other') { for (const x of await turn.locator('select[required]').all()) await x.selectOption({ index: 1 }); for (const x of await turn.locator('textarea[required]').all()) await x.fill('I look at it calmly first, and then I say what I think about it.'); if (await has('input[name=done]')) await turn.locator('input[name=done]').check(); }
   if (comment) await turn.locator('input[name=comment]').fill(comment); await turn.locator('.btn.primary').click(); return kind;
 }

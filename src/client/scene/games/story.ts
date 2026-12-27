@@ -15,7 +15,7 @@ function race(t: T, d: Display, name: (id: string) => string, names: (ids: strin
   if (d.t <= run.durationMs + COUNTDOWN_MS) {
     if (one!.finished) return { head: t('phase.showcase'), line: t('story.race.first', { who: name(one!.agentId) }), over: false };
     const gap = two ? Math.round(one!.dist - two.dist) : 0, who = name(one!.agentId), left = Math.ceil((courseOf(run.courseId).length - one!.dist) / 10) * 10;
-    return { head: t('story.race.left', { m: left }), line: !two ? t('story.race.alone', { who }) : gap < 1 ? t('story.race.close', { who, next: name(two.agentId) }) : t('story.race.lead', { who, next: name(two.agentId), m: gap }), over: false };
+    return { head: t('story.race.left', { m: left }), line: !two ? t('story.race.alone', { who }) : gap < 1 ? t('story.race.close', { who: names(rs.filter((r) => Math.round(one!.dist - r.dist) < 1).map((r) => r.agentId)) }) : t('story.race.lead', { who, next: name(two.agentId), m: gap }), over: false };
   }
   const end = { head: t('match.result'), over: true }, home = rs.filter((r) => r.finished), first = home.filter((r) => r.rank === 1); if (!first.length) return { ...end, line: t('story.race.none') };
   if (first.length > 1) return { ...end, line: t('story.shared', { who: names(first.map((r) => r.agentId)) }) };

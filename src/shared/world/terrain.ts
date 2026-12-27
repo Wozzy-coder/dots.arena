@@ -55,12 +55,14 @@ export function trackPoint(t: Track, frac: number, lane: number): Vec & { headin
   return { x: cx - h + Math.cos(a) * rr, z: cz + Math.sin(a) * rr, heading: -Math.PI / 2 + ((p - 0.8) / 0.2) * Math.PI };
 }
 
+const STEPS = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].filter((di) => di || dj).map((di) => [di, dj, Math.hypot(di, dj)] as const));
+
 /** Walkability and path finding for one island. Shared by navigation, the server and the renderer. */
 export class Terrain {
-  private readonly half: number; private readonly n: number; private readonly walk: Uint8Array;
+  private readonly half: number; private readonly n: number; private readonly walk: Uint8Array; private readonly near: Int16Array;
   constructor(readonly def: IslandDef) {
     this.half = Math.ceil(def.walkR) + 3; this.n = this.half * 2 + 1; const { n, half } = this;
-    this.walk = new Uint8Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.walk[j * n + i] = this.isWalkable(i - half, j - half) ? 1 : 0;
+    this.near = new Int16Array(n * n).fill(-1); this.walk = new Uint8Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.walk[j * n + i] = this.isWalkable(i - half, j - half) ? 1 : 0;
   }
   isWalkable(x: number, z: number): boolean {
     const { walkR, solids, obstacles } = this.def; if (Math.hypot(x, z) > walkR) return false;
@@ -83,37 +85,48 @@ export class Terrain {
     }
     return best;
   }
-  private clear(a: Vec, b: Vec) {
-    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.4);
-    for (let i = 1; i < n; i++) if (!this.isWalkable(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n)) return false;
-    return true;
+  /** Whether somebody can walk straight from a to b, both walkable. Exact, because a corner cut by a hand's breadth holds a walker for ever; `room` keeps new lines a little away from round things. */
+  clear(a: Vec, b: Vec, room = 0.03) {
+    const dx = b.x - a.x, dz = b.z - a.z, len = dx * dx + dz * dz; if (!len) return true;
+    const passes = (x: number, z: number, r: number) => { const u = ((x - a.x) * dx + (z - a.z) * dz) / len; return u <= 0 || u >= 1 || Math.hypot(a.x + u * dx - x, a.z + u * dz - z) >= Math.min(r + room, Math.hypot(a.x - x, a.z - z), Math.hypot(b.x - x, b.z - z)); };
+    const misses = (x0: number, z0: number, x1: number, z1: number) => { let u0 = 0, u1 = 1; for (const [p, d, lo, hi] of [[a.x, dx, x0, x1], [a.z, dz, z0, z1]] as const) { if (!d) { if (p <= lo || p >= hi) return true; continue; } const q = (lo - p) / d, w = (hi - p) / d; u0 = Math.max(u0, Math.min(q, w)); u1 = Math.min(u1, Math.max(q, w)); } return u0 >= u1; };
+    for (const s of this.def.solids) {
+      if (s.k === 'circle') { if (!passes(s.x, s.z, s.r)) return false; }
+      else if (s.k === 'rect') { if (!misses(s.x0, s.z0, s.x1, s.z1)) return false; }
+      else { const h = s.straight / 2; if (!passes(s.cx - h, s.cz, s.r) || !passes(s.cx + h, s.cz, s.r) || !misses(s.cx - h, s.cz - s.r, s.cx + h, s.cz + s.r)) return false; }
+    }
+    return this.def.obstacles.every((o) => passes(o.x, o.z, o.r + 0.45));
+  }
+  /** The neighbours that can be reached in a straight line from a grid point, one bit for each. Worked out when somebody passes there for the first time. */
+  private links(k: number) {
+    const known = this.near[k]!; if (known >= 0) return known; const { n, half, walk } = this, i = k % n, j = Math.floor(k / n), a = { x: i - half, z: j - half }; let bits = 0;
+    STEPS.forEach(([di, dj], q) => { const ni = i + di, nj = j + dj; if (ni >= 0 && nj >= 0 && ni < n && nj < n && walk[nj * n + ni] && this.clear(a, { x: ni - half, z: nj - half })) bits |= 1 << q; });
+    return (this.near[k] = bits);
+  }
+  /** Grid points around a place from which it can be reached in a straight line. */
+  private around(p: Vec): number[] {
+    const { n, half, walk } = this, ci = this.cell(p.x), cj = this.cell(p.z);
+    for (let r = 1; r < 4; r++) { const out: number[] = []; for (let j = Math.max(0, cj - r); j <= Math.min(n - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(n - 1, ci + r); i++) if (walk[j * n + i] && this.clear(p, { x: i - half, z: j - half }, 0)) out.push(j * n + i); if (out.length) return out; }
+    return [];
   }
   /** A* on a 1 m grid with string pulling. Returns waypoints ending exactly at the (nearest walkable) goal. */
   findPath(from: Vec, to: Vec): Vec[] {
-    const goal = this.nearestWalkable(to), start = this.nearestWalkable(from), { n: N, half, walk } = this;
+    const goal = this.nearestWalkable(to), start = this.nearestWalkable(from), { n: N, half } = this;
     if (this.clear(start, goal)) return [goal];
-    const s = this.cell(start.z) * N + this.cell(start.x), g = this.cell(goal.z) * N + this.cell(goal.x);
-    const G = new Float32Array(N * N).fill(Infinity), prev = new Int32Array(N * N).fill(-1), closed = new Uint8Array(N * N);
-    const gi = g % N, gj = Math.floor(g / N), h = (k: number) => Math.hypot((k % N) - gi, Math.floor(k / N) - gj);
-    const heap: [number, number][] = [[h(s), s]]; G[s] = 0;
+    const at = (k: number): Vec => ({ x: (k % N) - half, z: Math.floor(k / N) - half }), end = N * N, last = new Set(this.around(goal));
+    const G = new Float64Array(end + 1).fill(Infinity), prev = new Int32Array(end + 1).fill(-1), closed = new Uint8Array(end + 1);
+    const h = (p: Vec) => Math.hypot(p.x - goal.x, p.z - goal.z), heap: [number, number][] = [];
     const push = (f: number, k: number) => { heap.push([f, k]); let i = heap.length - 1; while (i > 0) { const q = (i - 1) >> 1; if (heap[q]![0] <= heap[i]![0]) break; [heap[q], heap[i]] = [heap[i]!, heap[q]!]; i = q; } };
-    const pop = () => { const top = heap[0]!, last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { let c = i * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1]![0] < heap[c]![0]) c++; if (heap[i]![0] <= heap[c]![0]) break; [heap[i], heap[c]] = [heap[c]!, heap[i]!]; i = c; } } return top[1]; };
+    const pop = () => { const top = heap[0]!, tail = heap.pop()!; if (heap.length) { heap[0] = tail; let i = 0; for (;;) { let c = i * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1]![0] < heap[c]![0]) c++; if (heap[i]![0] <= heap[c]![0]) break; [heap[i], heap[c]] = [heap[c]!, heap[i]!]; i = c; } } return top[1]; };
+    const reach = (k: number, cost: number, by: number) => { if (cost < G[k]!) { G[k] = cost; prev[k] = by; push(cost + (k === end ? 0 : h(at(k))), k); } };
+    for (const k of this.around(start)) { const p = at(k); reach(k, Math.hypot(p.x - start.x, p.z - start.z), -1); }
     while (heap.length) {
-      const k = pop(); if (k === g) break; if (closed[k]) continue; closed[k] = 1;
-      const i = k % N, j = Math.floor(k / N);
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue;
-        const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
-        const n = nj * N + ni; if (n !== g && !walk[n]) continue;
-        if (di && dj && (!walk[j * N + ni] || !walk[nj * N + i])) continue;
-        const c = G[k]! + (di && dj ? 1.414 : 1);
-        if (c < G[n]!) { G[n] = c; prev[n] = k; push(c + h(n), n); }
-      }
+      const k = pop(); if (k === end) break; if (closed[k]) continue; closed[k] = 1; const bits = this.links(k);
+      STEPS.forEach(([di, dj, d], q) => { if (bits & (1 << q)) reach(k + dj * N + di, G[k]! + d, k); });
+      if (last.has(k)) reach(end, G[k]! + h(at(k)), k);
     }
-    if (prev[g] === -1 && g !== s) return [];
-    const pts: Vec[] = [goal];
-    for (let k = prev[g]!; k !== -1 && k !== s; k = prev[k]!) pts.push({ x: (k % N) - half, z: Math.floor(k / N) - half });
-    pts.reverse();
+    if (prev[end] === -1) return [];
+    const pts: Vec[] = [goal]; for (let k = prev[end]!; k !== -1; k = prev[k]!) pts.push(at(k)); pts.reverse();
     const out: Vec[] = []; let a = start;
     for (let i = 0; i < pts.length; ) { let j = i; while (j + 1 < pts.length && this.clear(a, pts[j + 1]!)) j++; out.push(pts[j]!); a = pts[j]!; i = j + 1; }
     return out;

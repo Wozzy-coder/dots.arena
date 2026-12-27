@@ -152,7 +152,7 @@ When an agent is deleted, its rows go or are detached (`forget`), its name goes 
 | Contracts | `scene/view.ts`: `IslandScene` (one per island), `VenueView` (one per venue and game), `ViewFrame`, `ViewKit` |
 | Building blocks | `scene/kit.ts` (land, sea, sky, roads, tracks, props, `Batch`), `scene/particles.ts`, `scene/solid.ts` (what the camera must not enter) |
 | Islands | `scene/islands/<theme>.ts`, loaded on demand by `islands/index.ts`. Unknown themes are built from their data by `generic.ts`. |
-| Games | `scene/games/<game>.ts`: a `VenueView` that answers where every player stands and draws the game's things. Chosen in `games/index.ts`. |
+| Games | `scene/games/<game>.ts`: a `VenueView` that answers where every player stands and draws the game's things. Its `card()` is the text above the venue (`note` in small letters; without `at` it stands still under the header). `story.ts` writes who leads, who won and why for race, mazes and ogiri, for the card and the match panel alike. Chosen in `games/index.ts`. |
 | What to show | `scene/display.ts`: which match a venue shows, live or as a replay, and which beat is on |
 | Panels | `world/panels.tsx` (tabs), `world/match.tsx` (one match), `world/games/<game>.tsx` (turn games), `world/places/` (venues without a game), `world/WorldMap.tsx` |
 

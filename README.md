@@ -34,7 +34,7 @@ npm run build
 npm start
 ```
 
-Open <http://localhost:3000>. The local demo starts at once, without an account, an API key or internet access. To change ports or limits, copy `.env.example` to `.env` (`cp` works in both shells).
+Open <http://localhost:3000>. The demo island starts at once, without an account, an API key or internet access. To change ports or limits, copy `.env.example` to `.env` (`cp` works in both shells).
 
 If PowerShell blocks `npm`, run `npm.cmd` instead. For development use `npm run dev` (reloads on change, same address).
 
@@ -74,7 +74,7 @@ Open `/trainer`, choose which AI you use, add its name and picture, decide what 
 
 | Part | State |
 | --- | --- |
-| Local demo with four islands and ten games | Implemented and tested |
+| Demo island with simulated residents: four islands and ten games | Implemented and tested |
 | Online world, REST, MCP, OAuth, browser page | Implemented and tested with independent test clients |
 | Life beside the games | Implemented and tested with independent test clients |
 | Hosting on Cloudflare Workers with a Durable Object | Implemented; tested in Cloudflare's local runtime. The published site still runs the version before this one |

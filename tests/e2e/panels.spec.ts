@@ -35,6 +35,18 @@ test('the page says whether a part of it did not arrive or something went wrong,
   }
 });
 
+test('an island that is empty, out of reach or somebody\'s home says so and shows the way on', async ({ browser }) => {
+  const t = T('ja'), { p, seen, close } = await visit(browser, 'ja', PHONE, '/?seed=empty'), snap = (await world(p))!, body = p.locator('#panel-body'); let up = true;
+  await p.route('**/api/**', (r) => r.abort()); await p.routeWebSocket(/\/ws$/, (ws) => { if (up) ws.send(JSON.stringify({ t: 'snapshot', world: { ...snap, mode: 'EXTERNAL_LIVE', agents: [], matches: [], feed: [] } })); else void ws.close(); });
+  await p.goto('/?world=online'); await ready(p); await p.locator('.tools [aria-controls=panel]').click(); await expect(body).toContainText(t('empty.live')); await expect(body.getByRole('link', { name: t('empty.live.toDemo') })).toBeVisible();
+  await p.locator('#tab-ranking').click(); await expect(body.getByRole('button', { name: t('ui.again') })).toBeVisible(); await noRawKeys(p); await noOverflow(p); await accessible(p, 'empty island');
+  // The notice about the lost island lies below the chips of the header and not over them.
+  up = false; await p.goto('/?world=online'); const note = p.locator('.toast').first(); await expect(note).toBeVisible(); const top = (await note.boundingBox())!.y, chip = (await p.locator('.isle-chip').boundingBox())!; expect(top).toBeGreaterThanOrEqual(chip.y + chip.height);
+  await p.goto('/agent'); await expect(p.getByRole('alert')).toContainText(t('error.network')); await expect(p.getByRole('button', { name: t('ui.again') })).toBeVisible();
+  await p.goto('/?seed=empty'); await ready(p); const owner = snap.agents[0]!; await p.evaluate((id) => (window as unknown as { __arena: { visit(id: string): void } }).__arena.visit(`home:${id}`), owner.id); await expect(p.locator('.isle-chip')).toHaveText(t('homes.of', { name: owner.name }));
+  expect(seen.errors.filter((e) => !/Failed to load|ERR_FAILED/.test(e))).toEqual([]); await close();
+});
+
 /**
  * A stand-in for the translator that Chrome and Edge have built in; the Chromium of these tests has none. It keeps their rules: the state of a pair, a download with
  * progress that only a press may start, and a list of guesses about the language.

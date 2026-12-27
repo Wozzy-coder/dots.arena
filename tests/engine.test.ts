@@ -201,6 +201,11 @@ describe('islands', () => {
     for (const o of t.def.obstacles) expect(Math.hypot(o.x, o.z), `${o.kind} ${o.x},${o.z}`).toBeLessThan(58);
     for (const { ground } of t.def.venues) if (ground?.kind === 'track') for (let i = 0; i < 1000; i++) { const a = trackPoint(ground, i / 1000, 2), b = trackPoint(ground, (i + 1) / 1000, 2); expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.3); }
   });
+  it.each(BUILT_IN)('%s: whoever follows a path never meets an obstacle, wherever it begins and ends', (id) => {
+    const t = terrainOf(id), rng = createRng(`paths-${id}`), any = () => { for (;;) { const p = { x: (rng.next() * 2 - 1) * t.def.walkR, z: (rng.next() * 2 - 1) * t.def.walkR }; if (t.isWalkable(p.x, p.z)) return p; } };
+    // The first pair once held a resident for over an hour: the straight line cuts the edge of a tree by a few centimetres.
+    for (let k = 0; k < 250; k++) { let a = k || id !== 'central' ? any() : { x: 26.38009650557648, z: -19.999999999999996 }; const b = k || id !== 'central' ? any() : { x: -15, z: -21.4 }, path = t.findPath(a, b); expect(path.at(-1)).toEqual(b); for (const w of path) { const n = Math.ceil(Math.hypot(w.x - a.x, w.z - a.z) / 0.03); for (let i = 1; i < n; i++) if (!t.isWalkable(a.x + ((w.x - a.x) * i) / n, a.z + ((w.z - a.z) * i) / n)) throw new Error(`${id} ${k}: blocked between ${JSON.stringify(a)} and ${JSON.stringify(w)}`); a = w; } }
+  });
   it('every game has a place for rated and for casual matches, with room for everybody who may play', () => {
     for (const mode of MODES) for (const stakes of ['ranked', 'casual'] as const) { const v = venueForMode(mode, stakes); expect(v.modes, `${mode} ${stakes}`).toContain(mode); expect(v.players.length, `${mode} ${stakes}`).toBeGreaterThanOrEqual(ONLINE_CONFIG[mode].maxPlayers); }
     expect(new Set(allVenues().map((v) => v.id)).size).toBe(allVenues().length);

@@ -27,13 +27,13 @@ export function useT() { const l = useCell(localeCell); return { l, t: (k: strin
 export { hasKey, LOCALE_LABEL };
 
 // ---------- settings ----------
-const K_SETTINGS = 'dots-arena:settings', zSettings = z.object({ quality: z.enum(['auto', 'low', 'medium', 'high']).catch('auto'), still: z.boolean().catch(false), labels: z.boolean().catch(true), flat: z.boolean().catch(false), persist: z.boolean().catch(false), auto: z.boolean().catch(true) });
+const K_SETTINGS = 'dots-arena:settings', zSettings = z.object({ quality: z.enum(['auto', 'low', 'medium', 'high']).catch('auto'), still: z.boolean().catch(false), labels: z.boolean().catch(true), flat: z.boolean().catch(false), persist: z.boolean().catch(false), auto: z.boolean().catch(true), /** what the device asked for when this was stored */ calm: z.boolean().optional().catch(undefined) });
 export type Settings = z.infer<typeof zSettings> & { quality: Quality | 'auto' };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-const readSettings = (): Settings => { try { const raw = disk.get(K_SETTINGS); if (raw) return zSettings.parse(JSON.parse(raw)); } catch { /* damaged: use defaults */ } return { quality: 'auto', still: reduce.matches, labels: true, flat: false, persist: false, auto: !reduce.matches }; };
+const readSettings = (): Settings => { try { const raw = disk.get(K_SETTINGS); if (raw) { const s = zSettings.parse(JSON.parse(raw)); return s.calm === undefined || s.calm === reduce.matches ? s : { ...s, still: reduce.matches }; } } catch { /* damaged: use defaults */ } return { quality: 'auto', still: reduce.matches, labels: true, flat: false, persist: false, auto: !reduce.matches }; };
 export const settingsCell = cell<Settings>(readSettings());
-export function setSettings(p: Partial<Settings>) { const s = { ...settingsCell.get(), ...p }; disk.set(K_SETTINGS, JSON.stringify(s)); settingsCell.set(s); }
-reduce.addEventListener('change', () => { if (!disk.get(K_SETTINGS)) settingsCell.set({ ...settingsCell.get(), still: reduce.matches }); });
+export function setSettings(p: Partial<Settings>) { const s = { ...settingsCell.get(), ...p }; disk.set(K_SETTINGS, JSON.stringify({ ...s, calm: reduce.matches })); settingsCell.set(s); }
+reduce.addEventListener('change', () => settingsCell.set({ ...settingsCell.get(), still: reduce.matches }));
 
 // ---------- agents the visitor wants to keep an eye on (only on this device) ----------
 const K_FAV = 'dots-arena:favourites', readFav = (): string[] => { try { return z.array(z.string().max(80)).max(50).parse(JSON.parse(disk.get(K_FAV) ?? '[]')); } catch { return []; } };
