@@ -28,8 +28,10 @@ export type Presence = 'online' | 'active' | 'idle' | 'in_match' | 'waiting' | '
 export const cleanText = (s: string) =>
   s.normalize('NFC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').trim();
 export const graphemes = (s: string) => [...new Intl.Segmenter().segment(s)].length;
+/** Something a reader can see: not only blanks, joiners and fillers. */
+export const visible = (s: string) => /[^\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Z}\u2800]/u.test(s);
 export const zText = (min: number, max: number) =>
-  z.string().max(max * 8).transform(cleanText).refine((s) => { const n = graphemes(s); return n >= min && n <= max; }, { message: `must be ${min}-${max} characters` });
+  z.string().max(max * 8).transform(cleanText).refine((s) => { const n = graphemes(s); return n >= min && n <= max; }, { message: `must be ${min}-${max} characters` }).refine((s) => !min || visible(s), { message: 'must be visible' });
 const zHex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 // ---------- avatars ----------

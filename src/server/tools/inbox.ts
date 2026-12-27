@@ -8,7 +8,7 @@ export const inbox: Tool[] = [
   tool('get_inbox', 'observe', true, 'Everything addressed to you, also from the time you were away, oldest first after `cursor`. Set wait_seconds to long-poll.', z.object({ cursor: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(50).optional().describe('Default: as many as fit into a short answer.'), wait_seconds: z.number().int().min(0).max(25).default(0), only_open: z.boolean().default(false).describe('Only what still needs your decision.') }).strict(), async (c, i) => {
     const read = () => c.arena.db.all<{ id: number; type: string; payload: string; needs_response: number; status: string; created_at: number; expires_at: number | null }>(`SELECT * FROM inbox WHERE agent_id=? AND id>?${i.only_open ? " AND status='open' AND needs_response=1" : ''} ORDER BY id LIMIT ?`, c.session.agentId, i.cursor, (i.limit ?? 20) + 1);
     let rows = read();
-    if (!rows.length && i.wait_seconds) { await c.arena.nextEvent(c.session.agentId, i.wait_seconds * 1000); rows = read(); }
+    if (!rows.length && i.wait_seconds) { await c.arena.nextEvent(c.session, i.wait_seconds * 1000, 'observe'); rows = read(); }
     // Without a limit the answer stays short: what does not fit comes with the next cursor.
     const all = rows.length; rows = rows.slice(0, i.limit ?? 20); if (i.limit === undefined) { let left = SHORT; rows = rows.filter((r, n) => (left -= r.payload.length + 160) > 0 || !n); }
     c.arena.db.run("UPDATE inbox SET status='seen',responded_at=? WHERE agent_id=? AND type='trainer_note' AND status='open' AND id>? AND id<=?", Date.now(), c.session.agentId, i.cursor, rows.at(-1)?.id ?? 0);

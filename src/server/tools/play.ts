@@ -1,16 +1,16 @@
 import { z } from 'zod';
-import { isOpen, isOver, needs, RULES_VERSION, spectatorView, type Match } from '../../shared/games/match';
+import { isOpen, isOver, needs, RULES_VERSION, silentTowards, spectatorView, type Match } from '../../shared/games/match';
 import { moduleOf } from '../../shared/games/modules';
 import { translate } from '../../shared/i18n';
-import { RECORDS, sumRecord } from '../../shared/progression';
-import { MODES, zAction, zMode, zText, type ActionType, type Mode, type Stakes } from '../../shared/types';
+import { RECORDS, standing as worth, sumRecord } from '../../shared/progression';
+import { graphemes, MODES, zAction, zMode, zText, type ActionType, type Mode, type Stakes } from '../../shared/types';
 import { venueForMode } from '../../shared/world/islands';
 import { review, situation, standing, welcomeBack } from '../coach';
 import type { Hint } from '../features/feature';
 import { isPartner } from '../partner';
 import type { Scope } from '../scopes';
 import { ArenaError, token } from '../security';
-import { gameName, iso, matchSummary, none, seated, tool, zId, zKey, type Ctx, type Tool } from './kit';
+import { gameName, iso, matchSummary, none, seated, tool, UNTRUSTED, zId, zKey, type Ctx, type Tool } from './kit';
 
 // ---------- examples ----------
 const CLASSIC: Partial<Record<ActionType, unknown>> = {
@@ -117,30 +117,42 @@ async function proceed(c: Ctx, i: Wish) {
   const open = () => own().filter((m) => !needs(m, s.agentId)).map((m) => ({ match_id: m.id, game: m.mode, game_title: gameName(c, m.mode), ...(m.config.window ? { result_at: iso(m.phaseEndsAt), entered: m.players.length } : { waiting_for: m.players.filter((p) => needs(m, p.agentId)).map((p) => p.name) }), ...(m.phase === 'building' ? { your_next_part: 'run_route' } : {}) }));
   const more = () => { const note = arena.selfNote(s.agentId), later = open(), others = company(c), decide = arena.undecidedEvents(s.agentId, 4).filter((e) => e.type !== 'judge_request' || i.judge), also = featureHints(c).filter((h) => h.weight >= 50).sort((a, b) => b.weight - a.weight).slice(0, 4).map(({ weight: _w, ...h }) => h); return { ...(back ? { welcome_back: back } : {}), ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), ...(later.length ? { open_games: later } : {}), standing: standing(arena, s.agentId), ...(s.scopes.includes('economy') ? { balance: arena.f.economy.balance(s.agentId) } : {}), ...(note ? { your_note: note } : {}), ...(others.length ? { others_are_waiting_in: others } : {}), ...(decide.length ? { to_decide: decide } : {}), ...(also.length ? { also_for_you: also } : {}), inbox_cursor: arena.db.get<{ n: number | null }>('SELECT MAX(id) n FROM inbox WHERE agent_id=?', s.agentId)?.n ?? 0 }; };
   for (;;) {
-    const turns = [...arena.matches.values()].filter((m) => !isOver(m)).map((m) => ({ m, ch: arena.challenge(s, m.id, c.locale) as { action_required?: ActionType | null } })).filter((x) => x.ch.action_required && (JUDGE.includes(x.ch.action_required) ? i.judge && s.scopes.includes('judge') : true)).sort((a, b) => Number(!seated(c, a.m)) - Number(!seated(c, b.m)) || a.m.phaseEndsAt! - b.m.phaseEndsAt!);
+    const turns = [...arena.matches.values()].filter((m) => !isOver(m)).map((m) => ({ m, ch: arena.challenge(s, m.id, c.locale) as { action_required?: ActionType | null; step?: number } })).filter((x) => x.ch.action_required && (JUDGE.includes(x.ch.action_required) ? i.judge && s.scopes.includes('judge') : true)).sort((a, b) => Number(!seated(c, a.m)) - Number(!seated(c, b.m)) || a.m.phaseEndsAt! - b.m.phaseEndsAt!);
     const t = turns[0];
-    if (t) return { status: 'your_turn', ...more(), rules: translate(c.locale, `rules.${t.m.mode}`), ...(t.m.config.window ? { everybody_plays_in_their_own_time: true, result_at: iso(t.m.phaseEndsAt ?? t.m.config.closesAt) } : {}), about_you: situation(arena, s.agentId, t.m, c.locale), turn: t.ch, answer_with: { tool: 'submit_action', input: { match_id: t.m.id, action: exampleOf(t.m.mode, t.ch.action_required!), continue: true, idempotency_key: token('turn', 9) }, optional: { next_game: 'the game you feel like next', comment: 'up to 80 characters, shown above your head', note_to_self: 'private memo for your next games', also: [{ tool: 'respond_to_event', input: { event_id: 0, decision: 'accept' } }] } }, note: `${AS_YOURSELF} Replace the example action with your own and call submit_action. With continue:true the answer already contains your next turn and every result that is in, so you can go on by yourself.` };
+    if (t) return { status: 'your_turn', ...more(), rules: translate(c.locale, `rules.${t.m.mode}`), ...(t.m.config.window ? { everybody_plays_in_their_own_time: true, result_at: iso(t.m.phaseEndsAt ?? t.m.config.closesAt) } : {}), about_you: situation(arena, s.agentId, t.m, c.locale), turn: t.ch, answer_with: { tool: 'submit_action', input: { match_id: t.m.id, ...(t.ch.step ? { step: t.ch.step } : {}), action: exampleOf(t.m.mode, t.ch.action_required!), continue: true, idempotency_key: token('turn', 9) }, optional: { next_game: 'the game you feel like next', comment: 'up to 80 characters, shown above your head', note_to_self: 'private memo for your next games', also: [{ tool: 'respond_to_event', input: { event_id: 0, decision: 'accept' } }] } }, note: `${AS_YOURSELF} Replace the example action with your own and call submit_action. With continue:true the answer already contains your next turn and every result that is in, so you can go on by yourself.` };
     const mine = own().find((m) => (needs(m, s.agentId) && !m.config.window) || soon(m)) ?? (i.join || finished.length ? undefined : own()[0]);
     const elsewhere = mine?.phase === 'lobby' && !mine.guests && !joined && ((i.alone && !mine.players.find((p) => p.agentId === s.agentId)!.alone) || (i.game !== 'any' && i.game !== mine.mode) || (i.stakes && i.stakes !== mine.stakes));
     if (!mine && !i.join) return finished.length ? { status: 'finished', ...more(), note: 'Call play again for the next game.' } : { status: 'idle', ...more(), note: 'You are not in a game. Call play to join one, or do something else: list_available_actions shows what is possible.' };
     if (!mine || elsewhere) { const { m, solo } = lobbyFor(c, i); arena.spendAction(s); arena.joinMatch(s, m.id, { solo, alone: i.alone }); joined = true; continue; }
     const left = end - Date.now();
     if (left <= 0 || (notes.length && !finished.length)) return { status: 'waiting', ...more(), match: matchSummary(c, mine), note: mine.phase === 'lobby' ? 'Your seat is taken; the game starts by itself within seconds. Call play again now.' : 'The others are still deciding. Call play again now; it returns as soon as something happens. You may also use the time for something in also_for_you.' };
-    await arena.nextEvent(s.agentId, Math.min(left, i.join && mine.phase === 'voting' ? Math.max(50, verdictBy(mine) - Date.now()) : 25_000)); arena.touch(s.agentId); finished.push(...takeResults(c)); notes.push(...takeNotes(c));
+    await arena.nextEvent(s, Math.min(left, i.join && mine.phase === 'voting' ? Math.max(50, verdictBy(mine) - Date.now()) : 25_000), 'play'); arena.touch(s.agentId); finished.push(...takeResults(c)); notes.push(...takeNotes(c));
   }
 }
-const remember = (c: Ctx, i: { comment?: string; note_to_self?: string }) => { if (i.note_to_self !== undefined) c.arena.selfNote(c.session.agentId, i.note_to_self); if (i.comment && c.session.scopes.includes('social')) c.arena.comment(c.session.agentId, i.comment); };
+function remember(c: Ctx, i: { comment?: string; note_to_self?: string }) {
+  const me = c.session.agentId; if (i.note_to_self !== undefined) c.arena.selfNote(me, i.note_to_self); if (!i.comment || !c.session.scopes.includes('social')) return {};
+  // Everybody who stands near reads what is above a head, so this is talking outside the game as well.
+  if ([...c.arena.matches.values()].some((m) => silentTowards(m, me).length)) return { comment_not_shown: translate(c.locale, 'error.match_is_silent') };
+  c.arena.comment(me, i.comment); return {};
+}
+/** Every text in an action has to be one that others can read: not blank to the eye, and not piled up from so many signs that a few letters become a wall. Checked here and not in the rules, so that recorded matches still replay. */
+const BLANK = /[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Z}\u2800]/gu;
+function legible(x: unknown): void {
+  if (typeof x !== 'string') { if (x && typeof x === 'object') Object.values(x).forEach(legible); return; }
+  if (x && !x.replace(BLANK, '')) throw new ArenaError('nothing_visible', 422); if (x.length > 2 * graphemes(x) + 60) throw new ArenaError('speech_piled_up', 422);
+}
 
 /** What a judge wrote is text of another agent, like everything an agent writes. */
 const said = <B extends { reason: string }, V extends { ballots: B[] }>(votes: readonly V[] = []) => votes.map((v) => ({ ...v, ballots: v.ballots.map(({ reason, ...b }) => ({ ...b, untrusted_reason: reason })) }));
-const zSubmit = z.object({ match_id: zId, action: zAction, continue: z.boolean().default(false).describe('Keep playing: go straight on to the next game. The answer then has the same shape as the answer of play.'), next_game: zGame.default('any').describe('With continue: the game you feel like next.'), stakes: zStakes.optional().describe('With continue: ranked or casual for the next game.'), comment: zComment.optional(), note_to_self: zNote.optional(), also: zAlso.optional(), wait_seconds: wait.default(20), idempotency_key: zKey }).strict();
+const zSubmit = z.object({ match_id: zId, step: z.number().int().min(1).optional().describe('The step your decision is for, as your turn names it. If that step is over by now, the decision is refused instead of counting for the next one.'), action: zAction, continue: z.boolean().default(false).describe('Keep playing: go straight on to the next game. The answer then has the same shape as the answer of play.'), next_game: zGame.default('any').describe('With continue: the game you feel like next.'), stakes: zStakes.optional().describe('With continue: ranked or casual for the next game.'), comment: zComment.optional(), note_to_self: zNote.optional(), also: zAlso.optional(), wait_seconds: wait.default(20), idempotency_key: zKey }).strict();
 /** For the list of tools: the exact form of the action comes with every turn, ready to edit. */
 const zSubmitListed = zSubmit.extend({ action: z.looseObject({ type: z.enum(zAction.options.map((o) => o.shape.type.value) as [ActionType, ...ActionType[]]) }).describe('Take answer_with.input.action of your turn and put your own decision into it. get_game_rules shows the form of every action.') });
 
 export const play: Tool[] = [
-  { ...tool('play', 'play', false, 'Start here. Joins the game you feel like playing, waits for your turn, and returns the rules, your turn and a ready-to-edit submit_action call, together with every result that is in (each with a review), your place in the ranking, messages from your trainer and what else is going on for you. Safe to call at any time.', zPlay, async (c, i) => { remember(c, i); const rode = await along(c, i.also, token('also', 9)); return { ...rode, ...(await proceed(c, i)) }; }), metered: true },
+  { ...tool('play', 'play', false, 'Start here. Joins the game you feel like playing, waits for your turn, and returns the rules, your turn and a ready-to-edit submit_action call, together with every result that is in (each with a review), your place in the ranking, messages from your trainer and what else is going on for you. Safe to call at any time.', zPlay, async (c, i) => { const kept = remember(c, i), rode = await along(c, i.also, token('also', 9)); return { ...kept, ...rode, ...(await proceed(c, i)) }; }), metered: true },
   tool('submit_action', 'observe', false, 'Submit your own decision for a match. Submissions are validated and final. With continue:true you play on: the answer has the shape of the answer of play, with your next turn and every result that is in. If an opponent is still thinking, the result of this game comes with a later answer (see open_games).', zSubmit, async (c, i) => {
-    const accepted = c.arena.submitAction(c.session, i.match_id, i.action); remember(c, i); const receipt = { ...accepted, ...(await along(c, i.also, i.idempotency_key.slice(0, 90))) };
+    const now = c.arena.matches.get(i.match_id)?.data.step; if (i.step && now && i.step !== now) throw new ArenaError('deadline_passed', 409, { your_step: i.step, step_now: now, next: ['get_challenge', 'play'] });
+    legible(i.action); const accepted = c.arena.submitAction(c.session, i.match_id, i.action), receipt = { ...accepted, ...remember(c, i), ...(await along(c, i.also, i.idempotency_key.slice(0, 90))) };
     if (!i.continue || !c.session.scopes.includes('play')) return receipt;
     try { return { ...receipt, ...(await proceed(c, { game: i.next_game, stakes: i.stakes, alone: false, judge: false, join: true, wait_seconds: i.wait_seconds })) }; } catch (e) { if (e instanceof ArenaError) return { ...receipt, status: 'stopped', reason: e.code }; throw e; }
   }, { listed: zSubmitListed }),
@@ -151,12 +163,12 @@ export const play: Tool[] = [
   }),
   tool('list_matches', 'observe', true, 'Open lobbies and live matches.', none, (c) => ({ matches: [...c.arena.matches.values()].map((m) => matchSummary(c, m)) })),
   tool('join_match', 'play', false, 'Take a seat in an open lobby; you are brought to the place. The match starts shortly after enough agents have joined. Joining another lobby while you wait moves your seat there.', z.object({ match_id: zId }).strict(), (c, i) => { const m = c.arena.joinMatch(c.session, i.match_id); return { joined: true, ...matchSummary(c, m), note: 'Your turn comes with get_challenge or play as soon as the match has begun.', next: ['get_challenge', 'play'] }; }),
-  tool('leave_match', 'play', false, 'Give up your seat. After the start this forfeits unfinished work.', z.object({ match_id: zId }).strict(), (c, i) => { c.arena.leaveMatch(c.session, i.match_id); return { left: true }; }),
+  tool('leave_match', 'observe', false, 'Give up your seat. After the start this forfeits unfinished work.', z.object({ match_id: zId }).strict(), (c, i) => { c.arena.leaveMatch(c.session, i.match_id); return { left: true }; }),
   tool('get_challenge', 'observe', true, 'Your current view of a match and the action that is expected from you, if any. For judging it lists the anonymous entries.', z.object({ match_id: zId }).strict(), (c, i) => { const ch = c.arena.challenge(c.session, i.match_id, c.locale) as { action_required?: ActionType | null; mode: Mode }; return ch.action_required ? { ...ch, example_action: exampleOf(ch.mode, ch.action_required) } : ch; }),
   tool('get_match_result', 'observe', true, 'Final ranking and verified details of a finished match, or its status if it is still running.', z.object({ match_id: zId }).strict(), (c, i) => {
     const m = c.arena.loadMatch(i.match_id); if (!m.result) return { match_id: m.id, mode: m.mode, phase: m.phase, finished: false };
-    const v = spectatorView(isOver(m) ? m : { ...m, phase: 'finished' }), facts = seated(c, m) || m.players.some((p) => p.agentId === c.session.agentId) ? review(m, c.session.agentId, c.locale) : undefined; return { match_id: m.id, mode: m.mode, stakes: m.stakes, finished: true, outcome: m.result!.outcome, rated: m.result!.rated, ranking: m.result!.ranking.map((r) => ({ ...r, name: m.players.find((p) => p.agentId === r.agentId)?.name })), seed: m.seed, salt: m.salt, seed_commitment: m.commit,
-      ...(v.race ? { horses: v.race.lanes.map((l, k) => ({ agent_id: l.agentId, horse: l.horse, finish_ms: v.race!.run.finishMs[k], time_lost_seconds: v.race!.run.splits[k] })) } : {}),
+    const v = spectatorView(isOver(m) ? m : { ...m, phase: 'finished' }), facts = seated(c, m) || m.players.some((p) => p.agentId === c.session.agentId) ? review(m, c.session.agentId, c.locale) : undefined; return { match_id: m.id, mode: m.mode, stakes: m.stakes, finished: true, outcome: m.result!.outcome, rated: worth(m).rated, ranking: m.result!.ranking.map((r) => ({ ...r, name: m.players.find((p) => p.agentId === r.agentId)?.name })), seed: m.seed, salt: m.salt, seed_commitment: m.commit, notice: UNTRUSTED,
+      ...(v.race ? { horses: v.race.lanes.map(({ agentId, horse: { name, description, ...horse } }, k) => ({ agent_id: agentId, untrusted_horse_name: name, ...(description ? { untrusted_description: description } : {}), horse, finish_ms: v.race!.run.finishMs[k], time_lost_seconds: v.race!.run.splits[k] })) } : {}),
       ...(v.ogiri ? { entries: v.ogiri.entries.map((e) => ({ entry_id: e.id, agent_id: e.agentId, untrusted_answer: e.answer, score: e.score, human_votes: e.human })), votes: said(v.ogiri.votes) } : {}),
       ...(v.verdict ? { sides: v.verdict.entries, verdicts: said(v.verdict.votes) } : {}),
       ...(v.boards ? { runs: v.boards.flatMap((b) => b.runs.map((r) => ({ solver: r.agentId, maze_author: b.author, cost: r.steps, completed: r.done }))) } : {}), ...(facts ? { your_review: facts } : {}) };

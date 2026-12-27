@@ -16,6 +16,8 @@ export async function boot(env: Record<string, string> = {}, dbPath = ':memory:'
   const arena = new Arena(new NodeDb(dbPath), cfg, judge); await arena.start();
   // Sign-up and connection limits are per address, and every test client shares one. Tests of the limits themselves keep them on.
   const take = arena.limiter.take.bind(arena.limiter); if (!ipLimits) arena.limiter.take = (k, per, burst) => { if (!/^(signup|login|connect|invite|reg|tok):/.test(k)) take(k, per, burst); };
+  // What an agent has not earned stays with it (tests/review/coins.test.ts). Everybody here is new, and most tests are about something else.
+  arena.f.economy.toGive = () => Infinity;
   const { app, errors } = createApp(arena, papers), server = createServer(app); app.use(errors); const detach = attachSpectators(server, arena);
   await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
   return { base: cfg.publicUrl, arena, cfg, close: async () => { detach(); arena.stop(); server.closeAllConnections(); await new Promise((r) => server.close(r)); arena.db.close(); } };

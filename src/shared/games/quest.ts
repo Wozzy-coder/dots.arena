@@ -6,7 +6,7 @@
 import { translate } from '../i18n';
 import { createRng, type Rng } from '../rng';
 import type { GameAction, Locale, QuestRole } from '../types';
-import { accept, refuse, type ActRes, type Beat, type GameModule, type Show } from './module';
+import { accept, bytes, clip, refuse, ROOM, type ActRes, type Beat, type GameModule, type Show } from './module';
 import { EXPEDITIONS, KIND_OF, KINDS, type Kind } from './quest-content';
 import { clueText, eventText, seatId, taskId } from './quest-show';
 
@@ -163,9 +163,9 @@ function sealWork(s: QuestState, id: string, a: Extract<GameAction, { type: 'que
 }
 
 /** Everything one player may know. Codes such as `scout` stay English, because actions need them; in another language its own word stands beside them. */
-function observe(s: QuestState, id: string | null, locale: Locale): Record<string, unknown> {
+function observe(s: QuestState, id: string | null, locale: Locale, room = ROOM): Record<string, unknown> {
   const t = (k: string, p?: Parameters<typeof translate>[2]) => translate(locale, k, p), me = s.crew.findIndex((c) => c.id === id), mine = s.crew[me], e = eventNow(s), word = (area: 'kind' | 'role', x: string) => (locale === 'en' ? x : `${x} (${t(`quest.${area}.${x}`)})`), event = (x: QuestEvent) => { const w = eventText(t, s.id, x); return `${w.name}${locale === 'ja' ? '' : ' '}${w.effect}`; };
-  const doubles = (c: Member) => KINDS.filter((k) => worth(c.role, k, e) > 1).map((k) => word('kind', k)), said = (l: { who: number; text: string }[]) => l.filter((x) => x.text).map((x) => ({ from: seatId(x.who), untrusted_message: x.text }));
+  const doubles = (c: Member) => KINDS.filter((k) => worth(c.role, k, e) > 1).map((k) => word('kind', k)), said = (l: { who: number; text: string }[], max = 9999) => l.filter((x) => x.text).map((x) => ({ from: seatId(x.who), untrusted_message: clip(x.text, max) }));
   const facts = ({ c, task, n, round, event: x }: Clue) => ({ ...(task ? { task: taskId(task) } : {}), ...(round ? { round } : {}), ...(c === 'less' ? { needs_less: n } : c === 'together' ? { extra_if_all_work_on_it: n } : c === 'early' ? { then_T5_needs_less: n } : c === 'solo' ? { one_agent_is_enough: true } : { effect: eventText(t, s.id, x!).effect }) });
   const heard = s.beats.flatMap((b) => (b.k === 'roles' || b.k === 'work' ? [{ round: b.k === 'work' ? b.round : 0, b }] : [])), now = heard.at(-1), last = now?.b.k === 'work' ? now.b : null;
   const view: Record<string, unknown> = {
@@ -182,11 +182,11 @@ function observe(s: QuestState, id: string | null, locale: Locale): Record<strin
     ...(s.round ? { work_lost_so_far: s.lost, third_star_if_lost_at_most: TIDY * s.crew.length } : {}), ...(now ? { messages: said(now.b.says) } : {}),
     ...(!mine || s.ended ? {} : s.sealed[mine.id] ? { you_have_answered: true } : { how_to_answer: s.round ? `work: a list like [{"task":"T1","effort":2}], all effort together at most ${pointsIn(e)}, fewer or none is allowed, but unused points are gone after the round. message: up to 160 characters, the others read it before the next round.` : 'role: scout, builder, scholar or envoy. message: up to 160 characters, the others read it before round 1.' }),
   };
+  for (const max of [110, 70, 40]) if (now && bytes(view) > room) view.messages = said(now.b.says, max);
   // Older messages as long as there is room: whoever comes back without a memory still finds what was agreed.
-  const old = heard.slice(0, -1).flatMap(({ round, b }) => said(b.says).map((x) => ({ round, ...x }))).reverse(), kept: typeof old = []; let room = OBSERVED - bytes(view); for (const m of old) if ((room -= bytes(m) + 1) > 0) kept.unshift(m); else break;
+  const old = heard.slice(0, -1).flatMap(({ round, b }) => said(b.says).map((x) => ({ round, ...x }))).reverse(), kept: typeof old = []; let left = room - bytes(view) - 25; for (const m of old) if ((left -= bytes(m) + 1) > 0) kept.unshift(m); else break;
   return kept.length ? { ...view, earlier_messages: kept } : view;
 }
-const OBSERVED = 5600, bytes = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length;
 
 /** What this player did, what the group lost, and what everybody knew. */
 function review(s: QuestState, id: string, locale: Locale): Record<string, unknown> | undefined {

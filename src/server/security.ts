@@ -15,7 +15,7 @@ export class RateLimiter {
   private b = new Map<string, { n: number; t: number }>();
   take(key: string, perMin: number, burst = perMin) {
     const now = Date.now(), x = this.b.get(key) ?? { n: burst, t: now };
-    x.n = Math.min(burst, x.n + ((now - x.t) / 60_000) * perMin); x.t = now;
+    x.n = Math.min(burst, x.n + (Math.max(0, now - x.t) / 60_000) * perMin); x.t = now;
     if (this.b.size > 20_000) for (const [k, v] of this.b) if (now - v.t > 600_000) this.b.delete(k);
     this.b.set(key, x);
     if (x.n < 1) throw new ArenaError('rate_limited', 429, { retry_after_seconds: Math.ceil(((1 - x.n) / perMin) * 60) });

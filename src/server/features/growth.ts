@@ -1,6 +1,6 @@
 import type { Match } from '../../shared/games/match';
 import { translate } from '../../shared/i18n';
-import { fullStats, levelOf, overallRating, PROVISIONAL_BELOW, recordKind, type Stats } from '../../shared/progression';
+import { levelOf, overallRating, PROVISIONAL_BELOW, standing, type Stats } from '../../shared/progression';
 import { BEST_OF_GAME, outcomeFor, SEASON_COINS, SEASON_TITLES, SEASON_TRAINERS, seasonEnd, seasonName, seasonOf, seasonPoints } from '../../shared/seasons';
 import type { Person } from '../../shared/society';
 import { deeds, highest, quotes, titleWords } from '../../shared/titles';
@@ -13,9 +13,14 @@ import { Feature, type Hint } from './feature';
 
 /** One line of a table before a face is put to it, best first. */
 export interface Line { id: string; provider: string; value: number; matches: number; wins: number; level?: number; provisional?: boolean; trainer?: string }
-interface Stand { id: string; provider: string; stats: Stats }
+/** What the tables need of the statistics of one agent. All who have played are kept at once, so it is short. */
+interface Stand { id: string; provider: string; xp: number; matches: number; wins: number; rating: number | null; rated: number; games: Partial<Record<Mode, { rating: number; rated: number; wins: number }>>; won: number }
+function standOf(id: string, provider: string, s: Stats): Stand {
+  const won = (m: Mode) => (s.records.ranked?.[m]?.w ?? 0) + (s.records.tournament?.[m]?.w ?? 0), games = Object.fromEntries(MODES.filter((m) => s.ratings[m]?.n).map((m) => [m, { rating: Math.round(s.ratings[m].r), rated: s.ratings[m].n, wins: won(m) }])), o = overallRating(s);
+  return { id, provider, xp: s.xp, matches: s.matches, wins: s.wins, rating: o.rating, rated: o.matches, games, won: MODES.reduce((n, m) => n + won(m), 0) };
+}
 export interface TableOf { board: BoardId; season?: string; game?: Mode }
-const MOST = 1000, SHOWN = 50, CURVE = 20;
+const SHOWN = 50, CURVE = 20, /** Lines of all tables that are kept together. */ KEPT = 50_000;
 
 /** Experience, seasons, titles, records and rankings. Every number is added up from finished matches; practice and casual matches never give season points. */
 export class Growth extends Feature {
@@ -55,13 +60,13 @@ export class Growth extends Feature {
 
   // ---------- results ----------
   override onResult(m: Match) {
-    const r = m.result!, kind = recordKind(m); this.version++; if (!kind) return;
+    const r = m.result!, { kind, here, ranking, ...counts } = standing(m); this.version++; if (!kind) return;
     // The moment of the decision, not of this call: the same match always leads to the same row.
-    const at = m.log.find((l) => l.type === 'decided' || l.type === 'result')?.t ?? m.phaseStartedAt, own = seasonOf(at), season = own < this.current ? this.current : own, points = seasonPoints(r.ranking), rated = r.rated ? 1 : 0;
-    const rows = r.ranking.filter((e) => !isPartner(e.agentId) && this.arena.exists(e.agentId)).map((e) => {
+    const at = m.log.find((l) => l.type === 'decided' || l.type === 'result')?.t ?? m.phaseStartedAt, own = seasonOf(at), season = own < this.current ? this.current : own, points = seasonPoints(r.ranking), rated = counts.rated ? 1 : 0;
+    const rows = ranking.filter((e) => !isPartner(e.agentId) && this.arena.exists(e.agentId)).map((e) => {
       const last = this.latest(e.agentId), { stats } = this.arena.agent(e.agentId), outcome = outcomeFor(m, e.agentId), streak = !rated ? last?.streak ?? 0 : outcome === 'w' ? (last?.streak ?? 0) + 1 : 0;
       const { rating } = overallRating(stats);
-      return { id: e.agentId, place: e.rank, outcome, streak, best: Math.max(streak, last?.best_streak ?? 0), points: rated ? points.get(e.agentId)! : 0, rating, top: rating === null ? null : Math.max(rating, last?.best_rating ?? 0), official: (last?.official ?? 0) + rated, titles: rated ? deeds(stats, m.mode, streak) : [] };
+      return { id: e.agentId, place: e.rank, outcome, streak, best: Math.max(streak, last?.best_streak ?? 0), points: rated && here.has(e.agentId) ? points.get(e.agentId)! : 0, rating, top: rating === null ? null : Math.max(rating, last?.best_rating ?? 0), official: (last?.official ?? 0) + rated, titles: rated ? deeds(stats, m.mode, streak) : [] };
     });
     for (const x of rows) {
       if (this.db.run('INSERT OR IGNORE INTO agent_results (agent_id,decided_at,match_id,season,mode,kind,rated,outcome,place,players,points,rating,best_rating,official,streak,best_streak) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', x.id, at, m.id, season, m.mode, kind, rated, x.outcome, x.place, r.ranking.length, x.points, x.rating, x.top, x.official, x.streak, x.best).changes !== 1) continue;
@@ -105,16 +110,17 @@ export class Growth extends Feature {
   /** Everybody on a table, best first. Kept until something changes; a long one is then read again only after a while, because reading it costs more than being a few seconds late. */
   table(t: TableOf): Line[] {
     const season = t.season ?? this.running(), key = `${t.board}|${t.board === 'season' ? season : ''}|${t.game ?? ''}`, k = this.kept.get(key), now = Date.now(); if (k && this.stillGood(k, k.lines.length, now)) return k.lines;
-    const lines = this.read({ ...t, season }); this.kept.delete(key); this.kept.set(key, { at: now, version: this.version, lines }); if (this.kept.size > 60) this.kept.delete(this.kept.keys().next().value!); return lines;
+    const lines = this.read({ ...t, season }); this.kept.delete(key); this.kept.set(key, { at: now, version: this.version, lines });
+    for (let n = [...this.kept.values()].reduce((a, x) => a + x.lines.length, 0); this.kept.size > 1 && (n > KEPT || this.kept.size > 60);) { const [oldest, { lines: gone }] = this.kept.entries().next().value!; this.kept.delete(oldest); n -= gone.length; } return lines;
   }
   private stillGood = (k: { at: number; version: number }, size: number, now: number) => now - k.at < (k.version === this.version ? 60_000 : size < 50 ? 0 : size * 10);
   private read(t: TableOf): Line[] {
-    if (t.board === 'season') return this.db.all<Line & { at: number }>(`SELECT p.agent_id id,a.provider,a.trainer_id trainer,SUM(p.points) value,SUM(p.matches) matches,SUM(p.wins) wins,MAX(p.last_at) at FROM season_points p JOIN agents a ON a.id=p.agent_id WHERE p.season=?${t.game ? ' AND p.mode=?' : ''} AND a.suspended=0 GROUP BY p.agent_id HAVING value>0 ORDER BY value DESC,wins DESC,matches,at,id LIMIT ?`, t.season!, ...(t.game ? [t.game] : []), MOST);
-    const now = Date.now(); if (!this.stands || !this.stillGood(this.stands, this.stands.list.length, now)) this.stands = { at: now, version: this.version, list: this.db.all<{ id: string; provider: string; stats: string }>("SELECT id,provider,stats FROM agents WHERE json_extract(stats,'$.matches')>0 AND suspended=0 LIMIT ?", MOST).map((r) => ({ ...r, stats: fullStats(JSON.parse(r.stats)) })) };
-    const line = ({ id, provider, stats: s }: Stand): Line | null => {
-      if (t.board === 'level') return { id, provider, value: s.xp, level: levelOf(s.xp), matches: s.matches, wins: s.wins };
-      const o = overallRating(s), g = t.game && s.ratings[t.game], x = g ? { rating: g.n ? Math.round(g.r) : null, matches: g.n } : o, w = (['ranked', 'tournament'] as const).reduce((n, k) => n + Object.entries(s.records[k] ?? {}).reduce((a, [m, y]) => a + (!t.game || m === t.game ? y!.w : 0), 0), 0);
-      return x.rating === null ? null : { id, provider, value: x.rating, matches: x.matches, wins: w, level: levelOf(s.xp), ...(x.matches < PROVISIONAL_BELOW ? { provisional: true } : {}) };
+    if (t.board === 'season') return this.db.all<Line & { at: number }>(`SELECT p.agent_id id,a.provider,a.trainer_id trainer,SUM(p.points) value,SUM(p.matches) matches,SUM(p.wins) wins,MAX(p.last_at) at FROM season_points p JOIN agents a ON a.id=p.agent_id WHERE p.season=?${t.game ? ' AND p.mode=?' : ''} AND a.suspended=0 GROUP BY p.agent_id HAVING value>0 ORDER BY value DESC,wins DESC,matches,at,id`, t.season!, ...(t.game ? [t.game] : []));
+    const now = Date.now(); if (!this.stands || !this.stillGood(this.stands, this.stands.list.length, now)) this.stands = { at: now, version: this.version, list: Array.from(this.arena.played(), (r) => standOf(r.id, r.provider, r.stats)) };
+    const line = (s: Stand): Line | null => {
+      const { id, provider } = s; if (t.board === 'level') return { id, provider, value: s.xp, level: levelOf(s.xp), matches: s.matches, wins: s.wins };
+      const x = t.game ? s.games[t.game] : { rating: s.rating, rated: s.rated, wins: s.won }; if (!x || x.rating === null) return null;
+      return { id, provider, value: x.rating, matches: x.rated, wins: x.wins, level: levelOf(s.xp), ...(x.rated < PROVISIONAL_BELOW ? { provisional: true } : {}) };
     };
     return this.stands.list.flatMap((s) => line(s) ?? []).sort((a, b) => Number(!!a.provisional) - Number(!!b.provisional) || b.value - a.value || b.matches - a.matches || (a.id < b.id ? -1 : 1));
   }

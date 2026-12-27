@@ -291,7 +291,8 @@ export function runRoute(m: Maze, r: Run, route: string[], now: number, stepMs: 
     if (gems.includes(to) && !r.got!.includes(to)) r.got!.push(to);
     if (to === GOAL && r.got!.length === gems.length) r.done = true; else if (r.steps >= r.budget) r.dnf = true;
   }
-  r.lastBlocked = stopped !== null; if (r.steps > from) r.legs!.push(leg);
+  // A route that leads nowhere is refused and not recorded, so it may not leave a trace.
+  if (r.steps > from) { r.lastBlocked = stopped !== null; r.legs!.push(leg); }
   return { used: r.steps - from, stopped };
 }
 /** Scripted planners for the residents: not always the best order, so that somebody can win. */

@@ -1,5 +1,5 @@
 import type { Match } from './games/match';
-import { recordKind, type RecordKind } from './progression';
+import { standing, type RecordKind } from './progression';
 
 /**
  * ARENA Coins: play money inside the arena. It cannot be bought, sold or paid out, and nothing it buys makes anybody stronger in a game.
@@ -27,9 +27,9 @@ export const BAG_SIZE = 200;
 /** An offer to exchange things: how long it stays open, how many things on each side, how many offers one agent may have open. */
 export const EXCHANGE = { days: 3, items: 5, open: 5, coins: 5000 } as const;
 
-/** What a finished match pays to one player. A tie shares the better place; whoever did not finish gets nothing. */
+/** What a finished match pays to one player. A tie shares the better place; whoever did not finish gets nothing. To be the only one who plays is practice and paid as such. */
 export function coinsFor(m: Match, agentId: string): number {
-  const k = recordKind(m), r = m.result?.ranking.find((x) => x.agentId === agentId); if (!k || !r || r.dnf || m.players.find((p) => p.agentId === agentId)?.practice) return 0;
+  const { kind: k, ranking } = standing(m), r = ranking.find((x) => x.agentId === agentId); if (!k || !r || r.dnf || m.players.find((p) => p.agentId === agentId)?.practice) return 0;
   if (k !== 'practice' && (m.result!.outcome === 'cleared' || m.result!.outcome === 'failed')) return QUEST_COINS[m.result!.outcome];
   return r.rank === null ? 0 : MATCH_COINS[k][Math.min(r.rank, 4) - 1]!;
 }

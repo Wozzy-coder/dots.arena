@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { createApp } from '../server/app';
 import { Arena } from '../server/arena';
 import { loadConfig } from '../server/config';
-import { createHub, type Hub } from '../server/hub';
+import { createHub, keepsUp, type Hub } from '../server/hub';
 import { workersAiJudge, type AiBinding } from '../server/judge';
 import { ObjectDb } from './db';
 
@@ -30,7 +30,8 @@ export class ArenaObject extends DurableObject<Env> {
     const { port, hub } = await this.ready; if (url.pathname !== '/ws') return handleAsNodeRequest(port, request);
     const ip = request.headers.get('x-forwarded-for') ?? '?'; if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
     if (!hub.allowed(ip, request.headers.get('origin'), url.host)) return new Response('Forbidden', { status: 403 });
-    const pair = new WebSocketPair(), mine = pair[1]; mine.accept(); const link = hub.add({ send: (s) => mine.send(s), ready: () => mine.readyState === 1 }, ip);
+    const pair = new WebSocketPair(), mine = pair[1]; mine.accept(); const up = keepsUp(() => mine.bufferedAmount, () => { link.close(); mine.close(1013, 'too slow'); });
+    const link = hub.add({ send: (s) => mine.send(s), ready: () => mine.readyState === 1 && up() }, ip);
     mine.addEventListener('message', (e) => link.message(String(e.data).slice(0, 1024))); mine.addEventListener('close', link.close); mine.addEventListener('error', link.close);
     return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
   }

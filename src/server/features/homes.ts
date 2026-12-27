@@ -9,6 +9,7 @@ import type { Session } from '../arena';
 import { isPartner } from '../partner';
 import { ArenaError, newId } from '../security';
 import type { Ctx } from '../tools/kit';
+import { keyUsed } from './economy/market';
 import { nameless, OnceADay, visible } from './economy/people';
 import { sizeOf, tongue } from './economy/words';
 import { Feature, type Hint } from './feature';
@@ -53,7 +54,7 @@ export class Homes extends Feature {
     const things = h.things.filter((t) => !gone.has(t.piece) && !used.has(t.piece)); for (const t of wanted) { const why = placeError(things, t); if (why) throw new ArenaError('cannot_place', 409, trouble(things, t, why)); things.push(t); }
     // Placing something where it stands already is no change: nothing is written and nobody is told.
     const style = o.style ?? h.style, next: Home = { ...h, style, name: o.name ?? h.name, access: o.access ?? h.access, things, changed_at: Date.now() }, looks = style !== h.style || JSON.stringify(things) !== JSON.stringify(h.things), paid = style !== h.style ? PRICES.home_style : 0;
-    if (looks || next.name !== h.name || next.access !== h.access) { this.db.tx(() => { if (paid) economy.charge(id, paid, 'home_style', key ?? newId('sty')); this.write(next); }); this.keep(next); }
+    if (looks || next.name !== h.name || next.access !== h.access) { this.db.tx(() => { if (paid && !economy.charge(id, paid, 'home_style', key ?? newId('sty'))) throw keyUsed(); this.write(next); }); this.keep(next); }
     if (next.access !== h.access) this.round(id);
     if (looks) try { arena.limiter.take(`home:${id}`, 1 / 60, 1); arena.log(id, 'home_changed', { things: things.length }); if (next.access !== 'nobody') arena.say({ kind: 'social', msg: { key: 'feed.homeChanged', params: { name: arena.from(id).name } }, agentIds: [id] }); } catch { /* told already within the hour */ }
     return { ...(paid ? { paid } : {}), ...(gone.size ? { taken_away: [...gone].filter((x) => !used.has(x)).length } : {}), ...(wanted.length ? { placed: wanted.length } : {}) };

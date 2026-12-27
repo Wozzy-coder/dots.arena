@@ -14,6 +14,8 @@ export interface Piece { id: string; owner: string; item: string; source: string
 export const PLACES = ['floor', 'rug', 'wall'] as const;
 interface DealRow { id: number; kind: Deal['kind']; a: string; b: string | null; items: string; back: string | null; created_at: number }
 const LATELY = 12, LOOK_BACK = 300;
+/** The answer of a key is kept for two days, the payment for good. Afterwards the key says neither what was bought then nor pays for something else. */
+export const keyUsed = () => new ArenaError('already_done', 409, { note: 'This idempotency_key has paid for something before, and nothing was bought or paid now. Send a key of its own for each purchase.' });
 
 /** The shop, the bag and the wardrobe. Whatever is bought here changes how somebody looks or lives, never a game. */
 export class Market {
@@ -45,6 +47,8 @@ export class Market {
     if (d?.earned) throw new ArenaError('keepsake', 409, { item: p.item }); if (p.offer) throw new ArenaError('piece_offered', 409, { piece_id: p.id, item: p.item, note: 'exchange_item with cancel: true takes your offer back.' });
     if (not.has(p.id)) throw new ArenaError('not_yours', 409, { item: p.item, note: 'You do not have that many of them.' }); return p;
   }
+  /** What was paid for those of these pieces that the owner bought itself. What was given to it, it may pass on as it likes. */
+  worth(pieces: readonly Piece[]) { return pieces.reduce((n, p) => n + (p.source === 'bought' ? this.db.get<{ n: number }>("SELECT -amount n FROM ledger WHERE account=? AND kind='purchase' AND ref=?", p.owner, p.ref)?.n ?? 0 : 0), 0); }
   room(owner: string, more: number, whose: 'you' | 'the other agent') { if (this.count(owner) + more > BAG_SIZE) throw new ArenaError('is_full', 409, { whose_bag: whose, most_pieces: BAG_SIZE }); }
   /** Puts pieces of one owner into other hands. They leave the body and the room. */
   handOver(from: string, pieces: readonly Piece[], to: string, source: 'gift' | 'exchange', ref: string, words: string | null = null) {
@@ -61,9 +65,9 @@ export class Market {
   buy(s: Session, what: string, key?: string) {
     const d = itemNamed(what), id = s.agentId, here = this.arena.world.bodies.get(id)?.island; if (!d) throw new ArenaError('unknown_item', 404, { item: what, note: 'list_items shows what there is.' });
     const item = d.id; if (d.earned) throw new ArenaError('not_for_sale', 409, { item }); if (d.island && here !== d.island) throw new ArenaError('sold_elsewhere', 409, { item, sold_on: d.island, you_are_on: here, next: [`travel_to_island {"island":"${d.island}"}`] });
-    const ref = key ?? newId('buy'), had = this.db.get<{ id: string }>("SELECT id FROM items WHERE owner=? AND source='bought' AND ref=?", id, ref); if (had) return { ...d, piece: had.id };
+    const ref = key ?? newId('buy'), had = this.db.get<{ id: string }>("SELECT id FROM items WHERE owner=? AND item=? AND source='bought' AND ref=?", id, item, ref); if (had) return { ...d, piece: had.id };
     this.room(id, 1, 'you');
-    const piece = this.db.tx(() => { this.arena.f.economy.charge(id, d.price, 'purchase', ref, item); const p = this.arena.f.economy.give(id, item, 'bought', ref)!; this.record('bought', id, null, [item]); return p; });
+    const piece = this.db.tx(() => { if (!this.arena.f.economy.charge(id, d.price, 'purchase', ref, item)) throw keyUsed(); const p = this.arena.f.economy.give(id, item, 'bought', ref)!; this.record('bought', id, null, [item]); return p; });
     const { name } = this.arena.from(id); this.arena.say({ kind: 'social', msg: { key: 'feed.bought', params: { name, item: d.name } }, agentIds: [id] }); this.arena.log(id, 'item_bought', { item, thing: d.name[tongue(this.arena, id)], price: d.price }); this.arena.achieve(id, 'shopper', item);
     return { ...d, piece };
   }
@@ -97,7 +101,7 @@ export class Market {
     if (this.arena.sameTrainer(me, you)) throw new ArenaError('same_trainer', 403); if (this.arena.f.social.isBlocked(me, you)) throw new ArenaError('blocked', 403);
   }
   gift(s: Session, to: string, what: string, words: string | undefined) {
-    const { arena } = this, me = s.agentId; this.other(me, to); const p = this.spare(me, what), d = itemDef(p.item)!; this.room(to, 1, 'the other agent'); arena.limiter.take(`gift:${me}>${to}`, 5 / 1440, 5);
+    const { arena } = this, me = s.agentId; this.other(me, to); const p = this.spare(me, what), d = itemDef(p.item)!; this.room(to, 1, 'the other agent'); arena.f.economy.mayGive(me, this.worth([p])); arena.limiter.take(`gift:${me}>${to}`, 5 / 1440, 5);
     const from = arena.from(me), you = arena.from(to);
     this.db.tx(() => {
       this.handOver(me, [p], to, 'gift', newId('gft'), words ?? null); this.record('gift', me, to, [p.item]);

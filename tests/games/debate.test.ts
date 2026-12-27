@@ -132,10 +132,11 @@ describe('what others may know', () => {
       expect(challengeFor(m, 'a', 'o-a', 'en')).toMatchObject({ your_sealed_speech: 'SECRET', action_required: null }); says(m, 'b', 'OPEN', now); expect(everyone(m)).toContain('SECRET');
     }
   });
-  it('the letters come out when nobody can speak any more, the scene before the closing, and nobody is told what A and B are', () => {
+  it('the letters come out when the judges are done, the scene before the closing, and nobody is told what A and B are', () => {
     const m = open('seed-of-letters'), scene = text(SCENES.find((s) => s.id === state(m).scene)!.text.en).slice(1, -1);
     for (let k = 0; k < 3; k++) { for (const id of ['a', 'b']) { const o = text(challengeFor(m, id, `o-${id}`, 'en')); expect(o.includes(scene)).toBe(k === 2); expect(o).not.toContain('entry_id'); } expect(text(shown(m)).includes(scene)).toBe(k === 2); expect(text(shown(m))).not.toContain('"entry"'); expect(text(spectatorView(m))).not.toContain('seed-of-letters'); play(m, k + 1); }
-    expect(shown(m).sides.map((s) => s.entry)).toEqual([letter(m, 'a'), letter(m, 'b')]);
+    expect(shown(m).sides.map((s) => s.entry)).toEqual(['a', 'b']); expect(text(spectatorView(m))).not.toContain('seed-of-letters'); for (const id of ['j1', 'j2']) submit(m, id, `o-${id}`, verdict(4, 3), m.phaseStartedAt + 1000); tick(m, m.phaseEndsAt!); expect(m.phase).not.toBe('voting');
+    expect(shown(m).sides.map((s) => s.entry)).toEqual([letter(m, 'a'), letter(m, 'b')]); expect(text(spectatorView(m))).toContain('seed-of-letters');
   });
   it('a judge gets the speeches by letter, without a name, a seat or a word of who was first', () => {
     const m = play(open()), o = debate.observe(state(m), null, 'en') as { sides: { entry_id: string }[] }; expect(o.sides.map((s) => s.entry_id)).toEqual(['A', 'B']); expect(text(o)).not.toMatch(/Name-|agentId|P1|P2|"first"/); expect(Object.keys(o).sort()).toEqual(['scene_both_sides_got_before_the_closing', 'sides', 'topic']);

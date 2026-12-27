@@ -19,7 +19,7 @@ export interface DebateState { motion: string; scene: string; first: 0 | 1; step
 export type SpeechBeat = Beat & { k: 'speech'; by: 0 | 1; part: number; text: string | null };
 export type DebateBeat = SpeechBeat | (Beat & { k: 'verdict' });
 export interface DebateShow extends Show {
-  beats: DebateBeat[]; topic: LocalText; sides: { id: string; label: LocalText; stance: LocalText; /** only when all speeches are over: the letter the judges see */ entry?: EntryId }[];
+  beats: DebateBeat[]; topic: LocalText; sides: { id: string; label: LocalText; stance: LocalText; /** Only when all speeches are over. What a vote of the audience names: the speaker, and once the judges are done the letter they knew this side by. */ entry?: string }[];
   /** What both sides were given before the closing. */
   scene: LocalText | null;
 }
@@ -82,9 +82,9 @@ export const debate: GameModule<DebateState, DebateShow> = {
       ...(scene ? { surprise_scene: scene } : {}), your_speeches: speeches(x), untrusted_speeches_of_the_other_side: speeches(other), ...(x.sealed === null ? {} : { your_sealed_speech: x.sealed }),
     };
   },
-  show: (s, done) => ({
+  show: (s, done, judging = false) => ({
     topic: motionOf(s.motion).text, scene: s.step >= PARTS.length - 1 ? sceneOf(s.scene).text : null,
-    sides: s.speakers.map((x) => ({ id: x.id, ...standOf(s, x), ...(done ? { entry: x.entry } : {}) })),
+    sides: s.speakers.map((x) => ({ id: x.id, ...standOf(s, x), ...(done ? { entry: judging ? x.id : x.entry } : {}) })),
     // Live, `t` says when a speech begins. A replay plays them one after the other and takes the time to read.
     beats: done ? [...s.beats.map((b) => ({ ...b, ms: reading(b.text, 22, 4000, 13_000) })), { k: 'verdict', t: endOf(s), ms: VERDICT_MS }] : s.beats,
   }),

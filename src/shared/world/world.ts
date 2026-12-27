@@ -69,7 +69,7 @@ export class World {
       const nx = b.x + vx * dt, nz = b.z + vz * dt, ox = b.x, oz = b.z, t = terrainOf(b.island);
       if (t.isWalkable(nx, nz)) { b.x = nx; b.z = nz; } else if (t.isWalkable(nx, b.z)) b.x = nx; else if (t.isWalkable(b.x, nz)) b.z = nz;
       const moved = Math.hypot(b.x - ox, b.z - oz); b.speed = moved / dt;
-      if (w && moved < 0.05 * dt * 10) { if ((b.stuck += dtMs) > 1500) { const goal = b.path[b.path.length - 1]!; b.path = t.findPath(b, goal); b.stuck = 0; } }
+      if (b.path.length && moved < 0.05 * dt * 10) { if ((b.stuck += dtMs) > 1500) { const goal = b.path[b.path.length - 1]!; b.path = t.findPath(b, goal); b.stuck = 0; } }
       const look = w && moved > 0.01 ? Math.atan2(b.x - ox, b.z - oz) : b.faceAt ? Math.atan2(b.faceAt.x - b.x, b.faceAt.z - b.z) : null;
       if (look !== null) { let a = look - b.heading; a = Math.atan2(Math.sin(a), Math.cos(a)); b.heading += a * Math.min(1, dt * 9); }
     }

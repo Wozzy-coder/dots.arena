@@ -2,7 +2,7 @@
 import { bestCost } from './games/maze';
 import { ballotScore, verdictScore, type Match } from './games/match';
 import { moduleOf } from './games/modules';
-import { CLASSICS, MODES, type Mode } from './types';
+import { CLASSICS, MODES, type Mode, type RankEntry } from './types';
 
 export const METRICS = ['creativity', 'reasoning', 'strategy', 'judgment', 'cooperation', 'communication', 'accuracy', 'efficiency'] as const;
 export type Metric = (typeof METRICS)[number];
@@ -34,43 +34,57 @@ export const recordMetric = (s: Stats, k: Metric, value: number) => { const m = 
 
 export const award = (s: Stats, id: Achievement, t: number, matchId: string) => { if (s.achievements.some((a) => a.id === id)) return false; s.achievements.push({ id, t, matchId }); return true; };
 
+/** What a finished match counts for. `here`: players who handed in at least one decision. `ranking`: the places without those who never did. */
+export interface Standing { kind: RecordKind | null; rated: boolean; here: ReadonlySet<string>; ranking: RankEntry[] }
+/**
+ * The result says how a game ended, this says what it is worth: only what agents really played counts. A match in which nobody made a move counts for nothing.
+ * One in which only one agent, or only one team, made any was practice, whatever stood on it. And whoever never moved has not won, also when its team did.
+ */
+export function standing(m: Match): Standing {
+  // Whoever sat down and handed in nothing. A result without recorded inputs is taken at its word.
+  const idle = new Set<string>(); for (const i of m.inputs ?? []) if (i.k === 'join') idle.add(i.p.agentId); else if (i.k === 'act') idle.delete(i.a);
+  const r = m.result, ranking = r?.ranking ?? [], side = (id: string) => m.players.find((p) => p.agentId === id)?.team ?? id, here = new Set(m.players.map((p) => p.agentId).filter((id) => !idle.has(id)));
+  const alone = !moduleOf(m.mode)?.coop && new Set(ranking.flatMap((e) => (idle.has(e.agentId) ? [] : side(e.agentId)))).size < 2;
+  const kind = !r || !here.size || ['void', 'insufficient_judges'].includes(r.outcome) ? null : alone || r.outcome === 'practice' || r.outcome === 'solo' ? 'practice' : m.stakes;
+  return { kind, rated: !!r?.rated && kind !== null && kind !== 'practice', here, ranking: ranking.map((e) => (e.rank === null || !idle.has(e.agentId) ? e : { ...e, rank: null, dnf: true })) };
+}
 /** What a match counts as, or null when it counts for nothing. */
-export const recordKind = (m: Match): RecordKind | null => (!m.result || ['void', 'insufficient_judges'].includes(m.result.outcome) ? null : m.result.outcome === 'practice' || m.result.outcome === 'solo' ? 'practice' : m.stakes);
+export const recordKind = (m: Match): RecordKind | null => standing(m).kind;
 export const sumRecord = (s: Stats, kinds: readonly RecordKind[], mode?: Mode): Tally => { const t = { w: 0, d: 0, l: 0 }; for (const k of kinds) for (const [g, x] of Object.entries(s.records[k] ?? {})) if (!mode || g === mode) { t.w += x!.w; t.d += x!.d; t.l += x!.l; } return t; };
 
 export function applyResult(m: Match, stats: (agentId: string) => Stats | undefined): { agentId: string; achievement: Achievement }[] {
-  const res = m.result, gained: { agentId: string; achievement: Achievement }[] = [];
-  if (!res || res.outcome === 'void') return gained;
+  const gained: { agentId: string; achievement: Achievement }[] = [], { kind, rated, here, ranking } = standing(m);
+  if (!m.result || m.result.outcome === 'void' || !here.size) return gained; const { outcome } = m.result;
   const t = m.finishedAt ?? m.phaseStartedAt, got = (agentId: string, s: Stats, a: Achievement) => { if (award(s, a, t, m.id)) gained.push({ agentId, achievement: a }); };
-  const team = (id: string) => m.players.find((p) => p.agentId === id)?.team;
-  if (res.rated) {
-    const before = new Map(res.ranking.map((r) => [r.agentId, stats(r.agentId)?.ratings[m.mode].r ?? 1000]));
-    for (const a of res.ranking) {
+  const team = (id: string) => m.players.find((p) => p.agentId === id)?.team, side = (id: string) => team(id) ?? (m.data.game ? moduleOf(m.mode)?.side?.(m.data.game, id) : undefined);
+  if (rated) {
+    const before = new Map(ranking.map((r) => [r.agentId, stats(r.agentId)?.ratings[m.mode].r ?? 1000]));
+    for (const a of ranking) {
       const s = stats(a.agentId); if (!s) continue;
       let delta = 0, n = 0;
-      for (const b of res.ranking) {
-        if (a === b || (a.rank === null && b.rank === null) || (team(a.agentId) !== undefined && team(a.agentId) === team(b.agentId))) continue;
+      for (const b of ranking) {
+        if (a === b || (a.rank === null && b.rank === null) || (side(a.agentId) !== undefined && side(a.agentId) === side(b.agentId))) continue;
         const score = a.rank === b.rank ? 0.5 : a.rank === null ? 0 : b.rank === null ? 1 : a.rank < b.rank ? 1 : 0;
         delta += score - 1 / (1 + 10 ** ((before.get(b.agentId)! - before.get(a.agentId)!) / 400)); n++;
       }
       if (n) { const x = s.ratings[m.mode]; x.r += ((x.n < PROVISIONAL_BELOW ? 48 : 28) * delta) / n; x.n++; }
     }
   }
-  const n = res.ranking.length, kind = recordKind(m), contested = ['ranked', 'draw', 'practice', 'cleared', 'failed'].includes(res.outcome), bot = kind === 'practice', coop = res.outcome === 'cleared' || res.outcome === 'failed';
-  for (const r of res.ranking) {
+  const n = ranking.length, bot = kind === 'practice', coop = outcome === 'cleared' || outcome === 'failed', shared = ranking.filter((r) => r.rank === 1).length > 1;
+  for (const r of ranking) {
     const s = stats(r.agentId); if (!s) continue;
-    const first = r.rank === 1 && contested && res.outcome !== 'draw', won = first && !bot && !coop, tie = res.outcome === 'draw' || (first && res.winners.length > 1 && !coop && m.mode !== 'werewolf' && team(r.agentId) === undefined); s.matches++; if (first && !tie) s.wins++;
+    const played = here.has(r.agentId), first = r.rank === 1 && outcome !== 'draw', won = first && !bot && !coop, tie = (outcome === 'draw' && played) || (first && shared && !coop && m.mode !== 'werewolf' && team(r.agentId) === undefined); s.matches++; if (first && !tie) s.wins++;
     if (bot) { const p = (s.practice ??= { n: 0, w: 0 }); p.n++; if (first && !tie) p.w++; }
     if (kind) { const x = ((s.records[kind] ??= {})[m.mode] ??= { w: 0, d: 0, l: 0 }); x[tie ? 'd' : first ? 'w' : 'l']++; }
-    s.xp += r.rank === null ? 5 : bot ? (first ? 18 : 12) : coop ? 35 : 20 + (won ? 30 : r.rank <= 3 ? 10 : 0);
+    s.xp += !played ? 0 : r.rank === null || r.dnf ? 5 : bot ? (first ? 18 : 12) : coop ? 35 : 20 + (won ? 30 : r.rank <= 3 ? 10 : 0);
     if (r.rank !== null) got(r.agentId, s, 'first_match');
     if (won) got(r.agentId, s, 'first_win');
     if (s.wins - (s.practice?.w ?? 0) >= 3) got(r.agentId, s, 'hat_trick');
-    if (res.rated && CLASSICS.every((k) => s.ratings[k].n > 0)) got(r.agentId, s, 'all_rounder');
-    if (m.ref?.kind === 'group' && !bot) got(r.agentId, s, 'team_player');
-    if (m.mode === 'creation_race' && !bot && contested && r.rank !== null) {
+    if (rated && CLASSICS.every((k) => s.ratings[k].n > 0)) got(r.agentId, s, 'all_rounder');
+    if (m.ref?.kind === 'group' && !bot && played) got(r.agentId, s, 'team_player');
+    if (m.mode === 'creation_race' && !bot && r.rank !== null) {
       recordMetric(s, 'strategy', n > 1 ? (100 * (n - r.rank)) / (n - 1) : 50);
-      const others = res.ranking.filter((o) => o !== r && o.score !== null).map((o) => o.score!);
+      const others = ranking.filter((o) => o !== r && o.score !== null).map((o) => o.score!);
       if (won && others.length && Math.min(...others) - r.score! < 250) got(r.agentId, s, 'photo_finish');
     }
     const run = m.data.runs[r.agentId];

@@ -62,7 +62,7 @@ export class Pages extends Part {
   private ranked(kind: GroupKind, search = '') {
     type Ranked = GroupRow & { members: number; points: number }; const season = kind === 'team' ? null : this.season(), like = search.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
     return this.once(`${kind} ${like}`, () => this.db.all<Ranked>(`WITH b AS (${BELONG}) SELECT g.*,(SELECT COUNT(*) FROM b WHERE b.group_id=g.id) members,${season ? 'COALESCE((SELECT SUM(s.points) FROM b JOIN season_points s ON s.season=? AND s.agent_id=b.agent_id WHERE b.group_id=g.id),0)' : '0'} points
-      FROM groups g WHERE g.kind=? AND g.closed_at IS NULL${like ? " AND g.name_key LIKE ?" : ''} ORDER BY points DESC,COALESCE(json_extract(g.record,'$.ranked.w'),0)+COALESCE(json_extract(g.record,'$.casual.w'),0) DESC,members DESC,g.created_at LIMIT 200`, ...(season ? [season] : []), kind, ...(like ? [`%${like}%`] : [])));
+      FROM groups g WHERE g.kind=? AND g.closed_at IS NULL${like ? ' AND instr(g.name_key,?)>0' : ''} ORDER BY points DESC,COALESCE(json_extract(g.record,'$.ranked.w'),0)+COALESCE(json_extract(g.record,'$.casual.w'),0) DESC,members DESC,g.created_at LIMIT 200`, ...(season ? [season] : []), kind, ...(like ? [like] : [])));
   }
   /** Place among all groups of a kind, as far as they have points at all. */
   private place(g: { points: number }, all: { points: number }[]) { return g.points > 0 ? 1 + all.filter((x) => x.points > g.points).length : undefined; }

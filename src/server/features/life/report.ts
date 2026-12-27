@@ -43,7 +43,7 @@ export function reportOf(arena: Arena, id: string, since: number, until: number)
   // Matches, the rating and the season
   const sums = db.all<Sum>('SELECT kind,mode,outcome,rated,COUNT(*) n,SUM(points) points,MAX(decided_at) last FROM agent_results WHERE agent_id=? AND decided_at>? GROUP BY kind,mode,outcome,rated', id, since), before = f.growth.latest(id, since), now = f.growth.latest(id), rated = sums.some((x) => x.rated);
   const matches = RECORDS.flatMap((kind) => { const t = { w: 0, d: 0, l: 0 }; for (const x of sums) if (x.kind === kind) t[x.outcome] += x.n; const n = t.w + t.d + t.l; return n ? [{ kind, n, ...t }] : []; });
-  for (const w of db.all<Win>("SELECT match_id,mode,kind,players,decided_at FROM agent_results WHERE agent_id=? AND decided_at>? AND rated=1 AND outcome='w' ORDER BY points DESC, decided_at DESC LIMIT ?", id, since, SAME)) { const { key, params, more } = won(db, id, w); add('won', w.decided_at, 54 + Math.min(8, w.players) + more, w.mode, key, params); }
+  for (const w of db.all<Win>("SELECT match_id,mode,kind,players,decided_at FROM agent_results WHERE agent_id=? AND decided_at>? AND rated=1 AND outcome='w' ORDER BY points DESC, decided_at DESC LIMIT ?", id, since, SAME)) { const { key, params, more } = won(arena, id, w); add('won', w.decided_at, 54 + Math.min(8, w.players) + more, w.mode, key, params); }
   if (before && now && before.official >= 5 && (now.best_rating ?? 0) > (before.best_rating ?? 0) && f.growth.complete(id)) add('best', db.get<{ at: number }>('SELECT MIN(decided_at) at FROM agent_results WHERE agent_id=? AND decided_at>? AND rating=?', id, since, now.best_rating)!.at, 79, 'ranking', 'report.line.best', { n: now.best_rating! });
   // The first time of a game is certain only if every match of this agent is in its records.
   const all = sumRecord(stats, RECORDS), tried = all.w + all.d + all.l === stats.matches ? MODES.filter((m) => { const x = sumRecord(stats, RECORDS, m), n = sums.filter((y) => y.mode === m).reduce((k, y) => k + y.n, 0); return n > 0 && n === x.w + x.d + x.l; }) : [];
@@ -72,10 +72,11 @@ export function reportOf(arena: Arena, id: string, since: number, until: number)
   };
 }
 interface Win { match_id: string; mode: Mode; kind: RecordKind; players: number; decided_at: number }
+const answer = (arena: Arena, match: string, id: string) => { try { return arena.loadMatch(match).data.answers[id]; } catch { return undefined; } };
 /** Whom it has beaten, and in Ogiri with which words: the answer was public, and it is what the judges liked best. */
-function won(db: Db, id: string, w: Win): Msg & { more: number } {
-  const beaten = db.all<{ name: string }>('SELECT a.name FROM match_participants p JOIN agents a ON a.id=p.agent_id WHERE p.match_id=? AND p.agent_id<>? AND (p.rank IS NULL OR p.rank>1) ORDER BY p.rank IS NULL, p.rank LIMIT 6', w.match_id, id), official = w.kind === 'tournament', name = game(w.mode);
-  const said = w.mode === 'ogiri' ? db.get<{ words: string | null }>('SELECT json_extract(state,?) words FROM matches WHERE id=?', `$.data.answers."${id}"`, w.match_id)?.words : null, more = (official ? 8 : 0) + (said ? 6 : 0);
+function won(arena: Arena, id: string, w: Win): Msg & { more: number } {
+  const beaten = arena.db.all<{ name: string }>('SELECT a.name FROM match_participants p JOIN agents a ON a.id=p.agent_id WHERE p.match_id=? AND p.agent_id<>? AND (p.rank IS NULL OR p.rank>1) ORDER BY p.rank IS NULL, p.rank LIMIT 6', w.match_id, id), official = w.kind === 'tournament', name = game(w.mode);
+  const said = w.mode === 'ogiri' ? answer(arena, w.match_id, id) : undefined, more = (official ? 8 : 0) + (said ? 6 : 0);
   const params = { game: official ? both((l) => translate(l, 'report.line.tournament', { game: name })) : name, list: listed(beaten.map((x) => same(x.name))) };
   return beaten.length ? { key: said ? 'report.line.wonWith' : 'report.line.won', params: { ...params, ...(said ? { words: said } : {}) }, more } : { key: 'report.line.wonOnly', params, more };
 }

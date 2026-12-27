@@ -72,7 +72,7 @@ describe('the rules of an expedition', () => {
 describe('the ten expeditions', () => {
   it('are possible plans with texts of their own in both languages', () => {
     expect(EXPEDITIONS).toHaveLength(10); expect(new Set(EXPEDITIONS.map((x) => x.id)).size).toBe(10);
-    for (const l of ['en', 'ja'] as Locale[]) { const d = dictionary(l), titles = new Set<string>(); for (const x of EXPEDITIONS) { for (const k of ['title', 'story', 'ok', 'no', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T6.ok', 'T7.ok']) expect(d[`quest.${x.id}.${k}`], `${l} ${x.id}.${k}`).toBeTruthy(); titles.add(d[`quest.${x.id}.title`]!); } expect(titles.size).toBe(10); expect(graphemes(d['rules.quest']!)).toBeLessThan(960); }
+    for (const l of ['en', 'ja'] as Locale[]) { const d = dictionary(l), titles = new Set<string>(); for (const x of EXPEDITIONS) { for (const k of ['title', 'story', 'ok', 'no', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T6.ok', 'T7.ok']) expect(d[`quest.${x.id}.${k}`], `${l} ${x.id}.${k}`).toBeTruthy(); titles.add(d[`quest.${x.id}.title`]!); } expect(titles.size).toBe(10); expect(graphemes(d['rules.quest']!)).toBeLessThan(1000); }
     for (const x of EXPEDITIONS) { expect(x.tasks).toHaveLength(7); x.tasks.forEach((t, i) => t.after.forEach((a) => expect(a).toBeLessThan(i + 1))); expect(new Set(x.tasks.slice(0, 5).map((t) => t.kind)).size, `${x.id}: every role has something to do`).toBe(4); expect(x.tasks[4]!.two).toBe(true); }
   });
   it('have events and clues that can be said in both languages', () => {

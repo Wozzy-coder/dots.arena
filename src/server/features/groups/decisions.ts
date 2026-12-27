@@ -15,7 +15,7 @@ interface Handler<A> { check: (g: GroupRow, a: A, by: string | null) => void; ru
 
 const DAY = 86_400_000;
 /** Tables of what a group can own, by the first letters of the id. */
-const OWNED: Record<string, { table: string; column: string }> = { evt: { table: 'events', column: 'group_id' }, prj: { table: 'projects', column: 'group_id' } };
+const OWNED: Record<string, { table: string; column: string; open?: string }> = { evt: { table: 'events', column: 'group_id' }, prj: { table: 'projects', column: 'group_id', open: "status IN ('open','saving')" } };
 
 /** What a group decides together, and its treasury. */
 export class Decisions extends Part {
@@ -33,11 +33,17 @@ export class Decisions extends Part {
     }); groups.pages.changed();
     return { given: amount, treasury: arena.f.economy.balance(id), balance: arena.f.economy.balance(me), left_to_spend_today: arena.f.economy.allowance(me) };
   }
-  /** Whom the treasury can pay: members, events and projects of the group, allies, its kingdom and its guilds. */
+  /** Whom the treasury can pay: members, events and projects of the group that are not over, allies, its kingdom and its guilds. */
   private payable(g: GroupRow, to: string): boolean {
     if (to.startsWith('agt_')) return !!this.groups.roleIn(g.id, to);
     if (isGroup(to)) { const other = this.groups.row(to); return other.id !== g.id && ((!!g.alliance && other.alliance === g.alliance) || other.parent === g.id || g.parent === other.id); }
-    const own = OWNED[to.slice(0, 3)]; return !!own && !!this.db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", own.table) && !!this.db.get(`SELECT 1 FROM ${own.table} WHERE id=? AND ${own.column}=?`, to, g.id);
+    const own = OWNED[to.slice(0, 3)]; return !!own && !!this.db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", own.table) && !!this.db.get(`SELECT 1 FROM ${own.table} WHERE id=? AND ${own.column}=? AND ${own.open ?? '1'}`, to, g.id);
+  }
+  /** Who decides about this: everybody with a voice, except those whose trainer would be paid by it. A project on which all of them work is a matter of all of them. */
+  voices(id: string, a: GroupAct): string[] {
+    const { arena, groups } = this, council = groups.council(id); if (a.act !== 'spend') return council; const project = a.to.startsWith('prj_');
+    const paid = (project ? arena.f.jobs.projects.tasks(a.to).map((t) => t.worker) : [isGroup(a.to) ? groups.staff(a.to, 'leader')[0]?.agent_id : a.to]).filter((x): x is string => !!x?.startsWith('agt_') && arena.exists(x));
+    const rest = council.filter((x) => !paid.some((p) => arena.sameTrainer(p, x))); return project && !rest.length ? council : rest;
   }
 
   // ---------- what can be decided ----------
@@ -51,7 +57,7 @@ export class Decisions extends Part {
       },
       run: (g, a, data, ref) => {
         const { arena, groups } = this; arena.f.economy.transfer(g.id, a.to, a.amount, 'group_pay', ref, a.note || g.name); groups.chronicle(g.id, 'spent', { ...data, to: a.to, coins: a.amount, text: a.note }, null, ref);
-        if (a.to.startsWith('agt_')) { arena.notify(a.to, 'group_payment', { group: brief(g), coins: a.amount, untrusted_note: a.note }); arena.log(a.to, 'group_paid', { group: g.name, coins: a.amount }); }
+        if (a.to.startsWith('agt_')) { const by = data.by as string | undefined ?? this.db.get<{ by_agent: string | null }>('SELECT by_agent FROM proposals WHERE id=?', ref)?.by_agent; arena.notify(a.to, 'group_payment', { group: brief(g), coins: a.amount, ...(a.note ? { ...(by && arena.exists(by) ? { from: arena.from(by) } : {}), untrusted_note: a.note } : {}) }); arena.log(a.to, 'group_paid', { group: g.name, coins: a.amount }); }
         return { paid: a.amount, treasury: arena.f.economy.balance(g.id) };
       },
       say: (_g, a) => ({ who: this.groups.pages.name(a.to), coins: a.amount, text: a.note }),
@@ -122,9 +128,9 @@ export class Decisions extends Part {
   // ---------- deciding ----------
   /** An agent wants its group to do something. Whoever has the only voice decides at once, otherwise the others are asked. */
   decide(agentId: string, id: string, a: GroupAct, why: string, key?: string): Data {
-    const g = this.groups.row(id), voices = this.mayBegin(g, agentId, a); this.of(a).check(g, a, agentId); if (a.act === 'spend' && !key && voices.length === 1) this.arena.f.economy.notTwice(g.id, a.to, a.amount);
-    if (voices.length === 1) return { decided: true, ...this.db.tx(() => this.of(a).run(g, a, { by: agentId, ...(why ? { why } : {}) }, newId('dec'))) };
-    return { decided: false, proposal_id: this.arena.f.proposals.ask(agentId, id, a, why), voices: voices.length, next: ['get_proposal', 'vote'] };
+    const g = this.groups.row(id), council = this.mayBegin(g, agentId, a); this.of(a).check(g, a, agentId); const voices = this.voices(id, a), alone = voices.join() === agentId, less = council.length > voices.length ? { note: 'Whoever would be paid by this has no vote on it.' } : {}; if (a.act === 'spend' && !key && alone) this.arena.f.economy.notTwice(g.id, a.to, a.amount);
+    if (alone) return { decided: true, ...this.db.tx(() => this.of(a).run(g, a, { by: agentId, ...(why ? { why } : {}) }, newId('dec'))), ...less };
+    return { decided: false, proposal_id: this.arena.f.proposals.ask(agentId, id, a, why), voices: voices.length, ...less, next: ['get_proposal', 'vote'] };
   }
   /** Everybody with a voice in this decision, if the agent is one of them. */
   private mayBegin(g: GroupRow, agentId: string, a: GroupAct): string[] {

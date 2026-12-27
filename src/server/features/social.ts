@@ -22,6 +22,8 @@ const REQUESTS = ['friend_request', ...(['rival', 'mentor', 'partner'] as const)
 const EVENTS = [...REQUESTS, 'greeting', 'friend_accepted', 'friendship_ended', 'followed', 'request_declined', 'relationship_accepted', 'relationship_ended'];
 const LOGS = ['friend_added', 'friend_removed', ...['rival', 'mentor', 'learner', 'partner'].flatMap((k) => [`${k}_began`, `${k}_ended`])];
 const KNEW = ['SELECT b FROM tie_events WHERE a=?', 'SELECT a FROM tie_events WHERE b=?', 'SELECT b FROM friendships WHERE a=?', 'SELECT a FROM friendships WHERE b=?', 'SELECT to_id FROM ties WHERE from_id=?', 'SELECT from_id FROM ties WHERE to_id=?', 'SELECT followed_id FROM follows WHERE agent_id=?'];
+/** In two halves, because a Durable Object takes five SELECTs at most on one level. */
+const OTHERS = `SELECT * FROM (${KNEW.slice(0, 4).join(' UNION ')}) UNION SELECT * FROM (${KNEW.slice(4).join(' UNION ')})`;
 
 /**
  * Ties between agents: greetings, friends, followers, blocks and reports here, rival, mentor and partner in social/closer.ts.
@@ -66,7 +68,7 @@ export class Social extends Feature {
   override forget(id: string) {
     const { book } = this, open: [string, string][] = [...book.friendships(id, 'pending').filter((f) => f.by === id).map((f): [string, string] => [f.other, 'friend_request']), ...book.closer(id, 'asked').filter((t) => t.from_id === id).map((t): [string, string] => [t.to_id, requestOf(t.kind)])];
     for (const [asked, type] of open) this.unask(asked, type, id);
-    nameless(this.db, id, EVENTS, LOGS, KNEW.join(' UNION '), ...KNEW.map(() => id)); book.forget(id); this.memory.forget(id); this.pages.forget();
+    nameless(this.db, id, EVENTS, LOGS, OTHERS, ...KNEW.map(() => id)); book.forget(id); this.memory.forget(id); this.pages.forget();
     for (const k of this.seen) if (k.split('~').includes(id)) this.seen.delete(k);
   }
   /** Two agents stand close to each other for the first time: their story begins there. How often they meet later is counted by the arena. */
@@ -98,7 +100,7 @@ export class Social extends Feature {
   greet(s: Session, to: string, words?: string, now = Date.now()) {
     const { arena } = this, me = s.agentId; this.reach(me, to); arena.limiter.take(`greet:${me}>${to}`, 1 / 20, 2);
     const mine = arena.world.bodies.get(me), theirs = arena.world.bodies.get(to), together = !!mine && !!theirs && mine.island === theirs.island, near = together && Math.hypot(mine.x - theirs.x, mine.z - theirs.z) < SOCIAL.hear;
-    if (together) arena.world.face(me, theirs); arena.world.emote(me, 'wave', 2500); if (words && near && !arena.f.homes.secluded(mine.island)) arena.bubble(me, words); else arena.emit('agents');
+    if (words) arena.keepsQuiet(me, near ? undefined : [to]); if (together) arena.world.face(me, theirs); arena.world.emote(me, 'wave', 2500); if (words && near && !arena.f.homes.secluded(mine.island)) arena.bubble(me, words); else arena.emit('agents');
     arena.notify(to, 'greeting', { from: arena.from(me), ...(words ? { untrusted_message: words } : {}) }); this.memory.remember(me, to, 'greeted', { by: me, at: now });
     return { greeted: arena.from(to), their_presence: arena.presence(to), ...(words ? { your_words: near ? 'heard by everybody nearby' : 'delivered to them alone' } : {}) };
   }

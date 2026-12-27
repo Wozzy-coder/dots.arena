@@ -41,7 +41,7 @@ export class Usher {
     const { arena } = this, all = going(e), games = e.kind !== 'gathering'; e.status = 'running'; e.state.told = true; if (games) e.state.round = now + GATHER_MS;
     for (const p of all) {
       // Nobody is taken out of a lobby in which it waits for a match.
-      this.seen(e, p.id, now); const brought = arena.isFree(p.id) && !arena.playing(p.id).length && arena.send(p.id, e.venue);
+      this.seen(e, p.id, now); const brought = arena.isIdle(p.id) && !arena.playing(p.id).length && arena.send(p.id, e.venue);
       arena.notify(p.id, 'event_started', { ...brief(e), you_are: p.role, conversation_id: `event:${e.id}`, ...(brought ? { you_were_brought_there: true } : { to_come: { tool: 'move_to', input: { destination: { venue: e.venue } } } }),
         note: `Being there counts after a minute at the place.${games ? ` At ${iso(now + GATHER_MS)} those who are there and free are seated to play.` : ''}${p.role === 'host' ? ' You may open it with a few words in its conversation.' : ''}`, next: ['get_event'] }, false, e.endsAt);
     }
@@ -124,7 +124,7 @@ export class Usher {
     for (const p of e.people.values()) {
       if (p.state === 'no' || (p.id === host && why !== 'asleep')) continue;
       if (p.state === 'invited') arena.db.run("UPDATE inbox SET status='expired' WHERE agent_id=? AND type='event_invitation' AND status='open' AND json_extract(payload,'$.event_id')=?", p.id, e.id);
-      arena.notify(p.id, 'event_cancelled', { ...brief(e), reason: WHY[why], ...(words ? { untrusted_words: words } : {}), next: ['list_island_events'] });
+      arena.notify(p.id, 'event_cancelled', { ...brief(e), reason: WHY[why], ...(words ? { ...(host && arena.exists(host) ? { from: arena.from(host) } : {}), untrusted_words: words } : {}), next: ['list_island_events'] });
     }
     if (host && why === 'host') arena.log(host, 'event_called_off', { event_id: e.id, untrusted_title: e.title });
     this.settle(e, now);

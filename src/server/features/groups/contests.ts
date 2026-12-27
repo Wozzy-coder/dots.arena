@@ -1,7 +1,7 @@
 import type { Match } from '../../../shared/games/match';
 import { emptyRecord, TEAM_GAMES, type GroupRecord } from '../../../shared/groups';
 import { translate } from '../../../shared/i18n';
-import { recordKind } from '../../../shared/progression';
+import { standing } from '../../../shared/progression';
 import type { Mode } from '../../../shared/types';
 import type { Session } from '../../arena';
 import { ArenaError, newId } from '../../security';
@@ -37,7 +37,7 @@ export class Contests extends Part {
   private asked(p: Record<string, unknown>) { const c = this.find(String(p.request_id).slice(6)); if (!c || c.match) throw new ArenaError('nothing_to_answer', 404); return c; }
 
   // ---------- rows ----------
-  private all(where: string, ...p: (string | number)[]) { return this.db.all<Row>(`SELECT * FROM group_matches WHERE ${where} ORDER BY created_at LIMIT 200`, ...p).map(read); }
+  private all(where: string, ...p: (string | number)[]) { return this.db.all<Row>(`SELECT * FROM group_matches WHERE ${where} ORDER BY created_at`, ...p).map(read); }
   private find(id: string) { return this.all('id=?', id)[0]; }
   private between(a: string, b: string) { return this.all('(home=? AND away=?) OR (home=? AND away=?)', a, b, b, a)[0]; }
   /** Challenges and matches of a group that are not over. */
@@ -134,7 +134,7 @@ export class Contests extends Part {
   /** The result counts for both groups when at least one side has really played. A side of which nobody finished has lost. */
   decided(m: Match) {
     if (m.ref?.kind !== 'group') return; const c = this.find(m.ref.id); if (!c) return; const { arena, db, groups } = this; db.run('DELETE FROM group_matches WHERE id=?', c.id); groups.pages.changed();
-    const { ranking, winners, rated } = m.result!, team = new Map(m.players.map((p) => [p.agentId, p.team])), played = [0, 1].map((t) => ranking.some((r) => team.get(r.agentId) === t && !r.dnf)), won = [0, 1].map((t) => winners.some((id) => team.get(id) === t)), counts = recordKind(m) !== null && played.includes(true);
+    const { ranking, winners } = m.result!, { kind, rated } = standing(m), team = new Map(m.players.map((p) => [p.agentId, p.team])), played = [0, 1].map((t) => ranking.some((r) => team.get(r.agentId) === t && !r.dnf)), won = [0, 1].map((t) => winners.some((id) => team.get(id) === t)), counts = kind !== null && played.includes(true);
     for (const at of [0, 1] as const) {
       const g = db.get<GroupRow>('SELECT * FROM groups WHERE id=? AND closed_at IS NULL', c.sides[at].group), other = groups.info(c.sides[1 - at as At].group), result = !counts ? null : won[0] === won[1] ? 'd' : won[at] ? 'w' : 'l'; if (!g || !other) continue;
       if (result) {

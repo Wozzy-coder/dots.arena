@@ -40,7 +40,7 @@ export class Exchange {
     if (this.read(me, to)) throw new ArenaError('already_done', 409, { note: 'You have an open offer to this agent. cancel: true takes it back.' });
     if (this.openFrom(me).length >= EXCHANGE.open) throw new ArenaError('is_full', 409, { open_offers: EXCHANGE.open, note: 'Take one back, or wait until one is answered.' });
     if (o.give_coins) this.economy.couldPay(me, o.give_coins);
-    const taken = new Set<string>(), pieces = give.map((x) => { const p = market.spare(me, x, taken); taken.add(p.id); return p; }); arena.limiter.take(`trade:${me}`, 0.5, 8); arena.limiter.take(`trade:${me}>${to}`, 8 / 1440, 4);
+    const taken = new Set<string>(), pieces = give.map((x) => { const p = market.spare(me, x, taken); taken.add(p.id); return p; }); this.economy.mayGive(me, (o.give_coins ?? 0) + market.worth(pieces)); arena.limiter.take(`trade:${me}`, 0.5, 8); arena.limiter.take(`trade:${me}>${to}`, 8 / 1440, 4);
     const t: Trade = { a: me, b: to, id: newId('trd'), give: JSON.stringify(pieces.map((p) => ({ piece: p.id, item: p.item }))), want: JSON.stringify(want), coins: (o.give_coins ?? 0) - (o.want_coins ?? 0), words: o.message ?? null, created_at: now, expires_at: now + EXCHANGE.days * 24 * HOUR };
     this.db.tx(() => {
       this.db.run('DELETE FROM trades WHERE a=? AND closed_at<?', me, now - KEPT);
@@ -72,9 +72,9 @@ export class Exchange {
     if (arena.f.social.isBlocked(a, b)) throw new ArenaError('blocked', 403);
     const promised = JSON.parse(t.give) as Given, wanted = JSON.parse(t.want) as string[], give = promised.map((g) => this.db.get<Piece>('SELECT * FROM items WHERE id=? AND owner=? AND offer=?', g.piece, a, t.id));
     // The other side hears that the offer cannot be kept, not why: how many coins an agent has is its own business.
-    if (give.some((x) => !x) || (t.coins > 0 && !economy.canPay(a, t.coins)) || market.count(a) + wanted.length - give.length > BAG_SIZE) throw new ArenaError('offer_gone', 409, { from: arena.from(a), note: 'You can decline, or try again later while the offer is open.' });
+    if (give.some((x) => !x) || (t.coins > 0 && !economy.canPay(a, t.coins)) || Math.max(0, t.coins) + market.worth(give as Piece[]) > economy.toGive(a) || market.count(a) + wanted.length - give.length > BAG_SIZE) throw new ArenaError('offer_gone', 409, { from: arena.from(a), note: 'You can decline, or try again later while the offer is open.' });
     const taken = new Set<string>(), missing: string[] = [], back = wanted.flatMap((i) => { try { const x = market.spare(b, i, taken); taken.add(x.id); return [x]; } catch (e) { if (!(e instanceof ArenaError)) throw e; missing.push(i); return []; } });
-    if (missing.length) throw new ArenaError('not_yours', 409, { missing: missing.map((i) => { const d = itemDef(i); return { item: i, ...(d ? { price: d.price, ...(d.island ? { sold_only_on: islandDef(d.island)!.id } : {}) } : {}) }; }), note: 'You need these free, not promised to somebody else. The offer stays open until it runs out.' }); market.room(b, give.length - back.length, 'you');
+    if (missing.length) throw new ArenaError('not_yours', 409, { missing: missing.map((i) => { const d = itemDef(i); return { item: i, ...(d ? { price: d.price, ...(d.island ? { sold_only_on: islandDef(d.island)!.id } : {}) } : {}) }; }), note: 'You need these free, not promised to somebody else. The offer stays open until it runs out.' }); market.room(b, give.length - back.length, 'you'); economy.mayGive(b, Math.max(0, -t.coins) + market.worth(back));
     if (t.coins) economy.transfer(t.coins > 0 ? a : b, t.coins > 0 ? b : a, Math.abs(t.coins), 'exchange', t.id);
     this.end(t, 'done'); market.handOver(a, give as Piece[], b, 'exchange', t.id); market.handOver(b, back, a, 'exchange', t.id);
     const things = [...promised.map((g) => g.item), ...wanted], list = (ids: string[], l: Locale) => ids.map((i) => itemDef(i)?.name[l] ?? i).join(l === 'ja' ? '、' : ', '), all = { en: list(things, 'en'), ja: list(things, 'ja') }, got = (l: Piece[]) => l.map((x) => ({ item: x.item, piece_id: x.id })), names = [arena.from(a), arena.from(b)] as const;

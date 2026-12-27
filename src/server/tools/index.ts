@@ -49,7 +49,8 @@ export async function callTool(arena: Arena, session: Session, name: string, raw
   const work = (async () => {
     if (!t.metered) arena.spendAction(session);
     const out = await run(c, p.data);
-    if (k) arena.db.run('INSERT INTO idempotency (agent_id,key,request_hash,response,created_at) VALUES (?,?,?,?,?)', session.agentId, k, hash, JSON.stringify(out), Date.now());
+    // The agent may have been deleted while the call waited.
+    if (k && arena.exists(session.agentId)) arena.db.run('INSERT INTO idempotency (agent_id,key,request_hash,response,created_at) VALUES (?,?,?,?,?)', session.agentId, k, hash, JSON.stringify(out), Date.now());
     return out;
   })();
   if (flight) { inFlight.set(flight, work); void work.catch(() => undefined).finally(() => inFlight.delete(flight)); }

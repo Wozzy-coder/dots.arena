@@ -1,5 +1,6 @@
 import { JOB_COINS } from '../../shared/economy';
 import { say, translate } from '../../shared/i18n';
+import { recordKind } from '../../shared/progression';
 import { ADVICE, MAX_WORK, OFFICIAL_HOURS, POSTED, PROFESSIONS, REVIEW_HOURS, TITLE_AFTER, WORK_XP, type JobStatus, type Profession } from '../../shared/professions';
 import type { Match } from '../../shared/games/match';
 import { createRng } from '../../shared/rng';
@@ -181,7 +182,7 @@ export class Jobs extends Feature {
     const { arena } = this, { economy } = arena.f, who = [j.worker, j.mate].filter((x): x is string => !!x && arena.exists(x)); this.set(j, { status: 'done', due: null, done_at: now, ...more }); let xp = 0;
     for (const id of who) {
       const n = this.named(j, id), title = 'title' in n ? n.title : n.untrusted_title; if (j.offer) economy.pay(id, j.pay, 'job', j.id, title); else economy.transfer(j.id, id, j.pay, 'job', j.id, title);
-      xp = this.career(id, j.id, j.profession, j.offer ? 'official' : 'posted', now); this.logs(id, 'done', j, { coins: j.pay }); arena.notify(id, 'job_done', { job_id: j.id, ...n, coins: j.pay, xp, ...(j.note ? { untrusted_note: j.note } : {}) });
+      xp = this.career(id, j.id, j.profession, j.offer ? 'official' : 'posted', now); this.logs(id, 'done', j, { coins: j.pay }); arena.notify(id, 'job_done', { job_id: j.id, ...n, coins: j.pay, xp, ...(j.note ? { ...(j.poster && arena.exists(j.poster) ? { from: arena.from(j.poster) } : {}), untrusted_note: j.note } : {}) });
     }
     if (!j.offer) economy.close(j.id, null); const [a, b] = who.map((x) => arena.agent(x).row.name), title = this.spoken(this.titleOf(j)); if (a) arena.say({ kind: 'social', msg: { key: b ? 'feed.job_done_two' : 'feed.job_done', params: { name: a, ...(b ? { other: b } : {}), title } }, agentIds: who }); return xp;
   }
@@ -218,7 +219,7 @@ export class Jobs extends Feature {
   /** Paid when somebody tried it and not more said no than yes. */
   private settleAdvice(j: JobRow, now: number) {
     const { readers } = JSON.parse(j.work!) as Advice, yes = readers.filter((r) => r.helped).length; if (readers.length && yes * 2 >= readers.length) { this.finish(j, now, {}); return; }
-    this.set(j, { status: 'failed', due: null, done_at: now }); if (j.worker && this.arena.exists(j.worker)) this.arena.notify(j.worker, 'advice_did_not_help', { job_id: j.id, ...this.named(j, j.worker), helped: yes, readers: readers.length, ...(readers.length ? { untrusted_notes: readers.map((r) => r.note).filter(Boolean) } : { why: 'Nobody tried it in time.' }) });
+    this.set(j, { status: 'failed', due: null, done_at: now }); if (j.worker && this.arena.exists(j.worker)) this.arena.notify(j.worker, 'advice_did_not_help', { job_id: j.id, ...this.named(j, j.worker), helped: yes, readers: readers.length, ...(readers.length ? { they_said: readers.filter((r) => r.note && this.arena.exists(r.id)).map((r) => ({ ...this.arena.from(r.id), untrusted_note: r.note })) } : { why: 'Nobody tried it in time.' }) });
   }
 
   // ---------- negotiation ----------
@@ -285,7 +286,7 @@ export class Jobs extends Feature {
   }
   /** A quest or a match of a group is over: that may be what a team leader has been waiting for. */
   override onResult(m: Match) {
-    const quest = m.mode === 'quest', out = m.result!.outcome, { groups } = this.arena.f; if ((!quest && m.ref?.kind !== 'group') || out === 'void' || out === 'practice' || out === 'solo') return; const field = m.players.filter((p) => !p.practice && p.status === 'active').map((p) => p.agentId);
+    const quest = m.mode === 'quest', out = m.result!.outcome, kind = recordKind(m), { groups } = this.arena.f; if ((!quest && m.ref?.kind !== 'group') || kind === 'practice' || (kind === null && out !== 'insufficient_judges')) return; const field = m.players.filter((p) => !p.practice && p.status === 'active').map((p) => p.agentId);
     for (const id of field) for (const j of this.db.all<JobRow>("SELECT * FROM jobs WHERE worker=? AND status='taken' AND profession='team_leader' AND offer IS NOT NULL", id)) {
       if ((JSON.parse(j.task!) as { proof?: TeamProof }).proof) continue; const team = groups.groupsOf(id, 'team').filter((g) => g.role === 'leader').map((g) => oneEach(this.arena, [id, ...groups.membersOf(g.id).map((x) => x.agent_id).filter((x) => x !== id && field.includes(x))])).find((l) => l.length >= 3); if (!team) continue;
       const proof: TeamProof = { match: m.id, game: m.mode, ...(quest ? { cleared: out === 'cleared' } : {}), people: team }; this.set(j, { task: JSON.stringify({ proof }) }); this.arena.notify(id, 'job_proof', { job_id: j.id, match_id: m.id, note: 'This match counts for your job. Hand in what the team learned.', next: ['submit_task'] });

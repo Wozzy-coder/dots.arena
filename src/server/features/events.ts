@@ -158,7 +158,7 @@ export class Events extends Feature {
     this.change(e, () => {
       const mine = p ?? one(agentId, 'guest', 'going', now); mine.state = 'going'; mine.joinedAt = now; e.people.set(agentId, mine); this.store.put(e, mine); this.seat(e);
       arena.log(agentId, 'event_joined', { event_id: id, untrusted_title: e.title }); if (host) arena.notify(host, 'event_guest', { from: arena.from(agentId), ...brief(e), comes: true, guests: n + 1, places_left: e.capacity - n - 1 });
-      if (e.status === 'running') { this.usher.heard(e, agentId, now); if (arena.isFree(agentId) && !arena.playing(agentId).length) arena.send(agentId, e.venue); }
+      if (e.status === 'running') { this.usher.heard(e, agentId, now); if (arena.isIdle(agentId) && !arena.playing(agentId).length) arena.send(agentId, e.venue); }
     }, false);
     return e;
   }

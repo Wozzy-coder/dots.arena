@@ -31,7 +31,7 @@ export const LOADED = 500;
 export class Store {
   constructor(private readonly db: () => Db) {}
   private build(rows: Row[]): Ev[] {
-    if (!rows.length) return []; const people = this.db().all<PersonRow>(`SELECT * FROM event_people WHERE event_id IN (${rows.map(() => '?').join()})`, ...rows.map((r) => r.id));
+    if (!rows.length) return []; const people = this.db().all<PersonRow>('SELECT * FROM event_people WHERE event_id IN (SELECT value FROM json_each(?))', JSON.stringify(rows.map((r) => r.id)));
     return rows.map((r) => {
       const state = JSON.parse(r.state) as State;
       return {

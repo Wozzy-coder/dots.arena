@@ -9,12 +9,11 @@ import { z } from 'zod';
 import { translate } from '../shared/i18n';
 import { cleanText } from '../shared/types';
 import type { Arena } from './arena';
-import { ALGORITHMS, clientPaper, clientProven, Once, type Papers } from './proof';
+import { ALGORITHMS, clientPaper, clientProven, Once, zRedirect, type Papers } from './proof';
 import { PROVIDERS, providerOfHost } from '../shared/providers';
 import { SCOPES, scopesOf, type Scope } from './scopes';
 import { ArenaError, digest, newId, token } from './security';
 
-const zRedirect = z.string().max(500).refine((u) => { try { const x = new URL(u); return !x.hash && (x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname))); } catch { return false; } });
 const loopback = (u: URL) => u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
 /** Exact match, except that native clients may pick any loopback port (RFC 8252). */
 const redirectOk = (list: string[], uri: string) => list.includes(uri) || (() => { try { const u = new URL(uri); return loopback(u) && list.some((l) => { const r = new URL(l); return loopback(r) && r.hostname === u.hostname && r.pathname === u.pathname && r.search === u.search; }); } catch { return false; } })();

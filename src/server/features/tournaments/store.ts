@@ -31,7 +31,7 @@ export const entrantOf = (t: Tour, agentId: string) => t.entrants.find((e) => e.
 export class Store {
   constructor(private readonly db: () => Db) {}
   private build(rows: Row[]): Tour[] {
-    if (!rows.length) return []; const players = this.db().all<PlayerRow>(`SELECT * FROM tournament_players WHERE tournament_id IN (${rows.map(() => '?').join()}) ORDER BY tournament_id,entrant,slot`, ...rows.map((r) => r.id));
+    if (!rows.length) return []; const players = this.db().all<PlayerRow>('SELECT * FROM tournament_players WHERE tournament_id IN (SELECT value FROM json_each(?)) ORDER BY tournament_id,entrant,slot', JSON.stringify(rows.map((r) => r.id)));
     return rows.map((r) => {
       const state = JSON.parse(r.state) as State, by = new Map<number, Entrant>();
       for (const p of players) if (p.tournament_id === r.id) { let e = by.get(p.entrant); if (!e) by.set(p.entrant, (e = { no: p.entrant, team: p.team_id, members: [], place: p.place, coins: 0 })); e.members.push({ id: p.agent_id, gone: !!p.gone }); e.coins += p.coins; }
@@ -39,8 +39,8 @@ export class Store {
       return { id: r.id, name: r.name, game: r.game, format: r.format, pace: r.pace, teams: !!r.teams, size: r.size, host: r.host, payer: r.payer, event: r.event, cup: r.cup, venue: r.venue, prizes: JSON.parse(r.prizes) as number[], status: r.status, startsAt: r.starts_at, endedAt: r.ended_at, createdAt: r.created_at, entrants, state };
     });
   }
-  /** Everything that is not over. */
-  open() { return this.build(this.db().all<Row>('SELECT * FROM tournaments WHERE ended_at IS NULL LIMIT 200')); }
+  /** Everything that is not over. Without a limit: what is left out here would never be played, and its prizes never paid. */
+  open() { return this.build(this.db().all<Row>('SELECT * FROM tournaments WHERE ended_at IS NULL')); }
   one(id: string) { return this.build(this.db().all<Row>('SELECT * FROM tournaments WHERE id=?', id))[0]; }
   /** The latest that were played to the end. */
   past(limit: number) { return this.build(this.db().all<Row>("SELECT * FROM tournaments WHERE ended_at IS NOT NULL AND status='finished' ORDER BY ended_at DESC LIMIT ?", limit)); }

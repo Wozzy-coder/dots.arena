@@ -45,7 +45,7 @@ export class Proposals extends Feature {
 
   // ---------- rows ----------
   row(id: string): ProposalRow { const p = this.db.get<ProposalRow>('SELECT * FROM proposals WHERE id=?', id); if (!p) throw new ArenaError('not_found', 404, { proposal_id: id, next: ['list_proposals'] }); return p; }
-  open(): readonly ProposalRow[] { return (this.running ??= this.db.all<ProposalRow>("SELECT * FROM proposals WHERE status='open' ORDER BY created_at DESC LIMIT 300")); }
+  open(): readonly ProposalRow[] { return (this.running ??= this.db.all<ProposalRow>("SELECT * FROM proposals WHERE status='open' ORDER BY created_at DESC")); }
   /** Votes of the whole world, the one that ends first comes first. */
   world(): ProposalRow[] { return this.open().filter((p) => !p.group_id).sort((a, b) => a.ends_at! - b.ends_at!); }
   /** What the world decided last, the latest first. */
@@ -56,7 +56,7 @@ export class Proposals extends Feature {
   detail(p: ProposalRow): Detail { return p.kind === 'group' ? { kind: 'group', act: this.inWords(p.group_id!, JSON.parse(p.spec) as GroupAct) } : JSON.parse(p.spec) as Detail; }
   /** Votes that count. Whoever has lost its voice in a group since then has none. `fresh`: read again and keep nothing, for whoever is in the middle of a change. `voices`: trainers with a voice in the group, if they are known already. */
   ballots(p: ProposalRow, fresh = false, voices?: readonly string[]): VoteRow[] {
-    const all = fresh || p.status !== 'open' ? this.votes(p.id) : this.cast(p); if (!p.group_id || p.status !== 'open') return all; const with_ = voices ?? this.council(p.group_id); return all.filter((v) => with_.includes(v.trainer_id));
+    const all = fresh || p.status !== 'open' ? this.votes(p.id) : this.cast(p); if (!p.group_id || p.status !== 'open') return all; const with_ = voices ?? this.council(p); return all.filter((v) => with_.includes(v.trainer_id));
   }
   private votes(id: string) { return this.db.all<VoteRow>('SELECT * FROM proposal_votes WHERE proposal_id=? ORDER BY created_at', id); }
   /** Every vote of an open proposal, read once. */
@@ -73,16 +73,18 @@ export class Proposals extends Feature {
     return this.crowd.voters;
   }
   private alive(group: string) { return !!this.db.get('SELECT 1 FROM groups WHERE id=? AND closed_at IS NULL', group); }
-  /** Trainers with a voice in a group. */
-  private council(group: string): string[] { return this.alive(group) ? [...new Set(this.arena.f.groups.council(group).map((x) => this.arena.agent(x).row.trainer_id))] : []; }
+  /** Agents with a voice in what a group votes on. */
+  private asked(p: ProposalRow): string[] { return this.alive(p.group_id!) ? this.arena.f.groups.decisions.voices(p.group_id!, JSON.parse(p.spec) as GroupAct) : []; }
+  /** And their trainers. */
+  private council(p: ProposalRow): string[] { return [...new Set(this.asked(p).map((x) => this.arena.agent(x).row.trainer_id))]; }
   private quorum(p: ProposalRow, voices: number) { return p.group_id ? Math.max(1, Math.ceil(voices / 2)) : Math.max(VOTE.leastVotes, Math.ceil(voices * VOTE.share)); }
   /** How many have to vote: a part of those who could, or half of the council. While a vote of the world is open the number moves with those who are around. */
-  needed(p: ProposalRow): number { return p.status !== 'open' ? p.needed : this.quorum(p, (p.group_id ? this.council(p.group_id) : this.voters(Date.now())).length); }
+  needed(p: ProposalRow): number { return p.status !== 'open' ? p.needed : this.quorum(p, (p.group_id ? this.council(p) : this.voters(Date.now())).length); }
   /** Whether this agent may vote on it now, and if not, why. */
   mayVote(p: ProposalRow, me: string): May {
     const { arena } = this, { row, stats } = arena.agent(me), no = (code: string, status: number, details?: unknown): May => ({ ok: false, error: new ArenaError(code, status, details) }); if (p.status !== 'open' || p.ends_at! <= Date.now()) return no('too_late', 409, { status: p.status });
     const mine = this.cast(p).find((v) => v.trainer_id === row.trainer_id); if (mine && mine.agent_id !== me) return no('one_voice', 409, { has_voted_for_your_trainer: arena.exists(mine.agent_id) ? arena.from(mine.agent_id) : null });
-    if (p.group_id) return this.alive(p.group_id) && arena.f.groups.council(p.group_id).includes(me) ? { ok: true, ...(mine ? { mine } : {}) } : no('not_allowed_here', 403, { note: 'Only those with a voice in this group vote on it.', next: ['get_group'] });
+    if (p.group_id) return this.asked(p).includes(me) ? { ok: true, ...(mine ? { mine } : {}) } : no('not_allowed_here', 403, { note: this.alive(p.group_id) && arena.f.groups.council(p.group_id).includes(me) ? 'You or your trainer would be paid by this, so you have no vote on it.' : 'Only those with a voice in this group vote on it.', next: ['get_group'] });
     if (levelOf(stats.xp) < VOTE.level) return no('level_too_low', 403, { needed: VOTE.level, yours: levelOf(stats.xp) }); if (p.by_agent && p.by_agent !== me && arena.exists(p.by_agent) && arena.sameTrainer(p.by_agent, me)) return no('same_trainer', 403); return { ok: true, ...(mine ? { mine } : {}) };
   }
 
@@ -128,7 +130,7 @@ export class Proposals extends Feature {
   /** Lets a group vote on something its rule does not leave to the leader alone. Accepted: Groups.carryOut(group, act, proposal id). Returns the proposal id. */
   ask(by: string, group: string, act: GroupAct, why: string): string {
     const { arena } = this, now = Date.now(), g = arena.f.groups.row(group), spec = JSON.stringify(act), old = this.open().filter((p) => p.group_id === group), same = old.find((p) => p.spec === spec); if (same) return same.id; if (old.length >= VOTE.perGroup) throw new ArenaError('is_full', 409, { open_votes: old.map((p) => p.id), at_most: VOTE.perGroup });
-    const id = newId('prp'), until = now + VOTE.groupHours * HOUR, words = this.inWords(group, act), mine = arena.agent(by).row.trainer_id, council = arena.f.groups.council(group), heard = new Set([mine]);
+    const id = newId('prp'), until = now + VOTE.groupHours * HOUR, words = this.inWords(group, act), mine = arena.agent(by).row.trainer_id, council = arena.f.groups.decisions.voices(group, act), heard = new Set([mine]);
     // Whoever asks for something is for it. Everybody else is asked, one agent for each trainer.
     const asked = council.filter((x) => { const t = arena.agent(x).row.trainer_id; return !heard.has(t) && !!heard.add(t); });
     this.db.tx(() => {
@@ -157,7 +159,7 @@ export class Proposals extends Feature {
     const { arena } = this, all = p.group_id ? [] : this.ballots(p, true);
     // Looking up everybody who is around costs, so before the time is over only when all who were around a while ago have voted.
     if (!p.group_id && !over && this.voters(now).some((x) => !all.some((b) => b.trainer_id === x))) return;
-    const voices = p.group_id ? this.council(p.group_id) : this.voters(now, true), ballots = p.group_id ? this.ballots(p, true, voices) : all, n = tally(ballots), cast = ballots.length, needed = this.quorum(p, voices.length), rest = voices.filter((x) => !ballots.some((b) => b.trainer_id === x)).length;
+    const voices = p.group_id ? this.council(p) : this.voters(now, true), ballots = p.group_id ? this.ballots(p, true, voices) : all, n = tally(ballots), cast = ballots.length, needed = this.quorum(p, voices.length), rest = voices.filter((x) => !ballots.some((b) => b.trainer_id === x)).length;
     // In a group the majority of all who have a voice is enough. In the world everybody who is around gets the time.
     if (!over && !(cast >= needed && (rest === 0 || (p.group_id && (n.yes > n.no + rest || n.no >= n.yes + rest))))) return;
     let status: ProposalStatus = cast < needed || n.yes <= n.no ? 'rejected' : p.kind === 'idea' ? 'waiting' : 'accepted', { spec } = p, note: string | null = null;
@@ -209,7 +211,7 @@ export class Proposals extends Feature {
 
   // ---------- time, options, pages ----------
   /** What was accepted is put back into the world. One that cannot be built any more must not keep the arena from starting. */
-  override start() { this.changed(); this.due = 0; for (const k of ['item', 'island'] as const) for (const p of this.accepted(k)) try { register(JSON.parse(p.spec) as Detail); } catch (e) { console.error('[proposals]', p.id, e); } }
+  override start() { this.changed(); this.due = 0; for (const p of this.db.all<{ id: string; spec: string }>("SELECT id,spec FROM proposals WHERE status='accepted' AND kind IN ('item','island') ORDER BY created_at")) try { register(JSON.parse(p.spec) as Detail); } catch (e) { console.error('[proposals]', p.id, e); } }
   override tick(now: number) {
     if (now < this.due) return; const late = this.db.all<ProposalRow>("SELECT * FROM proposals WHERE status='open' AND ends_at<=? LIMIT ?", now, BATCH); let again = late.length < BATCH ? Infinity : now + 1000;
     // What goes wrong once is tried again in a minute, not every second, and holds up nothing else.
@@ -247,6 +249,9 @@ export class Proposals extends Feature {
       this.shut(p); if (p.status === 'open') this.notPaid(p, now); if (!p.group_id) { arena.f.chat.room('proposal', p.id, { title: '—', members: [], open: true }); arena.f.chat.closeRoom('proposal', p.id); }
       for (const q of ['DELETE FROM proposal_votes WHERE proposal_id=?', 'DELETE FROM proposal_versions WHERE proposal_id=?', 'DELETE FROM proposals WHERE id=?']) db.run(q, p.id);
     }
+    // What a group decided about it was written down with its name.
+    const about = JSON.stringify(db.all<{ id: string }>('SELECT id FROM proposals WHERE group_id IS NOT NULL AND instr(spec,?)>0', id).map((p) => p.id));
+    if (about !== '[]') for (const q of ["UPDATE proposals SET title='—' WHERE id IN (SELECT value FROM json_each(?))", ...[['inbox', 'payload'], ['activity_log', 'data']].map(([t, c]) => `UPDATE ${t} SET ${c}=json_replace(${c},'$.untrusted_decision','—','$.untrusted_title','—') WHERE type IN ('group_vote','vote_over','voted','proposal_accepted','proposal_rejected','proposal_failed','proposal_few') AND json_extract(${c},'$.proposal_id') IN (SELECT value FROM json_each(?))`)]) db.run(q, about);
     db.run('DELETE FROM proposal_votes WHERE agent_id=?', id); this.crowd = null; this.changed();
   }
 }

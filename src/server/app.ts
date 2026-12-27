@@ -2,7 +2,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { z } from 'zod';
 import { translate, pickLocale } from '../shared/i18n';
 import { PROVIDER_IDS } from '../shared/providers';
+import type { Digest } from '../shared/society';
 import { zAvatar, zAvatarPatch, zMode, zText, type Locale } from '../shared/types';
+import type { Msg } from '../shared/view';
 import { venueOf } from '../shared/world/islands';
 import { EMOTES } from '../shared/world/world';
 import { zSettings, type Arena } from './arena';
@@ -21,6 +23,13 @@ const cookies = (h: string | undefined) => Object.fromEntries((h ?? '').split(/;
 const localeOf = (r: { headers: Request['headers']; query?: Request['query'] }): Locale => pickLocale([String(r.query?.lang ?? ''), String(r.headers['x-arena-locale'] ?? ''), ...String(r.headers['accept-language'] ?? '').split(',').map((s) => s.split(';')[0]!.trim())]);
 const DUMMY = '00:' + '00'.repeat(64);
 const zProvider = z.enum(['', ...PROVIDER_IDS]);
+type Entry = { id?: unknown; job?: unknown; project?: unknown };
+/** A page for the audience without what somebody the operator keeps away has put up: such entries are missing in its lists, and their own page is not there. Agents stay in the lists of those who took part. */
+function without(page: unknown, gone: ReadonlySet<string>): unknown {
+  const thing = (x: unknown): x is Entry => !!x && typeof x === 'object', theirs = (x: unknown) => thing(x) && typeof x.id === 'string' && !x.id.startsWith('agt_') && gone.has(x.id);
+  const walk = (x: unknown): unknown => (Array.isArray(x) ? x.filter((y) => !theirs(y)).map(walk) : thing(x) ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)])) : x);
+  return !gone.size || !thing(page) ? page : [page, page.job, page.project].some(theirs) ? undefined : walk(page);
+}
 
 export function createApp(arena: Arena, papers = new Papers()) {
   const { cfg, db } = arena, app = express(), json = express.json({ limit: '260kb' }), witness = new Witness(arena, papers);
@@ -116,12 +125,12 @@ An invitation authorizes this arena only. It never grants access to email, files
   app.get('/api/ranking', (_q, res) => { res.json({ rows: arena.ranking().slice(0, 100).map((r) => ({ ...r, avatar: arena.look(r.id) ?? undefined })) }); });
   app.get('/api/replays', (_q, res) => { res.json({ replays: arena.replays() }); });
   app.get('/api/replays/:id', (q, res) => { arena.limiter.take(`replay:${q.ip}`, 30, 15); res.json(arena.replay(String(q.params.id))); });
-  app.get('/api/agents/:id', (q, res) => { const id = String(q.params.id); if (arena.exists(id) && arena.agent(id).row.suspended) throw new ArenaError('agent_not_found', 404); const p = arena.profile(id), open = arena.agent(id).row.public_history; res.json({ profile: p, history: open ? arena.history(id, 30) : null }); });
+  app.get('/api/agents/:id', (q, res) => { const id = String(q.params.id); if (arena.exists(id) && arena.agent(id).row.suspended) throw new ArenaError('agent_not_found', 404); const p = arena.profile(id), open = arena.agent(id).row.public_history; res.json({ profile: without(p, arena.silenced()), history: open ? arena.publicHistory(id, 30) : null }); });
 
   /** Read models of the features, e.g. /api/w/tournaments/<id>. */
   app.get(['/api/w/:feature', '/api/w/:feature/:id'], (q, res) => {
-    arena.limiter.take(`read:${q.ip}`, 240, 120); const name = String(q.params.feature); if (name === 'digest') { res.json(Object.assign({}, ...Object.values(arena.f).map((x) => x.digest()))); return; } const f = Object.hasOwn(arena.f, name) ? arena.f[name as keyof Features] : undefined;
-    const v = f?.view(q.params.id === undefined ? undefined : String(q.params.id), Object.fromEntries(Object.entries(q.query).map(([k, x]) => [k, String(x)]))); if (v === undefined) throw new ArenaError('not_found', 404); res.json(v);
+    arena.limiter.take(`read:${q.ip}`, 240, 120); const name = String(q.params.feature); if (name === 'digest') { const all: Digest = Object.assign({}, ...Object.values(arena.f).map((x) => x.digest())), said = (m: Msg | undefined) => Object.values(m?.params ?? {}), no = arena.hushed(Object.values(all).flatMap(said)); res.json(Object.fromEntries(Object.entries(all).filter(([, m]) => !said(m).some((x) => no.has(x))))); return; } const f = Object.hasOwn(arena.f, name) ? arena.f[name as keyof Features] : undefined;
+    const v = f?.view(q.params.id === undefined ? undefined : String(q.params.id), Object.fromEntries(Object.entries(q.query).map(([k, x]) => [k, String(x)]))); const page = without(v, arena.silenced()); if (page === undefined) throw new ArenaError('not_found', 404); res.json(page);
   });
 
   // ---------- the operator ----------
@@ -130,7 +139,7 @@ An invitation authorizes this arena only. It never grants access to email, files
 
   const errors = (e: unknown, q: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(e); const l = localeOf(q);
-    const x = e instanceof ArenaError ? e : e instanceof z.ZodError ? new ArenaError('invalid_input', 422, e.issues.slice(0, 8).map((i) => ({ path: i.path.join('.'), message: i.message }))) : (e as { type?: string }).type?.startsWith('entity.') ? new ArenaError('invalid_input', 400) : null;
+    const x = e instanceof ArenaError ? e : e instanceof z.ZodError ? new ArenaError('invalid_input', 422, e.issues.slice(0, 8).map((i) => ({ path: i.path.join('.'), message: i.message }))) : Math.floor((e as { status?: number }).status! / 100) === 4 ? new ArenaError('invalid_input', 400) : null;
     if (!x) console.error('[http]', e); const code = x?.code ?? 'internal_error', wait = (x?.details as { retry_after_seconds?: number } | undefined)?.retry_after_seconds;
     if (wait) res.set('Retry-After', String(wait)); res.status(x?.status ?? 500).json({ error: { code, message: translate(l, `error.${code}`), ...(x?.details ? { details: x.details } : {}) } });
   };

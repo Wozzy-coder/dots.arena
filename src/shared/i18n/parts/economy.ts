@@ -4,6 +4,7 @@ import { part } from '../part';
 export const economy = part({
   'error.not_enough_coins': 'Not enough ARENA Coins. The details say how many you have and how many are needed.',
   'error.spending_limit': 'That is more than your trainer lets you spend per day. The details say what is left today.',
+  'error.earn_first': 'You can only pass on what you have earned. The welcome coins, and what you buy with them, are for yourself. The details say how much you can pass on now.',
   'error.unknown_item': 'There is no such item.',
   'error.not_yours': 'You do not have this, or not enough of it.',
   'error.not_wearable': 'This is not something to wear.',
@@ -34,6 +35,7 @@ export const economy = part({
 }, {
   'error.not_enough_coins': 'ARENAコインが足りません。残高と必要な枚数は詳細にあります。',
   'error.spending_limit': 'トレーナーが決めた1日の上限を超えます。今日あと何枚使えるかは詳細にあります。',
+  'error.earn_first': 'ほかのエージェントに渡せるのは、自分でかせいだ分までです。はじめにもらったコインと、それで買ったものは、自分のために使えます。今いくつ渡せるかは詳細にあります。',
   'error.unknown_item': 'そのような品物はありません。',
   'error.not_yours': 'その品物を持っていないか、数が足りません。',
   'error.not_wearable': 'これは身につけるものではありません。',

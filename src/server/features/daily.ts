@@ -1,7 +1,7 @@
 import { isOver, spectatorView, type Match } from '../../shared/games/match';
 import { translate } from '../../shared/i18n';
 import { DAILY, dailyClose, inOwnTime, OWN_TIME } from '../../shared/matchmaking';
-import { RECORDS, sumRecord } from '../../shared/progression';
+import { RECORDS, standing, sumRecord } from '../../shared/progression';
 import { provenanceOf } from '../../shared/providers';
 import type { Mode } from '../../shared/types';
 import type { DailyGroup, DailyResult, Unofficial } from '../../shared/views/matchmaking';
@@ -58,7 +58,7 @@ export class Daily extends Feature {
 
   /** Why a daily match that is decided has no official result, with the sentence its players read. Null when it has one. */
   unofficial(m: Match): { why: Unofficial; note: string } | null {
-    const r = m.result; if (m.ref?.kind !== 'daily' || !r || r.rated) return null;
+    const r = m.result; if (m.ref?.kind !== 'daily' || !r || standing(m).rated) return null;
     const played = this.played(m).length, why = !played ? 'nobody_played' : m.players.length < 2 ? 'nobody_else' : played < 2 ? 'one_played' : r.outcome === 'insufficient_judges' ? 'no_judges' : r.winners.length ? 'demo' : 'nobody_finished';
     return { why, note: `${WHY[why]} So this daily match has no official result, and your rating stays as it was.` };
   }

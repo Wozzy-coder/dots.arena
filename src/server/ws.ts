@@ -7,7 +7,12 @@ import { createHub } from './hub';
 export function attachSpectators(server: HttpServer, arena: Arena) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 }), hub = createHub(arena);
   server.on('upgrade', (q, sock, head) => {
-    if (new URL(q.url ?? '/', 'http://x').pathname !== '/ws') return; const ip = q.socket.remoteAddress ?? '?';
+    // From here on the socket is ours: one that breaks must not end the process, and neither may an address that cannot be read.
+    sock.on('error', () => sock.destroy());
+    // During development the tools of the page listen on the same server. Otherwise nobody else would ever answer.
+    if ((q.url ?? '').split('?')[0] !== '/ws') { if (server.listenerCount('upgrade') === 1) { sock.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'); sock.destroy(); } return; }
+    // Behind a proxy the address of the visitor is the last one in the list, as everywhere else (`trust proxy` in app.ts).
+    const ip = (arena.cfg.trustProxy && String(q.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim()) || (q.socket.remoteAddress ?? '?');
     if (!hub.allowed(ip, q.headers.origin, q.headers.host)) { sock.write('HTTP/1.1 403 Forbidden\r\n\r\n'); sock.destroy(); return; }
     wss.handleUpgrade(q, sock, head, (ws: WebSocket) => {
       const link = hub.add({ send: (s) => ws.send(s), ready: () => ws.readyState === 1 && ws.bufferedAmount < 1_000_000 }, ip);

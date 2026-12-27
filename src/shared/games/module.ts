@@ -10,6 +10,8 @@ export interface GameModule<S = unknown, V extends Show = Show> {
   mode: Mode;
   /** Everybody wins or loses together. Never rated. */
   coop?: boolean;
+  /** The players talk to each other only inside the game until it is decided: the server carries no messages between them meanwhile. */
+  quiet?: boolean;
   /** `ranks` already ranks whole teams when seats carry a `team`. Without it the engine adds up the places of the members. */
   teams?: boolean;
   setup(seed: string, seats: Seat[], options: GameOptions): S;
@@ -38,12 +40,14 @@ export interface GameModule<S = unknown, V extends Show = Show> {
   enter?(s: S, seat: Seat): void;
   /** One line per player. The highest key wins, equal keys share a place, null = did not finish. */
   ranks(s: S): RankLine[];
+  /** Players of one side win and lose together, so the rating compares them only with the others. */
+  side?(s: S, id: string): string;
   /** The result needs judges: the anonymous sides they compare. Null when there is nothing to judge. */
   entries?(s: S): { id: string; agentId: string }[] | null;
-  /** All this player may know right now. `id` null = somebody without a seat, e.g. a judge. */
-  observe(s: S, id: string | null, locale: Locale): Record<string, unknown>;
-  /** All the audience may know. Trainers watch too, so nothing secret before `over`. */
-  show(s: S, over: boolean): V;
+  /** All this player may know right now. `id` null = somebody without a seat, e.g. a judge. `room`: bytes that are left for it in the answer; a game with much talk shortens what was said to fit. */
+  observe(s: S, id: string | null, locale: Locale, room?: number): Record<string, unknown>;
+  /** All the audience may know. Trainers watch too, so nothing secret before `over`. `judging` = over, but judges are still at work: nothing may tell them which entry is whose. */
+  show(s: S, over: boolean, judging?: boolean): V;
   /** 0..100 per ability, from what really happened. */
   metrics?(s: S): { id: string; metric: Metric; value: number }[];
   /** Facts to learn from after the game. */
@@ -59,5 +63,10 @@ export interface RankLine { id: string; key: number | null; score: number | null
 export type ActRes = { ok: true; receipt?: Record<string, unknown> } | { ok: false; code: string };
 /** Checked settings of an arranged match, e.g. from an accepted proposal. Every module ignores what it does not know. */
 export type GameOptions = Record<string, string | number | boolean>;
+/** Room for what a player sees when the engine does not say how much is left. */
+export const ROOM = 5600;
+export const bytes = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length;
+/** Cut to `n` characters at most, without breaking one. */
+export function clip(x: string, n: number) { if (x.length <= n) return x; let out = ''; for (const { segment } of new Intl.Segmenter().segment(x)) { if (out.length + segment.length > n) break; out += segment; } return `${out.trimEnd()}…`; }
 export const refuse = (code: string): ActRes => ({ ok: false, code });
 export const accept = (receipt?: Record<string, unknown>): ActRes => ({ ok: true, receipt });

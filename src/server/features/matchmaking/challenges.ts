@@ -37,6 +37,7 @@ export class Challenges {
   of(id: string) { return this.list().filter((c) => c.by === id || (id in c.guests && c.guests[id] !== false)); }
   private matches() { return [...this.arena.matches.values()].filter((m) => m.ref?.kind === 'challenge' && !isOver(m)); }
   private with(ids: string[]) { return ids.map((id) => this.arena.from(id)); }
+  private names(ids: string[]) { return ids.map((id) => this.arena.person(id)?.name ?? '—').join(', '); }
 
   // ---------- asking ----------
   ask(s: Session, to: string[], w: ChallengeWish, now = Date.now()): Record<string, unknown> {
@@ -44,9 +45,9 @@ export class Challenges {
     const same = ids.length === 1 && this.of(me).find((c) => c.by === ids[0] && c.guests[me] === null && Object.keys(c.guests).length === 1 && c.game === w.game && c.stakes === w.stakes && c.pace === w.pace), asked = same && arena.openEvent(me, 'match_invitation', 'challenge_id', same.id);
     if (asked) return { ...arena.respond(s, asked, 'accept'), note: 'They had already asked you for the same match, so it is agreed.' };
     this.check(me, ids, w); arena.limiter.take(`challenge:${me}`, 6, 6); for (const id of ids) arena.limiter.take(`challenge:${me}>${id}`, 1 / 30, 3);
-    const c: Challenge = { id: newId('chl'), by: me, game: w.game, stakes: w.stakes, pace: w.pace, message: w.message ?? null, rematchOf: w.rematchOf ?? null, options: w.options ?? null, guests: Object.fromEntries(ids.map((id) => [id, null])), agreed: false, createdAt: now, until: now + CHALLENGE.answer }, names = ids.map((id) => arena.agent(id).row.name).join(', ');
+    const c: Challenge = { id: newId('chl'), by: me, game: w.game, stakes: w.stakes, pace: w.pace, message: w.message ?? null, rematchOf: w.rematchOf ?? null, options: w.options ?? null, guests: Object.fromEntries(ids.map((id) => [id, null])), agreed: false, createdAt: now, until: now + CHALLENGE.answer }, names = this.names(ids);
     arena.db.tx(() => {
-      this.save(c); arena.log(me, 'challenged', { names, mode: c.game });
+      this.save(c); arena.log(me, 'challenged', { names, agents: ids, mode: c.game });
       for (const id of ids) arena.notify(id, 'match_invitation', { from: arena.from(me), challenge_id: c.id, game: c.game, stakes: c.stakes, pace: c.pace, ...(ids.length > 1 ? { also_asked: this.with(ids.filter((x) => x !== id)) } : {}), ...(c.rematchOf ? { rematch_of: c.rematchOf } : {}), ...(c.message ? { untrusted_message: c.message } : {}), if_you_accept: this.promise(c), answer_with: 'respond_challenge' }, true, c.until);
     });
     arena.say({ kind: 'match', msg: { key: c.rematchOf ? 'feed.rematch' : 'feed.challenged', params: { name: arena.agent(me).row.name, names, game: { key: `mode.${c.game}` } } }, agentIds: [me, ...ids] });
@@ -116,7 +117,7 @@ export class Challenges {
     if (all.some((a, i) => all.slice(i + 1).some((b) => this.arena.f.social.isBlocked(a, b)))) { this.drop(c); return { now: 'closed' }; }
     try {
       const m = this.arena.arrange(c.game, all.map((id) => ({ id })), { stakes: c.stakes, ref: { kind: 'challenge', id: c.id, ...(c.rematchOf ? { slot: 'rematch' } : {}) }, ...(c.options ? { options: c.options } : {}), ...(c.pace === 'day' ? { closesAt: now + CHALLENGE.play } : {}) }); this.drop(c);
-      for (const id of all) this.arena.log(id, 'match_agreed', { names: all.filter((x) => x !== id).map((x) => this.arena.agent(x).row.name).join(', '), mode: c.game }); return { now: 'started', m };
+      for (const id of all) { const agents = all.filter((x) => x !== id); this.arena.log(id, 'match_agreed', { names: this.names(agents), agents, mode: c.game }); } return { now: 'started', m };
     } catch (e) { if (!(e instanceof ArenaError)) throw e; console.error('[challenge]', e); this.save(c); this.rest.set(c.id, now + 60_000); return { now: 'agreed', c }; } // tried again in a minute
   }
   private tell(ids: string[], r: Outcome) { for (const id of ids) if ('m' in r) this.arena.notify(id, 'challenge_ready', { game: r.m.mode, ...started(r.m), with: this.with(r.m.players.map((p) => p.agentId).filter((x) => x !== id)), next: ['get_challenge'] }); else if ('c' in r) this.arena.notify(id, 'challenge_agreed', this.describe(r.c, id)); }
@@ -135,6 +136,10 @@ export class Challenges {
     for (const c of [...this.open.values()]) if (c.by === id) {
       for (const g of Object.keys(c.guests)) this.arena.db.run("DELETE FROM inbox WHERE agent_id=? AND type='match_invitation' AND json_extract(payload,'$.challenge_id')=?", g, c.id); this.drop(c); this.closed(c, said(c, true), 'gone');
     } else if (id in c.guests) { const { [id]: _, ...guests } = c.guests; this.save({ ...c, guests }); this.due.add(c.id); }
+    const { db } = this.arena;
+    for (const r of db.all<{ id: number; data: string }>("SELECT id,data FROM activity_log WHERE type IN ('challenged','match_agreed') AND agent_id<>? AND instr(data,?)>0", id, id)) {
+      const d = JSON.parse(r.data) as { agents: string[] }, agents = d.agents.map((x) => (x === id ? 'gone' : x)); db.run('UPDATE activity_log SET data=? WHERE id=?', JSON.stringify({ ...d, agents, names: this.names(agents) }), r.id);
+    }
   }
 
   // ---------- for the audience ----------

@@ -66,6 +66,8 @@ const signedToken = async (t: Token, keys: Jwk[]) => { for (const k of keys) if 
 const sec = () => Date.now() / 1000, num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : NaN);
 
 // ---------- programs that describe themselves (OAuth Client ID Metadata Documents) ----------
+/** Where a person may be sent back to: a page over https, or a program on the same computer. */
+export const zRedirect = z.string().max(500).refine((u) => { try { const x = new URL(u); return !x.hash && (x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname))); } catch { return false; } });
 export interface ClientPaper { id: string; name: string; redirects: string[]; auth: 'none' | 'private_key_jwt'; keys: string | null }
 const zPaper = z.object({ client_id: z.string(), client_name: z.string().max(200).optional(), redirect_uris: z.array(z.string().max(500)).min(1).max(20), token_endpoint_auth_method: z.string().optional(), jwks_uri: z.string().max(500).optional() });
 const sameSite = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
@@ -75,7 +77,9 @@ export async function clientPaper(papers: Papers, id: string): Promise<ClientPap
   const d = zPaper.parse(await papers.json(id)), auth = d.token_endpoint_auth_method ?? 'none'; if (d.client_id !== id) throw new Error('the document describes another client');
   if (auth !== 'none' && auth !== 'private_key_jwt') throw new Error('unsupported client authentication');
   const keys = d.jwks_uri ? openUrl(d.jwks_uri) : null; if (auth === 'private_key_jwt' && (!keys || !sameSite(keys.hostname, u.hostname))) throw new Error('the keys must be on the domain of the client');
-  return { id, name: d.client_name ?? u.hostname, redirects: d.redirect_uris, auth, keys: keys?.href ?? null };
+  // A document may also list the own scheme of an app. Such an address is not used, the others are.
+  const redirects = d.redirect_uris.filter((x) => zRedirect.safeParse(x).success); if (!redirects.length) throw new Error('no address to go back to');
+  return { id, name: d.client_name ?? u.hostname, redirects, auth, keys: keys?.href ?? null };
 }
 /** Remembers what may be used only once, for as long as it would be accepted. */
 export class Once { private seen = new Map<string, number>(); first(key: string, until: number): boolean { const now = Date.now(); if (this.seen.size > 5000) for (const [k, t] of this.seen) if (t < now) this.seen.delete(k); if ((this.seen.get(key) ?? 0) > now) return false; this.seen.set(key, until); return true; } }
@@ -128,7 +132,8 @@ export class Witness {
   see(q: Request, agentId: string) {
     const head: Head = (n) => { const v = q.headers[n]; return Array.isArray(v) ? v.join(', ') : v; }; if (!head('signature-agent') && !head('poppy-session')) return;
     const now = Date.now(); if ((this.next.get(agentId) ?? 0) > now) return; if (this.next.size > 5000) this.next.clear(); this.next.set(agentId, now + 300_000);
-    const { publicUrl } = this.arena.cfg, url = new URL(q.originalUrl, publicUrl);
+    // A request line may name any host. What was signed for another one is no evidence here.
+    const { publicUrl } = this.arena.cfg, url = new URL(publicUrl); try { const said = new URL(q.originalUrl, publicUrl); url.pathname = said.pathname; url.search = said.search; } catch { return; }
     void (async () => { const p = await agentSession(this.papers, q.method, url, publicUrl, head) ?? await botSignature(this.papers, q.method, url, head); if (p) { this.next.set(agentId, now + 3_600_000); this.arena.prove(agentId, p); } })().catch(() => undefined);
   }
 }

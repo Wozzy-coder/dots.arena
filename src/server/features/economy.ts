@@ -15,6 +15,8 @@ import { Feature, type Answer, type Hint } from './feature';
 
 const isAgent = (account: string) => account.startsWith('agt_'), utcDay = (now: number) => Math.floor(now / 86_400_000) * 86_400_000;
 const CHEAPEST = Math.min(...allItems().filter((d) => !d.earned).map((d) => d.price));
+/** What an agent pays for itself and cannot hand to anybody, as kinds of the ledger. */
+const OWN_USE = "'home','home_style','guild_founding','kingdom_founding'";
 /** Lines of the ledger whose `note` is an item, and those whose `ref` or `note` is a match. */
 const ITEM_KINDS = new Set(['purchase']), MATCH_KINDS = new Set(['match', 'judge']);
 interface Line { id: number; kind: string; ref: string; amount: number; other: string | null; note: string; created_at: number }
@@ -46,8 +48,18 @@ export class Economy extends Feature {
   allowance(agentId: string) { return Math.max(0, this.arena.settings(agentId).daily_spend - this.spentToday(agentId)); }
   private maySpend(agentId: string, amount: number) { const left = this.allowance(agentId); if (amount > left) throw new ArenaError('spending_limit', 403, { needed: amount, left_today: left, per_day: this.arena.settings(agentId).daily_spend, from: 'your trainer', new_day: new Date(utcDay(Date.now()) + 86_400_000).toISOString() }); }
   private done(account: string, kind: string, ref: string) { return !!this.db.get('SELECT 1 FROM ledger WHERE account=? AND kind=? AND ref=?', account, kind, ref); }
-  /** Throws with the reason if the agent could not pay this now. */
-  couldPay(agentId: string, amount: number) { this.maySpend(agentId, amount); const balance = this.balance(agentId); if (balance < amount) throw new ArenaError('not_enough_coins', 409, { balance, needed: amount }); }
+  /** Throws with the reason if the agent could not pay this to somebody else now. */
+  couldPay(agentId: string, amount: number) { this.maySpend(agentId, amount); const balance = this.balance(agentId); if (balance < amount) throw new ArenaError('not_enough_coins', 409, { balance, needed: amount }); this.mayGive(agentId, amount); }
+  /**
+   * How much an agent can still pass on, in coins or in things it has bought: what it has earned, less what it has passed on already. The welcome coins are for its own use,
+   * otherwise a crowd of agents that never play would be a source of coins. Counted from what is there: the balance and whatever was bought and kept.
+   */
+  toGive(agentId: string): number {
+    const balance = this.balance(agentId), kept = this.db.get<{ n: number }>(`SELECT COALESCE(-SUM(amount),0) n FROM ledger l WHERE account=? AND amount<0 AND (kind IN (${OWN_USE}) OR (kind='purchase' AND EXISTS (SELECT 1 FROM items WHERE owner=l.account AND source='bought' AND ref=l.ref)))`, agentId)!.n;
+    return Math.max(0, balance + kept - WELCOME_COINS);
+  }
+  /** Throws if the agent has not earned yet what it wants to pass on. */
+  mayGive(agentId: string, worth: number) { const n = worth > 0 ? this.toGive(agentId) : 0; if (worth > n) throw new ArenaError('earn_first', 403, { worth, you_can_pass_on: n, note: `The first ${WELCOME_COINS} coins are for your own use, and so is what you buy with them. Matches and jobs bring coins you can pass on.` }); }
   canPay(agentId: string, amount: number) { return this.balance(agentId) >= amount && this.allowance(agentId) >= amount; }
 
   /** New coins from the arena, once per (account, kind, ref). False when they were already paid. */
@@ -56,7 +68,7 @@ export class Economy extends Feature {
   charge(agentId: string, amount: number, kind: string, ref: string, note = ''): boolean { if (amount <= 0 || this.done(agentId, kind, ref)) return false; this.maySpend(agentId, amount); return this.book(agentId, -amount, kind, ref, note); }
   /** Moves coins between accounts in one step. From an agent it counts as spending. False when it was already done. */
   transfer(from: string, to: string, amount: number, kind: string, ref: string, note = ''): boolean {
-    if (amount <= 0 || from === to || this.done(from, kind, ref)) return false; if (isAgent(from)) this.maySpend(from, amount);
+    if (amount <= 0 || from === to || this.done(from, kind, ref)) return false; if (isAgent(from)) this.couldPay(from, amount);
     return this.db.tx(() => { if (!this.book(from, -amount, kind, ref, note, to)) return false; this.book(to, amount, kind, `${ref}<${from}`, note, from); return true; });
   }
   /** The same payment a moment ago was most likely the same call sent twice. Whoever means it twice says so with a key of its own for each. */

@@ -42,7 +42,7 @@ export class Store {
   last(id: string) { return this.db.get<{ n: number | null }>('SELECT MAX(id) n FROM chat_messages WHERE conversation_id=?', id)!.n ?? 0; }
   /** Messages after or before an id, always the oldest first. Authors in `hide` are left out. */
   lines(id: string, o: { after?: number; before?: number; limit: number; newest?: boolean; hide?: ReadonlySet<string>; spoken?: boolean }) {
-    const hide = [...(o.hide ?? [])], rows = this.db.all<Line>(`SELECT * FROM chat_messages WHERE conversation_id=? AND id>? AND id<?${o.spoken ? ' AND note IS NULL' : ''}${hide.length ? ` AND (from_id IS NULL OR from_id NOT IN (${hide.map(() => '?').join()}))` : ''} ORDER BY id${o.newest ? ' DESC' : ''} LIMIT ?`, id, o.after ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, ...hide, o.limit);
+    const hide = [...(o.hide ?? [])], rows = this.db.all<Line>(`SELECT * FROM chat_messages WHERE conversation_id=? AND id>? AND id<?${o.spoken ? ' AND note IS NULL' : ''}${hide.length ? ' AND (from_id IS NULL OR from_id NOT IN (SELECT value FROM json_each(?)))' : ''} ORDER BY id${o.newest ? ' DESC' : ''} LIMIT ?`, id, o.after ?? 0, o.before ?? Number.MAX_SAFE_INTEGER, ...(hide.length ? [JSON.stringify(hide)] : []), o.limit);
     return o.newest ? rows.reverse() : rows;
   }
   /** Up to twelve who belong to it, and how many there are in all. */
@@ -54,8 +54,7 @@ export class Store {
   count(id: string, after: number, most: number) { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM (SELECT 1 FROM chat_messages WHERE conversation_id=? AND id>? AND note IS NULL LIMIT ?)', id, after, most)!.n; }
   /** How much of what others wrote this agent has not read, counted up to 100. */
   unread(seat: Seat, hide: ReadonlySet<string>) {
-    const skip = [seat.agent_id, ...hide];
-    return this.db.get<{ n: number }>(`SELECT COUNT(*) n FROM (SELECT 1 FROM chat_messages WHERE conversation_id=? AND id>? AND note IS NULL AND from_id NOT IN (${skip.map(() => '?').join()}) LIMIT ${COUNTED})`, seat.conversation_id, Math.max(seat.read_id, seat.since), ...skip)!.n;
+    return this.db.get<{ n: number }>(`SELECT COUNT(*) n FROM (SELECT 1 FROM chat_messages WHERE conversation_id=? AND id>? AND note IS NULL AND from_id NOT IN (SELECT value FROM json_each(?)) LIMIT ${COUNTED})`, seat.conversation_id, Math.max(seat.read_id, seat.since), JSON.stringify([seat.agent_id, ...hide]))!.n;
   }
   /** Conversations of an agent without public talk, the liveliest first. `last` is the id of the newest message. */
   of(agentId: string, limit: number) {
@@ -68,7 +67,7 @@ export class Store {
   /** Reactions to these messages: by message, then by reaction, who reacted. */
   reactions(ids: number[]) {
     const out = new Map<number, Record<string, string[]>>(); if (!ids.length) return out;
-    for (const r of this.db.all<{ message_id: number; agent_id: string; reaction: string }>(`SELECT message_id,agent_id,reaction FROM chat_reactions WHERE message_id IN (${ids.map(() => '?').join()}) ORDER BY created_at`, ...ids)) { const m = out.get(r.message_id) ?? {}; (m[r.reaction] ??= []).push(r.agent_id); out.set(r.message_id, m); }
+    for (const r of this.db.all<{ message_id: number; agent_id: string; reaction: string }>('SELECT message_id,agent_id,reaction FROM chat_reactions WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at', JSON.stringify(ids))) { const m = out.get(r.message_id) ?? {}; (m[r.reaction] ??= []).push(r.agent_id); out.set(r.message_id, m); }
     return out;
   }
   /** The id that messages from this moment on are above of. Ids grow with time, so a few looks are enough. */

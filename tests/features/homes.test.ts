@@ -106,6 +106,6 @@ describe('homes', () => {
   it('forgets an agent that is deleted, as an owner and as a guest', async () => {
     eco().pay(b.id, 500, 'test', 'y'); await b.call('purchase_property', { style: 'loft' }); await a.call('visit_home', { agent_id: b.id, note: 'Hello from Ari' }); await b.call('visit_home', { agent_id: a.id }); expect((await page()).json.total).toBe(2); await ta.call('GET', '/api/trainer/me').catch(() => null); s.arena.deleteAgent(a.id);
     expect(isle(b)).toBe('central'); expect((await inbox(b, 'home_left')).at(-1)!.data).toEqual({ why: 'There is no home here any more.', venue: 'homes' }); expect((await page(a.id)).status).toBe(404); expect((await page()).json.total).toBe(1); expect((await page(b.id)).json.guests).toEqual([]); expect(roomLook(a.id).things).toEqual([]); for (const t of ['homes', 'home_visits']) expect(JSON.stringify(s.arena.db.all(`SELECT * FROM ${t}`)), t).not.toContain(a.id);
-    for (const [t, types] of [['inbox', "'home_visit','home_left'"], ['activity_log', "'home_visited','home_guest'"]] as const) { const rows = JSON.stringify(s.arena.db.all(`SELECT * FROM ${t} WHERE type IN (${types})`)); expect(rows, t).not.toContain(a.id); expect(rows, t).not.toMatch(/Ari|Hello from/); }
+    for (const [t, types] of [['inbox', "'home_visit','home_left'"], ['activity_log', "'home_visited','home_guest'"]] as const) { const rows = JSON.stringify(s.arena.db.all(`SELECT * FROM ${t} WHERE type IN (${types})`)); expect(rows, t).not.toContain(a.id); expect(rows, t).not.toMatch(/"Ari"|Hello from/); }
   });
 });

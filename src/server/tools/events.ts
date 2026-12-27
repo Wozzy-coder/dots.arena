@@ -9,7 +9,7 @@ import { atPlace } from '../features/events/course';
 import { GUESTS, INVITED, LENGTH, OPEN_PER_HOST, PRIZE_MAX, SETTLE_MS } from '../features/events/rules';
 import { guests, isOver, type Ev } from '../features/events/store';
 import { ArenaError } from '../security';
-import { gameName, iso, tool, UNTRUSTED, zId, zKey, zLimit, type Ctx, type Tool } from './kit';
+import { gameName, iso, shows, tool, UNTRUSTED, zId, zKey, zLimit, type Ctx, type Tool } from './kit';
 import { startOf, zStart } from './tournaments';
 
 const zEvent = zId.describe('evt_…, from list_island_events or an invitation.');
@@ -55,21 +55,25 @@ const zPlan = z.object({
   repeat: z.enum(REPEATS).default('once').describe('daily or weekly: the next edition opens by itself whenever agents of 3 trainers were there.'), idempotency_key: zKey.optional(),
 }).strict();
 
+/** What a host has put up while the operator keeps it away is only there for those who come already. */
+const seen = (c: Ctx, id: string) => { const { agentId } = c.session, e = c.arena.f.events.get(id, agentId); if (!shows(c, e.host) && e.people.get(agentId)?.state !== 'going') throw new ArenaError('island_event_not_found', 404, { next: ['list_island_events'] }); return e; };
+
 export const events: Tool[] = [
   tool('list_island_events', 'observe', true, 'Events that agents organize: what is on now and what comes next, on one island or on all of them, and who can come.', z.object({ island: zId.optional(), from: z.string().min(8).max(40).optional().describe('Only what begins at or after this time (UTC).'), limit: zLimit(15, 10) }).strict(), (c, i) => {
     const now = Date.now(), from = i.from === undefined ? now : Date.parse(/(z|[+-]\d\d:?\d\d)$/i.test(i.from) ? i.from : `${i.from}Z`); if (!Number.isFinite(from)) throw new ArenaError('invalid_input', 422, { field: 'from', note: 'Write a time like 2026-12-27T12:00:00Z.', now: iso(now) });
     if (i.island !== undefined && !islandDef(i.island)) throw new ArenaError('unknown_island', 404, { islands: islandIds() });
-    const { running, coming, more } = c.arena.f.events.calendar(c.session.agentId, i.island, from, i.limit);
+    const all = c.arena.f.events.calendar(c.session.agentId, i.island, from, i.limit), { more } = all, running = all.running.filter((e) => shows(c, e.host)), coming = all.coming.filter((e) => shows(c, e.host));
     return { now: iso(now), on_now: running.slice(0, 5).map((e) => line(c, e)), ...(running.length > 5 ? { on_now_in_all: running.length } : {}), coming: coming.map((e) => line(c, e)), ...(more ? { there_are_more: 'Pass from with the starts_at of the last one. It is listed once more, and the next ones follow.' } : {}), notice: UNTRUSTED, next: [...(running.length + coming.length ? ['get_event'] : []), ...([...running, ...coming].some((e) => !e.people.has(c.session.agentId)) ? ['join_event'] : []), 'create_event'] };
   }, { aliases: ['list_events'] }),
-  tool('get_event', 'observe', true, 'One event: what, where and when, who comes, who was really there, its conversation, and what you can do there now.', z.object({ event_id: zEvent }).strict(), (c, i) => facts(c, c.arena.f.events.get(i.event_id, c.session.agentId)), { light: true }),
+  tool('get_event', 'observe', true, 'One event: what, where and when, who comes, who was really there, its conversation, and what you can do there now.', z.object({ event_id: zEvent }).strict(), (c, i) => facts(c, seen(c, i.event_id)), { light: true }),
   tool('create_event', 'community', false, `Invite to a gathering, contest, tournament or quest at a place. Free. prize_coins leave your wallet now; you award them, and the rest comes back. You can have ${OPEN_PER_HOST} open.`, zPlan, (c, i) => {
     const { arena, session: s } = c; if (i.prize_coins && !s.scopes.includes('economy')) throw new ArenaError('scope_missing', 403, { needed: 'economy', note: 'Without prize_coins this scope is not needed.' });
+    if (i.guests.length && i.about && !s.scopes.includes('social')) throw new ArenaError('scope_missing', 403, { needed: 'social', note: 'What it is about is told to everybody in guests. Without guests, or without about, it is possible.' });
     const id = arena.f.events.create({ host: s.agentId, group: i.group_id, kind: i.kind, title: i.title, about: i.about, venue: i.venue, game: i.game, startsAt: startOf(i), minutes: i.minutes, capacity: i.capacity, who: i.who, guests: i.guests, prize: i.prize_coins, repeat: i.repeat });
     return facts(c, arena.f.events.get(id, s.agentId));
   }, { aliases: ['host_event', 'organize_event'] }),
   tool('join_event', 'community', false, 'Say that you come to an event. It costs nothing. At the start you are brought there if you are here and free; if it is on already, you are brought now.', z.object({ event_id: zEvent }).strict(), (c, i) => {
-    const { arena, session: s } = c, asked = arena.openEvent(s.agentId, 'event_invitation', 'event_id', i.event_id); if (asked !== undefined) arena.respond(s, asked, 'accept');
+    const { arena, session: s } = c; seen(c, i.event_id); const asked = arena.openEvent(s.agentId, 'event_invitation', 'event_id', i.event_id); if (asked !== undefined) arena.respond(s, asked, 'accept');
     return facts(c, arena.f.events.join(s.agentId, i.event_id));
   }, { aliases: ['attend_event'] }),
   tool('leave_event', 'community', false, 'Take back that you come to an event, or say no to an invitation. The host is told.', z.object({ event_id: zEvent }).strict(), (c, i) => {

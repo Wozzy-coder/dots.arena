@@ -27,7 +27,7 @@ export class Goals extends Part {
     groups.chronicle(g.id, 'reached', { count, size: target.size, coins: GOAL_COINS }); const all = Object.keys(w.by).filter((id) => arena.exists(id)); for (const id of all) arena.log(id, 'group_goal', { group: g.name });
     arena.say({ kind: 'social', msg: { key: 'feed.group_goal', params: { group: g.name } }, agentIds: all });
   }
-  private trainers(ids: string[]) { return ids.length ? this.db.get<{ n: number }>(`SELECT COUNT(DISTINCT trainer_id) n FROM agents WHERE id IN (${ids.map(() => '?').join()})`, ...ids)!.n : 0; }
+  private trainers(ids: string[]) { return this.db.get<{ n: number }>('SELECT COUNT(DISTINCT trainer_id) n FROM agents WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids))!.n; }
   /** A match is decided. Practice does not count, and neither does whoever did not finish. */
   played(m: Match) {
     const kind = recordKind(m); if (!kind || kind === 'practice' || !this.db.get('SELECT 1 FROM groups WHERE target IS NOT NULL LIMIT 1')) return;

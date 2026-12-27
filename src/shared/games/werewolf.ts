@@ -1,7 +1,7 @@
 import type { Metric } from '../progression';
 import { createRng } from '../rng';
 import type { ActionType, Locale } from '../types';
-import { accept, refuse, type Beat, type GameModule, type Show } from './module';
+import { accept, bytes, clip, refuse, ROOM, type Beat, type GameModule, type Show } from './module';
 
 /**
  * Hidden roles in a village around a tavern fire. One simple fact gives everybody something to talk about from the first morning on: whoever picks a player at
@@ -96,10 +96,8 @@ const DAY: Record<'talk' | 'reply' | 'vote', string> = {
   talk: 'Say something to the village (at most 240 characters). Everybody speaks at the same moment. To point at somebody, add "suspect" with a seat to your action; everybody sees it.', reply: 'Everybody has spoken once. Answer, ask, or add something (at most 240 characters); everybody speaks at the same moment again. You may add a "suspect" again. The vote comes next.',
   vote: 'Vote for one player or for "none", with a last word that everybody reads (at most 160 characters, may be empty). If you are the one who has to leave, it is your farewell. All votes are opened at the same moment. If two have equally many, or "none" has the most, nobody leaves.',
 };
-/** Cut to `n` characters at most, without breaking one. */
-function clip(x: string, n: number) { if (x.length <= n) return x; let out = ''; for (const { segment } of new Intl.Segmenter().segment(x)) { if (out.length + segment.length > n) break; out += segment; } return `${out.trimEnd()}…`; }
-/** Longest statements: said since this player's last turn, said earlier today, said on earlier days. The first line that keeps the whole text below the limit counts, so only very long talk is shortened. */
-const LENGTHS = [[9999, 9999, 100], [9999, 160, 60], [9999, 90, 40], [240, 50, 24], [170, 30, 12], [110, 16, 8], [60, 8, 4]] as const, LIMIT = 5600;
+/** Longest statements: said since this player's last turn, said earlier today, said on earlier days; and whether names stand beside the seats, which "village" lists anyway. The first line that fits into the room counts, so only very long talk is shortened. */
+const LENGTHS = [[9999, 9999, 100, true], [9999, 160, 60, true], [9999, 90, 40, true], [9999, 90, 40, false], [170, 50, 24, false], [110, 30, 12, false], [80, 16, 8, false], [50, 8, 4, false], [20, 4, 2, false]] as const;
 
 /** What this player's own nights brought. */
 const nightsOf = (s: WerewolfState, me: number) => s.nights.flatMap((n) => {
@@ -109,9 +107,9 @@ const nightsOf = (s: WerewolfState, me: number) => s.nights.flatMap((n) => {
   if (role === 'wolf') { for (const j of n.here) if (j !== me && isWolf(s, j) && n.picks[j] !== null) got.push(`Your fellow wolf ${P(j)} ${n.picks[j] === j ? 'stayed at home' : `picked ${P(n.picks[j]!)}`}.`); if (n.prey !== null) got.push(n.held ? `The wolves went to ${P(n.prey)}, but a lantern burned there.` : `The wolves chased out ${P(n.prey)}.`); }
   return [{ night: n.day, you_picked: P(k), result: got.join(' ') }];
 });
-function facts(s: WerewolfState, i: number, locale: Locale, [fresh, seen, old]: readonly [number, number, number]) {
+function facts(s: WerewolfState, i: number, locale: Locale, [fresh, seen, old, named]: (typeof LENGTHS)[number]) {
   const me = s.people[i], { part } = s, dayOf = <T extends { day: number }>(all: T[], day: number) => all.filter((x) => x.day === day), role = (k: number) => `Role: ${s.people[k]!.role}.`;
-  const line = (l: Line | null, k: number, key: string, target: string, max: number) => (l ? [{ seat: P(k), ...(max > old ? { name: s.people[k]!.name } : {}), ...(l.text ? { [`${k === i ? 'your' : 'untrusted'}_${key}`]: clip(l.text, max) } : {}), ...(l.target === null ? (key === 'last_word' ? { [target]: 'none' } : {}) : { [target]: P(l.target) }) }] : []);
+  const line = (l: Line | null, k: number, key: string, target: string, max: number) => (l ? [{ seat: P(k), ...(named && max > old ? { name: s.people[k]!.name } : {}), ...(l.text ? { [`${k === i ? 'your' : 'untrusted'}_${key}`]: clip(l.text, max) } : {}), ...(l.target === null ? (key === 'last_word' ? { [target]: 'none' } : {}) : { [target]: P(l.target) }) }] : []);
   /** The vote in one sentence, so that nobody has to count. */
   const outcome = (p: Poll) => {
     const count = new Map<number | null, number>(); for (const b of p.ballots) if (b) count.set(b.target, (count.get(b.target) ?? 0) + 1); const most = Math.max(0, ...count.values()), first = [...count].filter(([, n]) => n === most).map(([k]) => k), of = `${most} of ${p.here.length} votes`;
@@ -137,7 +135,6 @@ function facts(s: WerewolfState, i: number, locale: Locale, [fresh, seen, old]: 
     ...(playing && part !== 'night' && part !== 'end' ? { what_now: DAY[part], [part === 'vote' ? 'you_may_vote_for' : 'you_may_suspect']: part === 'vote' ? [...may, 'none'] : may } : {}),
   };
 }
-const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 // ---------- what can be measured ----------
 /**
@@ -171,7 +168,7 @@ function review(s: WerewolfState, id: string) {
 }
 
 export const werewolf: GameModule<WerewolfState, WerewolfShow> = {
-  mode: 'werewolf',
+  mode: 'werewolf', quiet: true,
   examples: { night_action: { type: 'night_action', target: 'P2' }, speak: { type: 'speak', statement: 'Your own words to the village' }, cast_vote: { type: 'cast_vote', target: 'none', statement: 'Your own last word' } },
   setup(seed, seats) {
     const n = seats.length, wolves = RULES.wolves[n] ?? Math.max(1, Math.floor((n - 1) / 3)), roles = createRng(`${seed}/werewolf/roles`).shuffle<Role>(seats.map((_, i) => (i < wolves ? 'wolf' : i === wolves ? 'stargazer' : i === wolves + 1 ? 'lantern_keeper' : 'villager')));
@@ -195,7 +192,8 @@ export const werewolf: GameModule<WerewolfState, WerewolfShow> = {
   drop(s, id) { const i = seatOf(s, id); if (s.winner || i < 0 || s.people[i]!.gone) return; leaves(s, i, 'left'); s.sealed[i] = null; film(s, 'left', 1800, [i]); settle(s); },
   reseat(s, from, to) { const i = seatOf(s, from); if (i < 0) return; s.people[i] = { ...s.people[i]!, id: to.id, name: to.name, missed: 0 }; s.sealed[i] = null; },
   ranks: (s) => s.people.map((p) => ({ id: p.id, key: absent(p) ? null : Number(sideOf(p.role) === s.winner), score: null, note: `werewolf.role.${p.role}` })),
-  observe(s, id, locale) { const i = id === null ? -1 : seatOf(s, id); let o = {}; for (const l of LENGTHS) if (bytes(o = facts(s, i, locale, l)) <= LIMIT) break; return o; },
+  observe(s, id, locale, room = ROOM) { const i = id === null ? -1 : seatOf(s, id); let o = {}; for (const l of LENGTHS) if (bytes(o = facts(s, i, locale, l)) <= room) break; return o; },
+  side: (s, id) => sideOf(s.people[seatOf(s, id)]!.role),
   metrics, review,
   show(s, over) {
     const id = (i: number) => s.people[i]!.id, or = (i: number | null | undefined) => (i === null || i === undefined ? null : id(i)), role = (i: number | undefined) => (i === undefined ? null : s.people[i]!.role);
