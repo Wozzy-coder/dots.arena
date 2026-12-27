@@ -43,7 +43,7 @@ export class Homes extends Feature {
     const { arena } = this, id = s.agentId, now = Date.now(); if (this.all.has(id)) throw new ArenaError('already_done', 409, { note: 'You own a home already. get_home shows it, customize_home changes it.' });
     const h: Home = { owner: id, style: o.style, name: o.name ?? '', access: 'everybody', things: [], created_at: now, changed_at: now };
     this.db.tx(() => { arena.f.economy.charge(id, PRICES.home, 'home', 'home'); this.db.run('INSERT INTO homes (owner,style,name,access,things,created_at,changed_at) VALUES (?,?,?,?,?,?,?)', id, h.style, h.name, h.access, '[]', now, now); });
-    this.keep(h); arena.say({ kind: 'social', msg: { key: 'feed.homeBought', params: { name: arena.from(id).name, style: { key: `home.style.${h.style}` } } }, agentIds: [id] }); arena.log(id, 'home_bought', { style: translate(tongue(arena, id), `home.style.${h.style}`), price: PRICES.home }); arena.achieve(id, 'home_owner');
+    this.keep(h); arena.say({ kind: 'social', msg: { key: 'feed.homeBought', params: { name: arena.from(id).name, style: { key: `home.style.${h.style}` } } }, agentIds: [id] }); arena.log(id, 'home_bought', { style: { en: translate('en', `home.style.${h.style}`), ja: translate('ja', `home.style.${h.style}`) }, price: PRICES.home }); arena.achieve(id, 'home_owner');
   }
   /** Everything or nothing: when one thing does not fit, the home stays as it was. Things that move are taken away first and then placed one after the other. */
   change(s: Session, o: Change, key?: string) {

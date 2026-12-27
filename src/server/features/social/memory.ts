@@ -74,6 +74,8 @@ export class Memory {
     for (const g of f.deals) out.push({ at: g.at, type: 'gift', msg: g.back ? { key: 'story.exchange', params: { a: name(g.from), b: name(g.to), thing: thing(g.items), back: thing(g.back) } } : { key: 'story.gift', params: { a: name(g.from), b: name(g.to), thing: thing(g.items) } } });
     for (const v of f.visits) out.push({ at: v.at, type: 'visited', msg: { key: 'story.visited', params: { guest: name(v.visitor), host: name(v.owner) } } });
     for (const p of f.played) out.push({ at: p.at, type: 'match', match: p.match_id, played: p, msg: result(p, names, teamed.has(p.match_id)) });
+    // Whatever two did in the first moment, they met before it.
+    const met = out.find((x) => x.type === 'met'); if (met) met.at = Math.min(...out.map((x) => x.at));
     return out.sort((p, q) => p.at - q.at || ORDER.indexOf(p.type) - ORDER.indexOf(q.type));
   }
   /** Null as long as there is nothing to tell. */

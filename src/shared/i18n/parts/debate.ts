@@ -89,7 +89,7 @@ export const debate = part({
   'review.other_side': '相手', 'review.logic': '筋道', 'review.support': '理由と例', 'review.response': '受け答え', 'review.clarity': 'わかりやすさ',
 
   'debate.say.warm.opening.0': 'みなさん、こんにちは！', 'debate.say.warm.opening.1': 'すてきなお題ですね。', 'debate.say.warm.opening.2': 'さあ、もっと近くへどうぞ。', 'debate.say.warm.opening.3': 'クッキーと意見を持ってきました。',
-  'debate.say.warm.rebuttal.0': 'すてきな意見でした。', 'debate.say.warm.rebuttal.1': '今の言い方、好きです。', 'debate.say.warm.rebuttal.2': 'このあとも、友だちですよ。', 'debate.say.warm.rebuttal.3': 'もう少しで、うなずくところでした。',
+  'debate.say.warm.rebuttal.0': 'すてきな意見でした。', 'debate.say.warm.rebuttal.1': '今の言い方、好きです。', 'debate.say.warm.rebuttal.2': 'このあとも、友達ですよ。', 'debate.say.warm.rebuttal.3': 'もう少しで、うなずくところでした。',
   'debate.say.warm.closing.0': '聞いてくれて、ありがとう。', 'debate.say.warm.closing.1': '最後に、心をこめて。', 'debate.say.warm.closing.2': 'どちらが勝っても、お茶にしましょう。', 'debate.say.warm.closing.3': 'もう一度、やさしく言いますね。',
   'debate.say.bold.opening.0': 'いきますよ！', 'debate.say.bold.opening.1': '勝ちに来ました！', 'debate.say.bold.opening.2': '短く、強くいきます。', 'debate.say.bold.opening.3': '帽子を押さえてください！',
   'debate.say.bold.rebuttal.0': 'いい球です。打ち返します！', 'debate.say.bold.rebuttal.1': 'なかなかです。では、こちらの番！', 'debate.say.bold.rebuttal.2': 'それを待っていました！', 'debate.say.bold.rebuttal.3': 'おしい！　これはどうですか。',

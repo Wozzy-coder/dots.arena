@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Batch, paintMesh } from '../../kit';
 import type { Shape } from '../../solid';
+import { Graded } from '../grade';
 import { Cloth } from './cloth';
 
 /** Colours of the kingdom, chosen for a low, warm sun: it adds the honey, so stone and plaster are kept cooler than they look. */
@@ -93,7 +94,7 @@ export class Site {
 export interface Vent { x: number; y: number; z: number; s: number }
 /** Everything that stands still ends up in a few meshes, sorted by light and by importance. */
 export class Works {
-  readonly solid = new Batch(); /** left out on weak devices */ readonly deco = new Batch(); /** warm windows and lanterns, not lit by the sun */ readonly glow = new Batch(); /** painted on the ground */ readonly flat = new Batch(); readonly soft = new Soft(); /** the shade of things in `deco` */ readonly hint = new Soft(); /** worn earth and meadows */ readonly worn = new Soft(true); readonly cloth = new Cloth();
+  /** small pieces, see Graded */ readonly fine = new Batch(); readonly solid: Batch = new Graded(this.fine); /** left out on weak devices */ readonly deco = new Batch(); /** warm windows and lanterns, not lit by the sun */ readonly glow = new Batch(); /** painted on the ground */ readonly flat = new Batch(); readonly soft = new Soft(); /** the shade of things in `deco` */ readonly hint = new Soft(); /** worn earth and meadows */ readonly worn = new Soft(true); readonly cloth = new Cloth();
   readonly shapes: Shape[] = []; readonly smoke: Vent[] = []; readonly fires: Vent[] = [];
   site(x: number, z: number, a = 0, y = 0, bend?: Bend) { return new Site(this, new THREE.Matrix4().makeRotationY(a).setPosition(x, y, z), new THREE.Matrix4(), bend); }
   post(x: number, z: number, r: number, y1: number, y0 = 0) { this.shapes.push({ k: 'post', x, z, r, y0, y1 }); }

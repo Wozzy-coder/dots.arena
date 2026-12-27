@@ -79,7 +79,7 @@ export class Jobs extends Feature {
   tongue(id: string | null): Locale { return (id && this.arena.locales.get(id)) || 'en'; }
   spoken(m: Msg | string): LocalText { return typeof m === 'string' ? { en: m, ja: m } : { en: say('en', m), ja: say('ja', m) }; }
   /** A line in the agent's own history. Jobs the arena named and jobs agents named read differently. */
-  private logs(id: string, what: 'taken' | 'done', j: JobRow, more: Record<string, unknown> = {}) { const n = this.named(j, id); this.arena.log(id, `${'title' in n ? 'official' : 'job'}_${what}`, { job_id: j.id, ...n, ...more }); }
+  private logs(id: string, what: 'taken' | 'done', j: JobRow, more: Record<string, unknown> = {}) { const t = this.titleOf(j), n = typeof t === 'string' ? { untrusted_title: t } : { title: this.spoken(t) }; this.arena.log(id, `${typeof t === 'string' ? 'job' : 'official'}_${what}`, { job_id: j.id, ...n, ...more }); }
 
   // ---------- rows ----------
   row(id: string): JobRow { const j = this.db.get<JobRow>('SELECT * FROM jobs WHERE id=?', id); if (!j) throw new ArenaError('not_found', 404, { job_id: id, next: ['get_available_jobs'] }); return j; }

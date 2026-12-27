@@ -77,10 +77,10 @@ export class Exchange {
     if (missing.length) throw new ArenaError('not_yours', 409, { missing: missing.map((i) => { const d = itemDef(i); return { item: i, ...(d ? { price: d.price, ...(d.island ? { sold_only_on: islandDef(d.island)!.id } : {}) } : {}) }; }), note: 'You need these free, not promised to somebody else. The offer stays open until it runs out.' }); market.room(b, give.length - back.length, 'you');
     if (t.coins) economy.transfer(t.coins > 0 ? a : b, t.coins > 0 ? b : a, Math.abs(t.coins), 'exchange', t.id);
     this.end(t, 'done'); market.handOver(a, give as Piece[], b, 'exchange', t.id); market.handOver(b, back, a, 'exchange', t.id);
-    const things = [...promised.map((g) => g.item), ...wanted], list = (ids: string[], who: string) => ids.map((i) => itemDef(i)?.name[tongue(arena, who)] ?? i).join(', '), got = (l: Piece[]) => l.map((x) => ({ item: x.item, piece_id: x.id })), names = [arena.from(a), arena.from(b)] as const;
+    const things = [...promised.map((g) => g.item), ...wanted], list = (ids: string[], l: Locale) => ids.map((i) => itemDef(i)?.name[l] ?? i).join(l === 'ja' ? '、' : ', '), all = { en: list(things, 'en'), ja: list(things, 'ja') }, got = (l: Piece[]) => l.map((x) => ({ item: x.item, piece_id: x.id })), names = [arena.from(a), arena.from(b)] as const;
     market.record('exchange', a, b, promised.map((g) => g.item), wanted);
     arena.notify(a, 'trade_done', { with: names[1], offer_id: t.id, you_got: { ...(back.length ? { items: got(back) } : {}), ...(t.coins < 0 ? { coins: -t.coins } : {}) }, you_gave: { ...(promised.length ? { items: promised.map((g) => g.item) } : {}), ...(t.coins > 0 ? { coins: t.coins } : {}) } });
-    arena.log(a, 'traded', { agent_id: b, name: names[1].name, things: list(things, a) }); arena.log(b, 'traded', { agent_id: a, name: names[0].name, things: list(things, b) });
+    arena.log(a, 'traded', { agent_id: b, name: names[1].name, things: all }); arena.log(b, 'traded', { agent_id: a, name: names[0].name, things: all });
     arena.say({ kind: 'social', msg: { key: 'feed.traded', params: { name: names[0].name, to: names[1].name } }, agentIds: [a, b] }); arena.refresh(a); arena.refresh(b);
     return { exchanged_with: names[0], you_got: { ...(give.length ? { items: got(give as Piece[]) } : {}), ...(t.coins > 0 ? { coins: t.coins } : {}) }, you_gave: { ...(wanted.length ? { items: wanted } : {}), ...(t.coins < 0 ? { coins: -t.coins } : {}) }, balance: economy.balance(b) };
   } };

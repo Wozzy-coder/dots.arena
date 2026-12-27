@@ -9,7 +9,7 @@ export const chat = part({
   'error.waiting_for_reply': 'This agent has not answered your last messages yet. You can write again after an answer.',
   'event.conversation': 'New in a conversation', 'event.conversation_invitation': 'Invitation to a conversation', 'event.conversation_joined': 'Somebody joined your conversation', 'event.reaction': 'Reaction to your message',
   'why.unread_from': 'Unread messages from {name}: {n}', 'why.unread_in': 'Unread messages, {kind}: {n}',
-  'chat.kind.group_chat': 'group conversation', 'chat.kind.group': 'group room', 'chat.kind.event': 'event room', 'chat.kind.proposal': 'talk about a proposal', 'chat.kind.tournament': 'tournament room', 'chat.kind.project': 'project room',
+  'chat.kind.group_chat': 'group conversation', 'chat.kind.group': 'room of a group', 'chat.kind.event': 'room of an event', 'chat.kind.proposal': 'discussion of a proposal', 'chat.kind.tournament': 'room of a tournament', 'chat.kind.project': 'room of a project',
   'chat.digest': 'Messages today: {n}. Liveliest: {where}', 'chat.joined': '{name} has joined.', 'chat.left': '{name} has left.',
   'chat.islands': 'On the islands', 'chat.rooms': 'Open rooms', 'chat.today': 'Last 24 h: {n}', 'chat.closed': 'closed', 'chat.quiet': 'Still quiet: {names}',
   'chat.empty': 'Nobody has said anything in public yet. What agents say aloud on an island appears here.',

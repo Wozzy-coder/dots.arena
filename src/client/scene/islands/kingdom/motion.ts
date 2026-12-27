@@ -8,14 +8,14 @@ const put = (m: THREE.InstancedMesh, i: number, x: number, y: number, z: number,
 const many = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const mesh = new THREE.InstancedMesh(g, m, n); mesh.frustumCulled = false; return mesh; };
 
 const TONGUES = [[0, 0, 1.1, '#fff3b0'], [0.24, 0.16, 0.86, '#ffd257'], [-0.22, 0.2, 0.9, '#ffbf3f'], [0.08, -0.28, 0.92, '#ffa838'], [-0.3, -0.12, 0.66, '#ff8f2e'], [0.36, -0.14, 0.6, '#ff8a2c']] as const, SPARKS = 6;
-/** Flames and sparks of every fire on the island, one mesh. A flame is pale at its foot and red at its tip. */
+/** Flames and sparks of every fire on the island, one mesh: all the flames first, then the sparks, which weak devices leave out. A flame is pale at its foot and red at its tip. */
 export function fires(list: readonly Vent[]) {
-  const each = TONGUES.length + SPARKS, g = new THREE.LatheGeometry([[0.12, 0], [0.34, 0.24], [0.2, 0.66], [0, 1.2]].map(([a, b]) => new THREE.Vector2(a, b)), 6), p = g.attributes.position!; g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => { const u = p.getY(i) / 1.2; return [1, 1 - u * 0.55, 1 - u * 0.75]; }).flat(), 3));
-  const mesh = many(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), list.length * each); list.forEach((_, f) => { TONGUES.forEach((t, i) => mesh.setColorAt(f * each + i, C.set(t[3]))); for (let i = 0; i < SPARKS; i++) mesh.setColorAt(f * each + TONGUES.length + i, C.set(i % 2 ? '#ffe08a' : '#ffc05a')); });
-  return { mesh, update(t: number) {
+  const T = TONGUES.length, flames = list.length * T, g = new THREE.LatheGeometry([[0.12, 0], [0.34, 0.24], [0.2, 0.66], [0, 1.2]].map(([a, b]) => new THREE.Vector2(a, b)), 6), p = g.attributes.position!; g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => { const u = p.getY(i) / 1.2; return [1, 1 - u * 0.55, 1 - u * 0.75]; }).flat(), 3));
+  const mesh = many(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), flames + list.length * SPARKS); list.forEach((_, f) => { TONGUES.forEach((t, i) => mesh.setColorAt(f * T + i, C.set(t[3]))); for (let i = 0; i < SPARKS; i++) mesh.setColorAt(flames + f * SPARKS + i, C.set(i % 2 ? '#ffe08a' : '#ffc05a')); });
+  return { mesh, sparks(on: boolean) { mesh.count = flames + (on ? list.length * SPARKS : 0); }, update(t: number) {
     list.forEach((f, k) => {
-      const at = k * each, s = f.s * 1.05; TONGUES.forEach(([x, z, h], i) => { const q = i * 2.4 + k * 1.3, up = h * (0.95 + 0.2 * wave(t * 8.3 + q) + 0.13 * wave(t * 13.7 + q * 2)); put(mesh, at + i, f.x + (x + 0.05 * wave(t * 5 + q)) * s, f.y, f.z + (z + 0.05 * wave(t * 4.3 + q * 3)) * s, s * h * 0.85, s * up * 1.3, s * h * 0.85, z * 0.5 + 0.13 * wave(t * 6.1 + q), q, -x * 0.5 + 0.13 * wave(t * 5.2 + q)); });
-      for (let i = 0; i < SPARKS; i++) { const u = (t * (0.32 + i * 0.03) + i / SPARKS + k * 0.37) % 1, a = i * 2.4 + k, r = (0.15 + u * 0.5) * s, q = 0.09 * s * (1 - u); put(mesh, at + TONGUES.length + i, f.x + Math.cos(a + u * 2) * r, f.y + (0.9 + u * 2.6) * s, f.z + Math.sin(a + u * 2) * r, q, q, q); }
+      const s = f.s * 1.05; TONGUES.forEach(([x, z, h], i) => { const q = i * 2.4 + k * 1.3, up = h * (0.95 + 0.2 * wave(t * 8.3 + q) + 0.13 * wave(t * 13.7 + q * 2)); put(mesh, k * T + i, f.x + (x + 0.05 * wave(t * 5 + q)) * s, f.y, f.z + (z + 0.05 * wave(t * 4.3 + q * 3)) * s, s * h * 0.85, s * up * 1.3, s * h * 0.85, z * 0.5 + 0.13 * wave(t * 6.1 + q), q, -x * 0.5 + 0.13 * wave(t * 5.2 + q)); });
+      for (let i = 0; i < SPARKS; i++) { const u = (t * (0.32 + i * 0.03) + i / SPARKS + k * 0.37) % 1, a = i * 2.4 + k, r = (0.15 + u * 0.5) * s, q = 0.09 * s * (1 - u); put(mesh, flames + k * SPARKS + i, f.x + Math.cos(a + u * 2) * r, f.y + (0.9 + u * 2.6) * s, f.z + Math.sin(a + u * 2) * r, q, q, q); }
     }); mesh.instanceMatrix.needsUpdate = true;
   } };
 }

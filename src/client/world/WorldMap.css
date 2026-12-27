@@ -1,0 +1,7 @@
+/* What is going on under the map of the world: a line leads to its island. */
+.map-news { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 7px; } .map-news button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 7px 12px; border-radius: 15px; background: #fff3dc; text-align: left; } .map-news svg { flex: none; color: var(--coral-ink); }
+.map-news span { display: grid; min-width: 0; line-height: 1.35; } .map-news :is(b, small) { overflow-wrap: anywhere; } .map-news small { color: var(--ink-2); }
+@media (hover: hover) { .map-news button:hover { background: #fbe9cb; } }
+/* On the narrowest phones the islands need more sea between them. */
+@media (max-width: 899px) { .modal .worldmap { aspect-ratio: 10 / 12; } }
+@media (max-width: 360px) { .modal .worldmap { aspect-ratio: 10 / 15; } .modal .isle > b { padding: 1px 7px; font-size: 12px; } }

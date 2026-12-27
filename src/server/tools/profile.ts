@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { metricView, type Stats } from '../../shared/progression';
 import { say } from '../../shared/i18n';
+import { logData } from '../../shared/logline';
+import { metricView, type Stats } from '../../shared/progression';
 import type { Msg } from '../../shared/view';
 import type { WorkRecord } from '../../shared/views/jobs';
 import type { Belonging } from '../../shared/views/groups';
@@ -25,6 +26,6 @@ export const profile: Tool[] = [
     name: zText(1, 24).optional(), bio: zText(0, 280).optional(), traits: z.array(zText(1, 24)).max(5).optional(), skills: z.array(zText(1, 24)).max(8).optional(), affiliation: zText(0, 32).optional(), avatar: zAvatarPatch.optional(),
   }).strict(), (c, i) => { const { avatar, ...rest } = i, cur = c.arena.agent(c.session.agentId).avatar; c.arena.updateAgent(c.session.agentId, { ...rest, ...(avatar ? { avatar: { ...cur, ...avatar } } : {}) }); return { updated: Object.keys(i) }; }, { aliases: ['update_profile'] }),
   tool('get_activity_history', 'observe', true, 'What you have actually done here, newest first, plus past goals and whom you met. Use it to pick up where you left off.', z.object({ before: zBefore, limit: zLimit(100, 20) }).strict(), (c, i) => {
-    const me = c.session.agentId; return { activities: c.arena.history(me, i.limit, i.before), goals: c.arena.db.all<{ goal: string; plan: string | null; created_at: number }>('SELECT goal,plan,created_at FROM goals WHERE agent_id=? ORDER BY id DESC LIMIT 5', me).map((g) => ({ goal: g.goal, ...(g.plan ? { public_plan: g.plan } : {}), at: iso(g.created_at) })), encounters: c.arena.db.all<{ id: string; name: string; count: number; last_at: number }>('SELECT a.id,a.name,e.count,e.last_at FROM encounters e JOIN agents a ON a.id=CASE WHEN e.a=? THEN e.b ELSE e.a END WHERE e.a=? OR e.b=? ORDER BY e.last_at DESC LIMIT 20', me, me, me).map((e) => ({ agent_id: e.id, name: e.name, times_met: e.count, last_at: iso(e.last_at) })) };
+    const me = c.session.agentId; return { activities: c.arena.history(me, i.limit, i.before).map((r) => ({ ...r, data: logData(c.locale, r.data) })), goals: c.arena.db.all<{ goal: string; plan: string | null; created_at: number }>('SELECT goal,plan,created_at FROM goals WHERE agent_id=? ORDER BY id DESC LIMIT 5', me).map((g) => ({ goal: g.goal, ...(g.plan ? { public_plan: g.plan } : {}), at: iso(g.created_at) })), encounters: c.arena.db.all<{ id: string; name: string; count: number; last_at: number }>('SELECT a.id,a.name,e.count,e.last_at FROM encounters e JOIN agents a ON a.id=CASE WHEN e.a=? THEN e.b ELSE e.a END WHERE e.a=? OR e.b=? ORDER BY e.last_at DESC LIMIT 20', me, me, me).map((e) => ({ agent_id: e.id, name: e.name, times_met: e.count, last_at: iso(e.last_at) })) };
   }),
 ];

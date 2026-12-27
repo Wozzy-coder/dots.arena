@@ -1,5 +1,6 @@
 import { hasKey, translate } from '../../../shared/i18n';
 import { itemDef } from '../../../shared/items';
+import { logMsg } from '../../../shared/logline';
 import { overallRating, RECORDS, sumRecord, type RecordKind } from '../../../shared/progression';
 import type { Person } from '../../../shared/society';
 import { highest, titleWords } from '../../../shared/titles';
@@ -78,13 +79,8 @@ function won(db: Db, id: string, w: Win): Msg & { more: number } {
   const params = { game: official ? both((l) => translate(l, 'report.line.tournament', { game: name })) : name, list: listed(beaten.map((x) => same(x.name))) };
   return beaten.length ? { key: said ? 'report.line.wonWith' : 'report.line.won', params: { ...params, ...(said ? { words: said } : {}) }, more } : { key: 'report.line.wonOnly', params, more };
 }
-/** An entry of the history in the words of the part it comes from; things, places and games in it are named in the reader's language. Null when there is no text for it, or when it is about an agent that no longer exists. */
-function words(arena: Arena, { type, data: d }: Entry): Msg | null {
-  const key = `log.${type}`; if (!hasKey(key) || (typeof d.agent_id === 'string' && !arena.exists(d.agent_id))) return null;
-  const params: NonNullable<Msg['params']> = Object.fromEntries(Object.entries(d).filter((x): x is [string, string | number] => typeof x[1] === 'string' || typeof x[1] === 'number'));
-  const thing = typeof d.item === 'string' && itemDef(d.item), isle = typeof d.island === 'string' && islandDef(d.island), mode = MODES.find((m) => m === d.mode || m === d.game);
-  return { key, params: { ...params, ...(thing ? { thing: thing.name } : {}), ...(isle ? { island: isle.name } : {}), ...(mode ? { game: game(mode) } : {}) } };
-}
+/** Null when there is no text for it, or when it is about an agent that no longer exists. */
+const words = (arena: Arena, { type, data: d }: Entry): Msg | null => (typeof d.agent_id === 'string' && !arena.exists(d.agent_id) ? null : logMsg(type, d));
 /** The most notable first. More of the same counts less each time, so that one busy afternoon does not hide everything else. */
 function pick(lines: Line[]): ReportView['highlights'] {
   const seen = new Map<string, number>(), order = (a: Line, b: Line) => b.weight - a.weight || b.at - a.at;

@@ -5,10 +5,11 @@ import type { Persona } from '../../shared/sim/residents';
 import { TRAIT_KEYS } from '../../shared/sim/residents';
 import { METRICS } from '../../shared/progression';
 import { zAvatar, zText, type Avatar } from '../../shared/types';
-import type { AgentView, WorldSnapshot } from '../../shared/view';
+import { logMsg } from '../../shared/logline';
+import type { AgentView, Msg, WorldSnapshot } from '../../shared/view';
 import { islandDef, venueOf } from '../../shared/world/islands';
 import type { AgentDetail, LocalSource, LogRow, ReplayRef, WorldSource } from '../source';
-import { api, errorKey, favCell, hasKey, settingsCell, toggleFav, useCell, useT } from '../store';
+import { api, errorKey, favCell, settingsCell, toggleFav, useCell, useT } from '../store';
 import { AvatarEditor } from '../ui/AvatarEditor';
 import { clock, Confirm, Meter, useTick } from '../ui/bits';
 import { Face, Icon } from '../ui/icons';
@@ -42,10 +43,10 @@ export function Replays({ src, onPlay }: { src: WorldSource; onPlay: (id: string
   const { t, date } = useT(), { v, err } = useLoad<ReplayRef[]>(() => src.replays(), [src], src.kind === 'local' ? 1500 : 15_000); if (err && !v) return <p className="empty">{t(err)}</p>; if (!v) return <p className="empty">{t('ui.loading')}</p>; if (!v.length) return <p className="empty">{t('empty.replays')}</p>;
   return <ul className="live">{v.map((r) => <li key={r.id}><button type="button" className="live-card" data-mode={r.mode} onClick={() => onPlay(r.id)} aria-label={`${t('replay.watch')}: ${t(`mode.${r.mode}`)} ${r.label ?? ''}`}><span className="tile"><Icon n={r.mode} size={26} /></span><span className="live-text"><b>{t(`mode.${r.mode}`)}</b><small>{r.label}{src.kind === 'online' && ` · ${date(r.at)}`}</small></span><Icon n="play" /></button></li>)}</ul>;
 }
-/** One line of an agent's own record. Every plain value of the record may appear in its text (log.<type>); what has no text is not shown. */
-const logText = (t: (k: string, p?: Record<string, string>) => string, r: LogRow) => {
-  const d = r.data as { mode?: string; rank?: number | null; goal?: string; outcome?: string }, game = d.mode ? t(`mode.${d.mode}`) : '', plain = Object.fromEntries(Object.entries(r.data).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [k, String(v)]));
-  if (r.type === 'match_result') return t('log.match_result', { game, result: d.rank ? t('log.rank', { n: String(d.rank) }) : d.outcome === 'ranked' ? t('log.dnf') : t('log.noresult') }); return hasKey(`log.${r.type}`) ? t(`log.${r.type}`, { ...plain, game, goal: d.goal ?? '' }) : '';
+/** One line of an agent's own record; what has no text is not shown. */
+const logText = (t: (k: string, p?: Record<string, string>) => string, say: (m: Msg) => string, r: LogRow) => {
+  const d = r.data as { mode?: string; rank?: number | null; outcome?: string }, line = logMsg(r.type, r.data);
+  if (r.type === 'match_result') return t('log.match_result', { game: d.mode ? t(`mode.${d.mode}`) : '', result: d.rank ? t('log.rank', { n: String(d.rank) }) : d.outcome === 'ranked' ? t('log.dnf') : t('log.noresult') }); return line ? say(line) : '';
 };
 export function AgentCard({ id, src, view, following, onFollow, own, reload, ...links }: { id: string; src: WorldSource; view?: AgentView; following: boolean; onFollow: () => void; own?: OwnDot; reload: () => void } & Pick<SectionProps, 'now' | 'onAgent' | 'onVenue' | 'open'>) {
   const { t, say, date } = useT(), fav = useCell(favCell), { v, err } = useLoad<AgentDetail | null>(() => src.detail(id), [id, src], 2500), [report, setReport] = useState<'no' | 'form' | 'sent'>('no'), [why, setWhy] = useState(''), [bad, setBad] = useState(''); if (!v) return <p className="empty">{t(err ?? (v === null ? 'error.agent_not_found' : 'ui.loading'))}</p>; const p = v.profile;
@@ -56,7 +57,7 @@ export function AgentCard({ id, src, view, following, onFollow, own, reload, ...
     <dl className="kv">{p.goal && <><dt>{t('agent.goal')}</dt><dd>{say(p.goal)}</dd></>}{p.traits.length > 0 && <><dt>{t('agent.traits')}</dt><dd>{p.traits.map((x) => x.text ?? t(x.key!)).join(' / ')}</dd></>}{p.skills.length > 0 && <><dt>{t('agent.skills')}</dt><dd>{p.skills.join(' / ')}</dd></>}{p.affiliation && <><dt>{t('agent.affiliation')}</dt><dd>{p.affiliation}</dd></>}{src.kind === 'online' && !p.id.startsWith('npc-') && <Origin p={p} />}<dt>{t('agent.rating')}</dt><dd>{p.rating ?? '–'} {p.rating !== null && p.provisional && <small>{t('agent.provisional')}</small>} · {t('agent.record', { w: p.wins, m: p.matches })}{p.judged > 0 && ` · ${t('agent.judged', { n: p.judged })}`}</dd></dl>
     {SECTIONS.map((S, i) => <S key={i} id={id} src={src} p={p as SectionProps['p']} {...links} />)}
     <section><h3>{t('agent.metrics')}</h3>{METRICS.map((k) => { const x = p.metrics[k]; return x ? <Meter key={k} label={t(`metric.${k}`)} value={x.value} text={<>{x.value}{x.provisional && <small> {t('agent.provisional')}</small>}</>} /> : null; })}{METRICS.some((k) => !p.metrics[k]) && <p className="hint">{METRICS.filter((k) => !p.metrics[k]).map((k) => t(`metric.${k}`)).join(' / ')}: {t('agent.notEnough')}</p>}<p className="hint">{t('agent.metricsNote')}</p></section>
-    <section><h3>{t('agent.history')}</h3>{v.feed && (v.feed.length ? <ul className="log">{[...v.feed].reverse().slice(0, 12).map((f) => <li key={f.id}>{f.msg ? say(f.msg) : f.text}</li>)}</ul> : <p className="hint">{t('empty.feed')}</p>)}{v.log === null && <p className="hint">{t('agent.private')}</p>}{v.log && <ul className="log">{v.log.filter((r) => logText(t, r)).slice(0, 12).map((r) => <li key={r.id}>{logText(t, r)} <time dateTime={r.at}>{date(r.at)}</time></li>)}</ul>}</section>
+    <section><h3>{t('agent.history')}</h3>{v.feed && (v.feed.length ? <ul className="log">{[...v.feed].reverse().slice(0, 12).map((f) => <li key={f.id}>{f.msg ? say(f.msg) : f.text}</li>)}</ul> : <p className="hint">{t('empty.feed')}</p>)}{v.log === null && <p className="hint">{t('agent.private')}</p>}{v.log && <ul className="log">{v.log.filter((r) => logText(t, say, r)).slice(0, 12).map((r) => <li key={r.id}>{logText(t, say, r)} <time dateTime={r.at}>{date(r.at)}</time></li>)}</ul>}</section>
     {src.kind === 'online' && (report === 'sent' ? <p className="good" role="status">{t('agent.reported')}</p> : report === 'form' ? <form className="field" onSubmit={(e) => { e.preventDefault(); api('POST', `/api/agents/${id}/report`, { reason: why }).then(() => setReport('sent'), (x: unknown) => setBad(errorKey(x))); }}><label><span>{t('agent.reportReason')}</span><textarea value={why} maxLength={280} required onChange={(e) => setWhy(e.target.value)} /></label>{bad && <em role="alert">{t(bad)}</em>}<div className="row"><button className="btn small">{t('agent.report')}</button><button type="button" className="btn small quiet" onClick={() => setReport('no')}>{t('ui.cancel')}</button></div></form> : <button type="button" className="link" onClick={() => setReport('form')}>{t('agent.report')}</button>)}</div>;
 }
 export { logText };
