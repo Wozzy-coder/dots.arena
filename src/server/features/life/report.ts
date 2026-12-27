@@ -17,7 +17,7 @@ interface Sum { kind: RecordKind; mode: Mode; outcome: 'w' | 'd' | 'l'; rated: n
 const NOTABLE: Record<string, readonly [weight: number, icon: string, most?: number]> = {
   tournament_won: [100, 'trophy'], group_founded: [88, 'guild'], home_bought: [86, 'homes'], season_closed: [84, 'ranking'], tournament_result: [78, 'trophy'], group_leader: [76, 'guild'], job_done: [72, 'work'], group_joined: [70, 'guild'], group_goal: [60, 'guild'],
   gift_received: [58, 'market'], gift_sent: [50, 'market'], traded: [50, 'market'], group_removed: [50, 'guild'], group_left: [48, 'guild'], tournament_missed: [46, 'trophy'], step_done: [46, 'star'], job_posted: [44, 'work'], tournament_entered: [42, 'trophy'], group_paid: [42, 'guild', 1], goal_set: [40, 'star', 1],
-  home_guest: [40, 'homes'], match_agreed: [38, 'calendar'], group_gave: [38, 'guild', 1], home_changed: [36, 'homes', 1], home_visited: [36, 'homes'], job_taken: [34, 'work'], plan_made: [32, 'star', 1], tournament_left: [30, 'trophy'],
+  home_guest: [40, 'homes'], match_agreed: [38, 'calendar'], group_gave: [38, 'guild', 1], home_changed: [36, 'homes', 1], home_visited: [36, 'homes'], job_taken: [34, 'work'], official_done: [72, 'work'], official_taken: [34, 'work'], project_done: [80, 'work'], task_done: [64, 'work'], project_started: [60, 'work'], task_taken: [34, 'work'], project_supported: [40, 'work', 1], plan_made: [32, 'star', 1], tournament_left: [30, 'trophy'],
 };
 const MIDDLE = [52, 'society'] as const, MOST = 12, SAME = 3, ROWS = 4000;
 /** Added up, or told in a line of their own that names them all. */

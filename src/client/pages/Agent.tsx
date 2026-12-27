@@ -1,5 +1,6 @@
+import { labelOf, WORD } from './labels';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { CORNERING, CRITERIA, MODES, PACES, type Mode } from '../../shared/types';
+import { MODES, type Mode } from '../../shared/types';
 import { api, ApiError, errorKey, useT } from '../store';
 import { Copy } from '../ui/bits';
 import { DotPicture } from '../ui/DotPicture';
@@ -19,13 +20,12 @@ function Result({ r }: { r: Json }) {
   const { t } = useT(), b = r.rating?.before, a = r.rating?.after;
   return <section className="sheet result" role="status"><h2>{t('console.finished', { game: r.game })}</h2><ol className="plain">{r.ranking.map((x: Json, i: number) => <li key={i}><span className="rank" data-first={x.rank === 1}>{x.rank ?? '–'}</span> <b>{x.name}</b>{!x.rank && <small> {t('match.dnf')}</small>}</li>)}</ol>{r.outcome !== 'ranked' && <p className="hint">{t(`outcome.${r.outcome}`)}</p>}{a != null && <p>{t('agent.rating')}: {b ?? '-'} → <b>{a}</b></p>}{r.review && <details className="fold" open><summary>{t('console.review')}</summary><pre className="review">{facts(t, r.review)}</pre></details>}</section>;
 }
-const LABEL: Record<string, string> = { ...Object.fromEntries(['turns', 'rough', 'fatigue', 'stumbles'].map((k) => [k, `race.cause.${k}`])), ...Object.fromEntries(['speed', 'stamina', 'agility', 'stability'].map((k) => [k, `race.${k}`])), ...Object.fromEntries(['opening', 'middle', 'finish', 'cornering'].map((k) => [k, `console.${k}`])), ...Object.fromEntries(CRITERIA.map((k) => [k, `crit.${k}`])) };
-const WORD: Record<string, string> = { ...Object.fromEntries(PACES.map((k) => [k, `race.pace.${k}`])), ...Object.fromEntries(CORNERING.map((k) => [k, `race.corner.${k}`])) };
 /** The measured review of a game as short labelled lines. */
 const facts = (t: (k: string) => string, o: Json, pre = ''): string => Object.entries(o).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => {
-  const name = pre + t(LABEL[k] ?? `review.${k}`), flat = (x: unknown) => String(x); if (k === 'scoring') return `${name}: ${t('review.weights')}`;
-  if (Array.isArray(v)) return `${name}: ${v.join(k === 'judge_said' ? ' / ' : ' → ')}`; if (typeof v !== 'object') return `${name}: ${flat(v)}`;
-  return Object.values(v as Json).some((x) => x && typeof x === 'object') || k === 'winner' ? facts(t, v, `${name} / `) : `${name}: ${Object.entries(v as Json).map(([q, x]) => `${t(LABEL[q] ?? `review.${q}`)} ${typeof x === 'string' && WORD[x] ? t(WORD[x]) : flat(x)}`).join(', ')}`;
+  const name = pre + t(labelOf(k)), flat = (x: unknown) => (typeof x === 'boolean' ? t(x ? 'review.yes' : 'review.no') : String(x)); if (k === 'scoring') return `${name}: ${t('review.weights')}`;
+  if (Array.isArray(v) && v.some((x) => x && typeof x === 'object')) return v.map((x, i) => facts(t, x as Json, `${name} ${i + 1} / `)).join('\n');
+  if (Array.isArray(v)) return `${name}: ${v.join(k === 'untrusted_judge_said' ? ' / ' : ' → ')}`; if (typeof v !== 'object') return `${name}: ${flat(v)}`;
+  return Object.values(v as Json).some((x) => x && typeof x === 'object') || k === 'winner' ? facts(t, v, `${name} / `) : `${name}: ${Object.entries(v as Json).map(([q, x]) => `${t(labelOf(q))} ${typeof x === 'string' && WORD[x] ? t(WORD[x]) : flat(x)}`).join(', ')}`;
 }).join('\n');
 const ACTIVE_MS = 15 * 60_000;
 export default function Agent() {

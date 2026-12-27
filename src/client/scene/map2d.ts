@@ -1,7 +1,7 @@
 import { islandDef, terrainOf } from '../../shared/world/islands';
 import { trackPoint, type IslandDef, type IslandId, type Venue } from '../../shared/world/terrain';
 import { peekCut } from '../ui/cutout';
-import { displaysOf, engagedIn, pathAt, raceState, runStep, type Display } from './display';
+import { displaysOf, engagedIn, lingers, pathAt, raceState, runStep, type Display } from './display';
 import type { EngineEvents, EngineOptions, EngineText, FrameInput, Insets, ViewEngine } from './engine';
 import type { CamMode, Look } from './rig';
 
@@ -33,12 +33,12 @@ export class Map2D implements ViewEngine {
     const cell = (v: Venue, d: Display, author: string | null, x: number, y: number, n: number) => { const b = boardOf(v, d, author)!, c = (b.size * b.cell) / n; return { x: b.x + (x + 0.5) * c, z: b.z + (y + 0.5) * c, c }; };
     // A match holds nobody back who has done their part: whoever plays elsewhere, and a few seconds after the finish everybody, is drawn where they really are.
     const busy = engagedIn(f.snap.matches), put = (d: Display, id: string, p: { x: number; z: number }) => { if (d.replay || (pos.has(id) && (busy.get(id) ?? d.match.id) === d.match.id)) pos.set(id, p); };
-    const held = (d: Display, ms = 4000) => d.replay || d.match.phase !== 'finished' || f.clock - (d.match.finishedAt ?? 0) <= ms;
+    const held = (d: Display) => d.replay || lingers(d.match, f.clock);
     for (const v of def.venues) {
       const d = D.get(v.id), m = d?.match; if (!d || !m) continue;
       if (m.race && held(d)) for (const r of raceState(m, d.t)) put(d, r.agentId, r);
       else if (m.boards && v.ground?.kind === 'boards' && held(d)) for (const b of m.boards) for (const r of b.runs) { const p = pathAt(r.path, runStep(m, r, d)); put(d, r.agentId, cell(v, d, b.author, p.x, p.y, b.maze.size)); }
-      else if (m.mode === 'ogiri' && !['lobby', 'void'].includes(m.phase) && held(d, 12_000)) m.players.forEach((p, i) => put(d, p.agentId, v.players[i % v.players.length]!));
+      else if ((m.mode === 'ogiri' || m.game) && !['lobby', 'void'].includes(m.phase) && held(d)) m.players.forEach((p, i) => put(d, p.agentId, v.players[i % v.players.length]!));
     }
     const agent = this.mode.startsWith('agent:') ? pos.get(this.mode.slice(6)) : null, target = agent ?? def.venues.find((v) => v.id === this.mode)?.center ?? { x: 0, z: 0 }, span = agent ? 30 : this.span(def), fw = this.w - this.inset.left - this.inset.right, fh = this.h - this.inset.top - this.inset.bottom, s = Math.max(2, Math.min(fw / span, fh / span)), k = this.o.still ? 1 : 1 - Math.exp(-f.dt * 5); this.view.x += (target.x - this.view.x) * k; this.view.z += (target.z - this.view.z) * k; this.view.s += (s - this.view.s) * k;
     const S = this.view.s, X = (x: number) => (x - this.view.x) * S + this.cx(), Z = (z: number) => (z - this.view.z) * S + this.cy(), circle = (x: number, z: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(X(x), Z(z), Math.max(0.5, r * S), 0, 7); g.fill(); };

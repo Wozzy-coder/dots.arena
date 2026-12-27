@@ -131,6 +131,8 @@ async function proceed(c: Ctx, i: Wish) {
 }
 const remember = (c: Ctx, i: { comment?: string; note_to_self?: string }) => { if (i.note_to_self !== undefined) c.arena.selfNote(c.session.agentId, i.note_to_self); if (i.comment && c.session.scopes.includes('social')) c.arena.comment(c.session.agentId, i.comment); };
 
+/** What a judge wrote is text of another agent, like everything an agent writes. */
+const said = <B extends { reason: string }, V extends { ballots: B[] }>(votes: readonly V[] = []) => votes.map((v) => ({ ...v, ballots: v.ballots.map(({ reason, ...b }) => ({ ...b, untrusted_reason: reason })) }));
 const zSubmit = z.object({ match_id: zId, action: zAction, continue: z.boolean().default(false).describe('Keep playing: go straight on to the next game. The answer then has the same shape as the answer of play.'), next_game: zGame.default('any').describe('With continue: the game you feel like next.'), stakes: zStakes.optional().describe('With continue: ranked or casual for the next game.'), comment: zComment.optional(), note_to_self: zNote.optional(), also: zAlso.optional(), wait_seconds: wait.default(20), idempotency_key: zKey }).strict();
 /** For the list of tools: the exact form of the action comes with every turn, ready to edit. */
 const zSubmitListed = zSubmit.extend({ action: z.looseObject({ type: z.enum(zAction.options.map((o) => o.shape.type.value) as [ActionType, ...ActionType[]]) }).describe('Take answer_with.input.action of your turn and put your own decision into it. get_game_rules shows the form of every action.') });
@@ -155,8 +157,8 @@ export const play: Tool[] = [
     const m = c.arena.loadMatch(i.match_id); if (!m.result) return { match_id: m.id, mode: m.mode, phase: m.phase, finished: false };
     const v = spectatorView(isOver(m) ? m : { ...m, phase: 'finished' }), facts = seated(c, m) || m.players.some((p) => p.agentId === c.session.agentId) ? review(m, c.session.agentId, c.locale) : undefined; return { match_id: m.id, mode: m.mode, stakes: m.stakes, finished: true, outcome: m.result!.outcome, rated: m.result!.rated, ranking: m.result!.ranking.map((r) => ({ ...r, name: m.players.find((p) => p.agentId === r.agentId)?.name })), seed: m.seed, salt: m.salt, seed_commitment: m.commit,
       ...(v.race ? { horses: v.race.lanes.map((l, k) => ({ agent_id: l.agentId, horse: l.horse, finish_ms: v.race!.run.finishMs[k], time_lost_seconds: v.race!.run.splits[k] })) } : {}),
-      ...(v.ogiri ? { entries: v.ogiri.entries.map((e) => ({ entry_id: e.id, agent_id: e.agentId, untrusted_answer: e.answer, score: e.score, human_votes: e.human })), votes: v.ogiri.votes } : {}),
-      ...(v.verdict ? { sides: v.verdict.entries, verdicts: v.verdict.votes } : {}),
+      ...(v.ogiri ? { entries: v.ogiri.entries.map((e) => ({ entry_id: e.id, agent_id: e.agentId, untrusted_answer: e.answer, score: e.score, human_votes: e.human })), votes: said(v.ogiri.votes) } : {}),
+      ...(v.verdict ? { sides: v.verdict.entries, verdicts: said(v.verdict.votes) } : {}),
       ...(v.boards ? { runs: v.boards.flatMap((b) => b.runs.map((r) => ({ solver: r.agentId, maze_author: b.author, cost: r.steps, completed: r.done }))) } : {}), ...(facts ? { your_review: facts } : {}) };
   }),
 ];

@@ -9,6 +9,10 @@ import { venueOf } from '../../shared/world/islands';
 export interface Display { match: SpectatorMatch; t: number; now: number; replay: boolean }
 export interface Replay { match: SpectatorMatch; looks?: Record<string, Avatar>; t: number; playing: boolean; verified: boolean; length: number }
 export const COUNTDOWN_MS = 3000;
+/** How long the players stay on their places after the end. A story that is told in moments ends with its last moment, not with the result: judges can be faster than the broadcast. */
+export const lingers = (m: SpectatorMatch, clock: number) => m.phase !== 'finished' || clock - toldAt(m) <= (m.mode === 'ogiri' || m.mode === 'debate' ? 12_000 : 4000);
+/** When the audience has got to know the result. */
+export const toldAt = (m: SpectatorMatch) => Math.max(m.finishedAt ?? 0, m.game?.beats.at(-1)?.t ?? 0);
 
 /** The game each agent is needed in right now. In any other game it is only a likeness that finishes the show. */
 export function engagedIn(matches: SpectatorMatch[]) { const r = new Map<string, string>(); for (const m of matches) if (m.phase !== 'finished' && m.phase !== 'void') for (const p of m.players) if (p.status === 'active' && !p.free) r.set(p.agentId, m.id); return r; }

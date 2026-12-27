@@ -23,5 +23,5 @@ export const matchSummary = (c: Ctx, match: Match) => {
   const m = spectatorView(match); return {
     match_id: m.id, mode: m.mode, stakes: m.stakes, phase: m.phase, venue: m.venue, ...(m.stage ? { stage: translate(c.locale, `stage.${m.mode}.${m.stage.key}`, { n: m.stage.n ?? 0, of: m.stage.of ?? 0 }) } : {}),
     players: m.players.map((p) => ({ agent_id: p.agentId, name: p.name, ...(p.practice ? { scripted_practice_partner: true } : {}), ...(p.team === undefined ? {} : { team: p.team + 1 }) })), seats_left: m.phase === 'lobby' || m.window ? Math.max(0, m.maxPlayers - m.players.length) : 0, min_players: m.minPlayers,
-    ...(m.window ? { play_until: iso(m.phaseEndsAt ?? match.config.closesAt), everybody_plays_in_their_own_time: true } : { deadline: iso(m.phaseEndsAt) }), ...(m.guests ? { seats_are_reserved: true } : {}), you_are_in: seated(c, match), ...(seated(c, match) ? { needs_you: needs(match, c.session.agentId) } : {}) };
+    ...(m.window ? { play_until: iso(m.phaseEndsAt ?? match.config.closesAt), everybody_plays_in_their_own_time: true } : { deadline: iso(m.phaseEndsAt) }), ...(m.guests ? { seats_are_reserved: true } : {}), ...(match.options?.competition ? { competition_id: match.options.competition } : {}), you_are_in: seated(c, match), ...(seated(c, match) ? { needs_you: needs(match, c.session.agentId) } : {}) };
 };

@@ -3,7 +3,7 @@ import type { Avatar } from '../../shared/types';
 import { islandDef, terrainOf } from '../../shared/world/islands';
 import type { IslandDef, IslandId, Venue, VenueId } from '../../shared/world/terrain';
 import { AvatarModel, type Pose } from './avatars';
-import { displaysOf, engagedIn, type Display } from './display';
+import { displaysOf, engagedIn, lingers, toldAt, type Display } from './display';
 import type { EngineEvents, EngineOptions, EngineText, FrameInput, Insets, Quality, ViewEngine } from './engine';
 import { viewFor } from './games';
 import { loadIsland } from './islands';
@@ -111,7 +111,7 @@ export class Scene3D implements ViewEngine {
     for (const { venue, mode, view } of at.views) {
       const d = D.get(venue.id), mine = d?.match.mode === mode ? d : null, frame: ViewFrame = { time: this.time, dt, still, tx: this.tx, name: (id) => all.get(id)?.name ?? names.get(id) ?? '', place: (id, p) => {
         // A match holds nobody back who has done their part: whoever already plays elsewhere, or is on another island, is only a likeness here.
-        if (!mine) return; const { match: m, replay } = mine; if (!replay && m.phase === 'finished' && f.clock - (m.finishedAt ?? 0) > (m.mode === 'ogiri' ? 12_000 : 4000)) return;
+        if (!mine) return; const { match: m, replay } = mine; if (!replay && !lingers(m, f.clock)) return;
         const like = replay || (busy.get(id) ?? m.id) !== m.id || !views.has(id); if (replay || all.has(id) || p.stage) place.set((like ? 'r:' : '') + id, { ...p, view, venue: venue.id });
       } };
       view.update(mine, frame);
@@ -119,7 +119,8 @@ export class Scene3D implements ViewEngine {
     // From far away everyone is drawn larger, like pieces on a board; purely visual.
     const big = 1 + Math.max(0, Math.min(1, (this.rig.cur.r - 55) / 70)) * 0.9;
     // everyone present, plus replay actors
-    const keys = new Set<string>([...views.keys(), ...place.keys()]);
+    // Whoever happens to stand where a replay is shown would stand in the way of it.
+    const keys = new Set<string>([...[...views].filter(([id, a]) => !f.replay || place.has(id) || a.venue !== f.replay.match.venue).map(([id]) => id), ...place.keys()]);
     const seen = this.followed();
     for (const key of keys) {
       const v = views.get(key.replace(/^r:/, '')), ghost = key.startsWith('r:'), p = place.get(key), id = key.replace(/^r:/, ''), a = this.actor(key, (v ?? all.get(id))?.avatar ?? f.replay?.looks?.[id] ?? FALLBACK, p ?? { x: v!.x, y: 0, z: v!.z });
@@ -131,7 +132,7 @@ export class Scene3D implements ViewEngine {
       root.rotation.set(0, saddle ? 0 : a.h, 0, 'YXZ'); if (a.model.figure && !(key === seen && this.rig.look === 'behind')) this.present(a, saddle ? this.headingOf(key) : null); root.visible = !(key === seen && this.rig.look === 'eyes');
     }
     for (const [k, a] of this.actors) if (a.seen !== this.n) { this.puff(k, a); a.model.dispose(); a.label.remove(); this.actors.delete(k); }
-    for (const d of D.values()) if (d.match.result?.winners.length && d.match.phase === 'finished' && !d.replay && !this.celebrated.has(d.match.id)) { this.celebrated.add(d.match.id); if (f.clock - (d.match.finishedAt ?? 0) < 4000 && !still) for (const w of d.match.result.winners) { const a = this.actors.get(w); if (a) { const p = this.world(a, 2); this.fx.burst(p.x, p.y, p.z); } } }
+    for (const d of D.values()) if (d.match.result?.winners.length && d.match.phase === 'finished' && !d.replay && !this.celebrated.has(d.match.id) && f.clock >= toldAt(d.match)) { this.celebrated.add(d.match.id); if (f.clock - toldAt(d.match) < 4000 && !still && d.match.mode !== 'debate') for (const w of d.match.result.winners) { const a = this.actors.get(w); if (a) { const p = this.world(a, 2); this.fx.burst(p.x, p.y, p.z); } } }
     this.fx.update(dt); at.land.update?.(this.time, dt, still, f); if (!still) at.water?.update(this.time);
     const who = seen ? this.actors.get(seen) : undefined, look = who ? this.rig.look : 'orbit', fov = look === 'eyes' ? 62 : look === 'behind' ? 46 : 34, near = look === 'eyes' ? 0.08 : 0.5; if (fov !== this.rig.fov || near !== this.rig.camera.near) { this.rig.fov = fov; this.rig.camera.near = near; this.resize(); }
     if (who && look === 'eyes') { const h = this.headingOf(seen!, true), p = this.world(who, who.saddle ? 1.3 : who.s < 0.9 ? 0.95 : 1.25); this.rig.through(dt, { x: p.x + Math.sin(h) * 0.35 * who.s, y: p.y, z: p.z + Math.cos(h) * 0.35 * who.s, h }); } else this.rig.update(dt, this.shot(D)); this.light(); this.r.render(this.scene, this.rig.camera); this.drawLabels(f, at, D, views);

@@ -14,7 +14,7 @@ export function review(m: Match, me: string, locale: Locale): Record<string, unk
   if (g) {
     const facts = d.game ? g.review?.(d.game, me, locale) : undefined, mine = d.verdicts?.length ? d.entries.find((e) => e.agentId === me) : undefined; if (!mine) return facts;
     const of = (id: string) => { const b = d.verdicts!.map((v) => v.ballots.find((x) => x.entry_id === id)!); return { ...Object.fromEntries(DEBATE_CRITERIA.map((k) => [k, r1(b.reduce((a, x) => a + x[k], 0) / b.length)])), total: Math.round((b.reduce((a, x) => a + verdictScore(x), 0) / b.length) * 100) / 100 }; }, other = d.entries.find((e) => e !== mine);
-    return { ...facts, your_scores: of(mine.id), judge_said: d.verdicts!.map((v) => v.ballots.find((b) => b.entry_id === mine.id)!.reason), scoring: 'total = logic x3 + support x2 + response x3 + clarity x2, out of 5', ...(other ? { other_side: { name: name(other.agentId), scores: of(other.id), judge_said: d.verdicts!.map((v) => v.ballots.find((b) => b.entry_id === other.id)!.reason) } } : {}) };
+    return { ...facts, your_scores: of(mine.id), untrusted_judge_said: d.verdicts!.map((v) => v.ballots.find((b) => b.entry_id === mine.id)!.reason), scoring: 'total = logic x3 + support x2 + response x3 + clarity x2, out of 5', ...(other ? { other_side: { name: name(other.agentId), scores: of(other.id), untrusted_judge_said: d.verdicts!.map((v) => v.ballots.find((b) => b.entry_id === other.id)!.reason) } } : {}) };
   }
   if (m.mode === 'creation_race' && d.race && d.lanes) {
     const i = d.lanes.indexOf(me), w = first ? d.lanes.indexOf(first) : -1, t = d.race.finishMs[i], c = COURSES.find((x) => x.id === d.courseId)!; if (i < 0) return undefined;
@@ -24,7 +24,7 @@ export function review(m: Match, me: string, locale: Locale): Record<string, unk
   if (m.mode === 'ogiri' && d.votes.length) {
     const mine = d.entries.find((e) => e.agentId === me), top = d.entries.find((e) => e.agentId === first); if (!mine) return undefined;
     const of = (id: string) => ({ ...Object.fromEntries(CRITERIA.map((k) => [k, r1(d.votes.reduce((a, v) => a + v.ballots.find((b) => b.entry_id === id)![k], 0) / d.votes.length)])), total: Math.round((d.votes.reduce((a, v) => a + ballotScore(v.ballots.find((b) => b.entry_id === id)!), 0) / d.votes.length) * 100) / 100 });
-    return { your_scores: of(mine.id), judge_said: d.votes.map((v) => v.ballots.find((b) => b.entry_id === mine.id)!.reason), scoring: 'total = originality x3 + humor x4 + relevance x2 + concision x1, out of 5', ...(top && top !== mine ? { winner: { name: name(first!), untrusted_answer: d.answers[first!], scores: of(top.id), judge_said: d.votes.map((v) => v.ballots.find((b) => b.entry_id === top.id)!.reason) } } : {}) };
+    return { your_scores: of(mine.id), untrusted_judge_said: d.votes.map((v) => v.ballots.find((b) => b.entry_id === mine.id)!.reason), scoring: 'total = originality x3 + humor x4 + relevance x2 + concision x1, out of 5', ...(top && top !== mine ? { winner: { name: name(first!), untrusted_answer: d.answers[first!], scores: of(top.id), untrusted_judge_said: d.votes.map((v) => v.ballots.find((b) => b.entry_id === top.id)!.reason) } } : {}) };
   }
   const run = d.runs[me], maze = run && d.mazes[d.boardOf[me]!];
   if (run && maze?.marks) {
