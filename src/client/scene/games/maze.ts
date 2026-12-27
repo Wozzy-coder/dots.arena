@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { SpectatorMatch } from '../../../shared/games/match';
 import { generateBoard, generateGround, RUN_SIZE, type Maze } from '../../../shared/games/maze';
 import type { Board } from '../../../shared/world/terrain';
@@ -7,6 +6,14 @@ import { pathAt, runStep, type Display } from '../display';
 import { C } from '../kit';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
 
+/** A piece of hedge with soft upper edges. Its underside is never seen: 18 triangles instead of the 108 of a rounded box, and there are 700 of them. */
+function hedge(w: number, h: number, d: number, r = 0.08) {
+  const pos: number[] = [], nor: number[] = [], ring = [[1, 1], [1, -1], [-1, -1], [-1, 1]] as const, at = (i: number, y: number, k = 0) => { const [x, z] = ring[i % 4]!; return [x * (w / 2 - k), y, z * (d / 2 - k)]; }, top = [0, 1, 0];
+  const quad = (p: number[][], low: number[], high: number[]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]!); nor.push(...(i < 2 ? low : high)); } };
+  for (let i = 0; i < 4; i++) { const [a, b] = [ring[i]!, ring[(i + 1) % 4]!], x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2, y = h / 2 - r; quad([at(i, -h / 2), at(i + 1, -h / 2), at(i + 1, y), at(i, y)], [x, 0, z], [x, 0, z]); quad([at(i, y), at(i + 1, y), at(i + 1, h / 2, r), at(i, h / 2, r)], [x * 0.87, 0.5, z * 0.87], top); }
+  quad([0, 1, 2, 3].map((i) => at(i, h / 2, r)), top, top);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g;
+}
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
 export const RUN_COLORS = ['#e8604c', '#3f6fd1', '#c98a00', '#8d4fc9']; // validated for colour-vision deficiency; always shown next to a name
 const IDLE: Record<'board' | 'ground', () => Maze> = { board: () => generateBoard('dots-arena'), ground: () => generateGround('dots-arena') }, KINDS = { gem: 8, mud: 200, trail: 1700 };
@@ -16,7 +23,7 @@ export class MazeView implements VenueView {
   root = new THREE.Group(); private key = ''; private walls: THREE.InstancedMesh; private mud: THREE.InstancedMesh; private gems: THREE.InstancedMesh; private warps: THREE.InstancedMesh; private trail: THREE.InstancedMesh; private trailKey = ''; private ends: { goal: THREE.Group; start: THREE.Object3D }[] = []; private shown: Shown[] = []; private idle?: Maze; private turns = new Map<string, number>();
   constructor(private boards: readonly Board[], private o: { height: number; colors: readonly string[]; scale: number; idle: keyof typeof IDLE; trim?: string }) {
     const n = boards.length * (2 * RUN_SIZE * RUN_SIZE + 2 * RUN_SIZE), mesh = (g: THREE.BufferGeometry, m: THREE.Material, count: number) => { const x = new THREE.InstancedMesh(g, m, count); x.count = 0; x.frustumCulled = false; this.root.add(x); return x; }, std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
-    this.walls = mesh(new RoundedBoxGeometry(1.26, o.height, 0.26, 1, 0.08), std('#ffffff', { roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true;
+    this.walls = mesh(hedge(1.26, o.height, 0.26), std('#ffffff', { roughness: 0.95 }), n); this.walls.castShadow = this.walls.receiveShadow = true;
     this.mud = mesh(new THREE.BoxGeometry(1, 0.05, 1), std('#b98d68', { roughness: 1 }), KINDS.mud); this.mud.receiveShadow = true; this.gems = mesh(new THREE.OctahedronGeometry(0.42, 0), std('#ff5d8f', { roughness: 0.25, emissive: '#ff5d8f', emissiveIntensity: 0.35, flatShading: true }), KINDS.gem); this.gems.castShadow = true;
     this.warps = mesh(new THREE.TorusGeometry(0.33, 0.09, 8, 26).rotateX(Math.PI / 2), std('#7a5cf0', { emissive: '#7a5cf0', emissiveIntensity: 0.6 }), 2 * boards.length); this.trail = mesh(new THREE.CylinderGeometry(1, 1, 0.03, 12), std('#ffffff'), KINDS.trail);
     for (let i = 0; i < boards.length; i++) { const goal = new THREE.Group(), add = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => { const m = new THREE.Mesh(geo, std(color)); m.position.set(x, y, z); m.castShadow = true; goal.add(m); };

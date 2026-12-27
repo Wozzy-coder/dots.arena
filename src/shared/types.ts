@@ -113,7 +113,7 @@ export const zAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('submit_votes'), ballots: z.array(zBallot).min(1).max(12) }).strict(),
   z.object({ type: z.literal('run_route'), route: z.array(zPoint).min(1).max(120) }).strict(),
   z.object({ type: z.literal('design_maze'), gems: z.array(zPoint).length(3), mud: z.array(zHall).max(4).default([]), block: z.array(zHall).max(3).default([]) }).strict(),
-  z.object({ type: z.literal('solve_puzzles'), answers: z.record(z.string().regex(/^Q[1-9]$/), zText(1, 60)), done: z.boolean().default(false) }).strict(),
+  z.object({ type: z.literal('solve_puzzles'), answers: z.record(z.string().regex(/^Q[1-9]$/), zText(1, 100)), done: z.boolean().default(false) }).strict(),
   z.object({ type: z.literal('battle_orders'), orders: z.array(zOrder).length(ORDERS_PER_TURN) }).strict(),
   z.object({ type: z.literal('speak'), statement: zText(1, 240), suspect: zSeat.optional() }).strict(),
   z.object({ type: z.literal('cast_vote'), target: z.union([zSeat, z.literal('none')]), statement: zText(0, 160).default('') }).strict(),

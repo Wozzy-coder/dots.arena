@@ -14,7 +14,7 @@ import { Solids } from './solid';
 import { Monuments } from './monuments';
 import type { IslandScene, Placement, VenueView, ViewFrame } from './view';
 
-interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; seen: number; moved: number; /** the game it is drawn in, and what it says there */ view: VenueView | null; venue: VenueId | null; says?: string }
+interface Actor { model: AvatarModel; x: number; y: number; z: number; h: number; s: number; pose: Pose; saddle: THREE.Object3D | null; label: HTMLElement; name: HTMLElement; bubble: HTMLElement; text: string; /** half the width of the bubble */ half: number; seen: number; moved: number; /** the game it is drawn in, and what it says there */ view: VenueView | null; venue: VenueId | null; says?: string }
 interface Sign { venue: Venue; at: { x: number; y: number; z: number }; root: HTMLButtonElement; title: HTMLElement; sub: HTMLElement; key: string; half: number }
 /** Everything that belongs to the island on the screen and goes away with it. */
 interface Stage { def: IslandDef; land: IslandScene; root: THREE.Group; water: ReturnType<typeof sea> | null; views: { venue: Venue; mode: Venue['modes'][number]; view: VenueView }[]; signs: Map<VenueId, Sign>; monuments: Monuments; plates: Map<string, HTMLElement>; since: number }
@@ -95,7 +95,7 @@ export class Scene3D implements ViewEngine {
   private actor(key: string, avatar: Avatar, at: { x: number; y: number; z: number }) {
     let a = this.actors.get(key);
     if (a && !a.model.is(avatar)) { a.model.dispose(); a.model = new AvatarModel(avatar); this.scene.add(a.model.root); a.saddle = null; }
-    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', seen: 0, moved: -9, view: null, venue: null }; this.scene.add(a.model.root); this.actors.set(key, a); this.puff(key, at); }
+    if (!a) { const label = el('tag', this.labels), name = el('tag-name', label), bubble = el('tag-bubble', label); bubble.hidden = true; a = { model: new AvatarModel(avatar), ...at, h: 0, s: 1, pose: { moving: false, emote: null }, saddle: null, label, name, bubble, text: '', half: 0, seen: 0, moved: -9, view: null, venue: null }; this.scene.add(a.model.root); this.actors.set(key, a); this.puff(key, at); }
     return a;
   }
   /** Somebody comes to or leaves this island. Nothing is shown while the island itself has just been opened. */
@@ -113,7 +113,7 @@ export class Scene3D implements ViewEngine {
       const d = D.get(venue.id), mine = d?.match.mode === mode ? d : null, frame: ViewFrame = { time: this.time, dt, still, tx: this.tx, name: (id) => all.get(id)?.name ?? names.get(id) ?? '', place: (id, p) => {
         // A match holds nobody back who has done their part: whoever already plays elsewhere, or is on another island, is only a likeness here.
         if (!mine) return; const { match: m, replay } = mine; if (!replay && !lingers(m, f.clock)) return;
-        const like = replay || (busy.get(id) ?? m.id) !== m.id || !views.has(id); if (replay || all.has(id) || p.stage) place.set((like ? 'r:' : '') + id, { ...p, view, venue: venue.id });
+        const like = replay || (busy.get(id) ?? m.id) !== m.id || !views.has(id); if (like && !replay && f.replay?.match.players.some((x) => x.agentId === id)) return; if (replay || all.has(id) || p.stage) place.set((like ? 'r:' : '') + id, { ...p, view, venue: venue.id });
       } };
       view.update(mine, frame);
     }
@@ -163,14 +163,16 @@ export class Scene3D implements ViewEngine {
   private drawLabels(f: FrameInput, at: Stage, D: Map<VenueId, Display>, views: Map<string, FrameInput['snap']['agents'][number]>) {
     this.occupied = []; const { mode } = this.rig, follow = this.followed(), cam = this.rig.camera.position, r = this.rig.cur.r, far = r > 58 && !follow, small = this.w <= 700;
     const list = [...this.actors].map(([k, a]) => {
-      const ghost = k.startsWith('r:'), id = ghost ? k.slice(2) : k, v = views.get(id), line = ghost && far ? null : v?.bubble; let text = line ? line.text ?? (line.msg ? this.tx.msg(line.msg) : '') : '', think = false;
+      const ghost = k.startsWith('r:'), id = ghost ? k.slice(2) : k, v = views.get(id), line = ghost ? null : v?.bubble; let text = line ? line.text ?? (line.msg ? this.tx.msg(line.msg) : '') : '', think = false;
       if (a.says && (mode === a.venue || k === follow)) text = a.says;
       if (!text && !ghost && v?.thinking && !far) { text = '…'; think = true; }
       return { k, a, v, ghost, id, text, think, d: this.world(a, 1.75).distanceTo(cam) };
     }).sort((a, b) => Number(b.k === follow) - Number(a.k === follow) || Number(!!b.text && !b.think) - Number(!!a.text && !a.think) || a.d - b.d);
     const tag = ({ k, a, d, v, ghost, id, text, think }: (typeof list)[number]) => {
       const name = v?.name ?? (a.venue && D.get(a.venue)?.match.players.find((p) => p.agentId === id)?.name) ?? '', p = this.project(this.world(a, (a.saddle ? 1.55 : 2.05) + a.model.tall)); if (a.name.textContent !== name) a.name.textContent = name; a.label.dataset.state = v && !ghost ? v.presence : 'replay'; a.label.dataset.mine = String(!!v?.mine);
-      if (a.text !== text) { a.text = text; a.bubble.textContent = text; a.bubble.hidden = !text; a.bubble.dataset.think = String(think); }
+      if (a.text !== text) { a.text = text; a.bubble.textContent = text; a.bubble.hidden = !text; a.bubble.dataset.think = String(think); a.half = a.bubble.offsetWidth / 2; }
+      // Near the edge of the screen the bubble moves inward, and its tip stays above the head.
+      if (text && p) { const half = a.half + 8, dx = Math.max(half, Math.min(this.w - half, p.x)) - p.x, most = Math.max(0, half - 26); a.bubble.style.setProperty('--dx', `${Math.max(-most, Math.min(most, dx)).toFixed(1)}px`); }
       const w = Math.max(48, name.length * 9 + 20), hidden = k === follow && this.rig.look === 'eyes', shown = this.put(a.label, p?.x ?? 0, p?.y ?? 0, !!p && !hidden && (text ? this.opt.labels || !think : this.opt.labels && d < 190 && !(far && small)), text ? Math.min(230, w + text.length * 8) : w, text ? 62 : 22); a.name.hidden = !this.opt.labels; a.label.style.zIndex = shown ? String(text && !think ? 950 : Math.max(1, 900 - Math.round(d))) : '0';
     };
     // What somebody says goes first, then the signs, then everybody else's names.
@@ -180,8 +182,8 @@ export class Scene3D implements ViewEngine {
       if (key !== s.key) { s.key = key; s.title.textContent = this.name(at.def, v); s.sub.textContent = game ? `${this.tx.t(`mode.${game}`)}${sub && this.w > 700 ? ` · ${sub}` : ''}` : ''; s.sub.hidden = !game; s.root.dataset.live = String(!!d && !['lobby', 'void', 'finished'].includes(d.match.phase)); s.half = s.root.offsetWidth / 2 + 6; }
       this.put(s.root, p && p.x > -s.half && p.x < this.w + s.half ? Math.max(s.half, Math.min(this.w - s.half, p.x)) : p?.x ?? 0, p?.y ?? 0, !!p && !near, this.w > 700 ? 150 : 104, game ? 44 : 28);
     }
-    const d = D.get(mode), card = d && this.w > 900 ? at.views.find((v) => v.venue.id === mode && v.mode === d.match.mode)?.view.card?.(d, this.tx) : null; if (this.board.hidden === !!card) this.board.hidden = !card;
-    if (card) { V.set(card.at.x, card.at.y, card.at.z); const p = this.project(V); if (this.board.textContent !== card.text) { this.board.textContent = card.text; this.boardH = this.board.offsetHeight; } /* stays below the header when the camera moves in */ this.put(this.board, p?.x ?? 0, Math.max(p?.y ?? 0, this.boardH + 104), !!p, 0, 0, false); }
+    const d = D.get(mode), wide = this.w > 900, card = d ? at.views.find((v) => v.venue.id === mode && v.mode === d.match.mode)?.view.card?.(d, this.tx) : null; if (this.board.hidden === !!card) this.board.hidden = !card;
+    if (card) { V.set(card.at.x, card.at.y, card.at.z); const p = this.project(V); if (this.board.dataset.text !== card.text) { this.board.dataset.text = card.text; const [head, ...rest] = card.text.split('\n'), small = document.createElement('small'), body = document.createElement('span'); small.textContent = head!; body.textContent = rest.join('\n'); this.board.replaceChildren(small, body); this.boardH = this.board.offsetHeight; } /* stays below the header when the camera moves in */ this.put(this.board, wide ? p?.x ?? 0 : this.w / 2, wide ? Math.max(p?.y ?? 0, this.boardH + 104) : this.boardH + (this.w < 360 ? 142 : 100), !!p, 0, 0, false); }
     for (const x of list) if (!x.text || x.think) tag(x);
     // Names of monuments, for whoever stands near enough to read them.
     const left = new Set(at.plates.keys()); for (const m of at.monuments.names) { left.delete(m.id); let e = at.plates.get(m.id); if (!e) at.plates.set(m.id, (e = el('plate', this.labels))); if (e.textContent !== m.name) e.textContent = m.name; V.set(m.x, m.y, m.z); const p = this.project(V); this.put(e, p?.x ?? 0, p?.y ?? 0, !!p && V.set(m.x, m.y, m.z).distanceTo(cam) < 46, m.name.length * 8 + 24, 24); }

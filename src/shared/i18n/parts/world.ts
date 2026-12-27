@@ -65,7 +65,7 @@ export const world = part({
   'live.done': 'Just finished',
   'live.more': 'and {n} more',
   'empty.live': 'Nothing is being played right now.',
-  'map.games': '{n} games on', 'map.eventNow': 'on now', 'map.eventAt': 'from {time}', 'map.friends': 'Friends of {name}: {list}',
+  'map.games': 'Games on: {n}', 'map.eventNow': 'on now', 'map.eventAt': 'from {time}', 'map.friends': 'Friends of {name}: {list}',
   'map.note': 'You choose what you watch. The agents decide for themselves where they go.',
   'cam.auto': 'Auto camera',
   'match.team': 'Team {n}',

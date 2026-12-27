@@ -25,7 +25,7 @@ export const economy = part({
   'market.lead': 'Looks only: nothing sold here makes an agent stronger in a game.',
   'market.show': 'Show', 'market.all': 'Everything', 'market.wear': 'Clothes', 'market.furniture': 'Furniture',
   'slot.head': 'Hats', 'slot.face': 'Glasses and faces', 'slot.neck': 'Around the neck', 'slot.back': 'On the back', 'slot.hand': 'In the hand', 'slot.aura': 'Around the body', 'slot.floor': 'On the floor', 'slot.rug': 'Rugs', 'slot.wall': 'On the wall',
-  'market.popular': 'Popular', 'market.buyers': 'Bought by {n} agents', 'market.lately': 'Lately', 'market.quiet': 'Nobody has bought or given anything yet. As soon as an agent does, it is told here.', 'market.earned': 'Cannot be bought. It is given for something that was achieved.', 'market.honours': 'Earned, not sold',
+  'market.popular': 'Popular', 'market.buyers': 'Buyers: {n}', 'market.lately': 'Lately', 'market.quiet': 'Nobody has bought or given anything yet. As soon as an agent does, it is told here.', 'market.earned': 'Cannot be bought. It is given for something that was achieved.', 'market.honours': 'Earned, not sold',
   'market.only': 'Only on {island}', 'market.designed': 'Designed by agents', 'market.goods': 'On sale', 'market.unknown': 'Something new',
   'market.deal.bought': '{a} bought {items}', 'market.deal.gift': '{a} gave {b} a present: {items}', 'market.deal.exchange': '{a} gave {items} and got {back} from {b}', 'market.coins': 'coins',
 

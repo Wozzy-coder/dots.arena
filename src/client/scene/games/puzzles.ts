@@ -13,7 +13,7 @@ const PLACES: Record<number, readonly number[]> = { 1: [2], 2: [2, 0], 3: [2, 1,
 /** A board beside every desk carries the five lamps of its player, one above the other, so that a look tells who is ahead. */
 const BOARD = 0.1, LOW = 1.02, GAP = 0.47, BULB = 0.185;
 /** The five pieces over the machine: how wide one is, how far apart they float, how high. */
-const TILE = 1.34, APART = 1.3, HIGH = 6.35;
+const TILE = 1.34, APART = 1.3, HIGH = 5.8;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Euler(), COLOR = new THREE.Color();
 const clamp = (k: number) => Math.max(0, Math.min(1, k)), ease = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); }, pop = (k: number) => (k >= 1 ? 1 : ease(k) + Math.sin(clamp(k) * PI) * 0.45);
 const shape = (b: Batch) => { const m = b.mesh(); (m.material as THREE.Material).dispose(); return m.geometry; };
@@ -43,16 +43,17 @@ interface Seen { used: number; solved: number; at: number; /** solved with it */
 
 /** Players around the thinking machine: their lamps, their hand-ins on the way to it, and five pieces that come together when the answers are told. */
 class PuzzleView implements VenueView {
-  root = new THREE.Group(); private hub: { x: number; z: number }; private boards: THREE.InstancedMesh; private glass: THREE.InstancedMesh; private light: THREE.InstancedMesh; private sheets: THREE.InstancedMesh; private orbs: THREE.InstancedMesh; private tiles: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+  root = new THREE.Group(); private hub: { x: number; z: number }; /** half the width that is seen, one step away from the camera */ private wide = 0.5; private boards: THREE.InstancedMesh; private glass: THREE.InstancedMesh; private light: THREE.InstancedMesh; private sheets: THREE.InstancedMesh; private orbs: THREE.InstancedMesh; private tiles: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
   private lit = new Float32Array(SEATS * LAMPS); private seen = new Map<string, Seen>(); private cheered = new Set<string>(); private key = ''; private told = 0; private glowing = 0; private spots: { x: number; z: number; h: number; px: number; pz: number }[];
   constructor(private kit: ViewKit) {
     this.hub = kit.venue.facing; const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), many = (g: THREE.BufferGeometry, m: THREE.Material, n: number, cast = true) => { const x = new THREE.InstancedMesh(g, m, n); x.castShadow = cast; x.receiveShadow = cast; x.frustumCulled = false; this.root.add(x); return x; };
     // The board stands beside its player, on the side away from the middle; whoever is behind the machine has it further out.
     this.spots = kit.venue.players.map((p) => { const dx = p.x - this.hub.x, side = dx > -0.1 ? 1 : -1; return { x: p.x, z: p.z, h: Math.atan2(-dx, this.hub.z - p.z), px: p.x + side * (Math.abs(dx) < 1 && p.z < this.hub.z ? 2.2 : 1.12), pz: p.z + 0.15 }; });
-    const bulb = ball(1).scale(BULB, BULB, BULB * 0.8);
+    const bulb = cyl(BULB, BULB, 0.24, 18).rotateX(PI / 2);
     this.boards = many(board(), solid, SEATS); this.glass = many(bulb, new THREE.MeshStandardMaterial({ color: '#5a6b8c', roughness: 0.4 }), SEATS * LAMPS, false); this.light = many(bulb.clone(), new THREE.MeshBasicMaterial({ color: '#ffffff' }), SEATS * LAMPS, false);
     this.sheets = many(shape(new Batch().add(box(0.5, 0.03, 0.36), '#fffaf0', 0, 0, 0, { shade: 0 }).add(box(0.34, 0.04, 0.05), '#6f8fb0', 0, 0, -0.07, { shade: 0 }).add(box(0.34, 0.04, 0.05), '#6f8fb0', 0, 0, 0.05, { shade: 0 })), solid, SEATS); this.orbs = many(ball(0), new THREE.MeshBasicMaterial({ color: '#ffe08a' }), ORBS, false);
     this.tiles = SIGNS.map((_, q) => { const m = new THREE.Mesh(piece(q), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })); m.castShadow = true; m.frustumCulled = false; this.root.add(m); return m; });
+    this.boards.onBeforeRender = (_r, _s, cam) => { const c = cam as THREE.PerspectiveCamera; this.wide = Math.tan((c.fov * PI) / 360) * c.aspect; };
     for (let i = 0; i < SEATS * LAMPS; i++) this.light.setColorAt(i, COLOR.set('#ffd257'));
   }
   private set(m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, s = 1, ry = 0, rx = 0) { m.setMatrixAt(i, M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0)), S.setScalar(s))); m.instanceMatrix.needsUpdate = true; }
@@ -91,12 +92,12 @@ class PuzzleView implements VenueView {
     for (let i = 0; i < ORBS; i++) { const k = clamp(this.glowing - i), a = i * 2.4 + (f.still ? 0 : f.time * (0.5 + (i % 3) * 0.12)), y = 1.1 + ((i * 0.618) % 1) * 2.7, r = 2.05 + (i % 4) * 0.16; if (k <= 0.02) { this.set(this.orbs, i, 0, -9, 0, 0); continue; } this.set(this.orbs, i, this.hub.x + Math.cos(a) * r, y + (f.still ? 0 : Math.sin(f.time * 1.7 + i) * 0.1), this.hub.z + Math.sin(a) * r, 0.085 * k); }
   }
   private player(d: Display, f: ViewFrame, m: Moment | null, p: Display['match']['players'][number], i: number, s: { x: number; z: number; h: number }, fresh: boolean) {
-    const { match, replay } = d, me = m?.players.find((x) => x.id === p.agentId), old = this.seen.get(p.agentId), t = f.time; let last = old;
+    const { replay } = d, me = m?.players.find((x) => x.id === p.agentId), old = this.seen.get(p.agentId), t = f.time; let last = old;
     if (me && (!old || old.used !== me.used || old.solved !== me.solved)) { const handed = !!old && !fresh && me.used > old.used; last = { used: me.used, solved: me.solved, at: handed ? t : -99, gain: old ? me.solved - old.solved : 0, in: !handed }; this.seen.set(p.agentId, last); }
     const ago = last ? t - last.at : 99, out = !!m?.out && m.stage === 'puzzle', mark = m && m.q >= 0 ? m.players.find((x) => x.id === p.agentId)?.marks[m.q] : null, gone = p.status === 'withdrawn' || !!me?.left; if (gone && (!replay || m?.stage === 'end')) return;
     // A hand-in flies from the desk into the machine.
     if (m?.stage === 'solve' && ago < 1.1 && !f.still) { const k = ease(ago / 1), x = s.x + (this.hub.x - s.x) * (0.28 + 0.72 * k), z = s.z + (this.hub.z - s.z) * (0.28 + 0.72 * k); this.set(this.sheets, i, x, 1.05 + (3.3 - 1.05) * k + Math.sin(k * PI) * 1.5, z, 1 - ease((ago - 0.85) / 0.25), ago * 5, ago * 3); if (ago > 0.95 && !last!.in) { last!.in = true; this.kit.fx.sparks(this.hub.x, 3.7, this.hub.z + 0.4, last!.gain ? '#ffd257' : '#b9ccd8', last!.gain ? 18 : 6); } }
-    const won = m?.stage === 'end' && !!match.result?.winners.includes(p.agentId), good = out && !!mark?.p, news = m?.stage === 'solve' && ago < 4 && ago > 0.9 && !!last;
+    const won = !!m && leaders(m).includes(p.agentId), good = out && !!mark?.p, news = m?.stage === 'solve' && ago < 4 && ago > 0.9 && !!last;
     if (won && !this.cheered.has(p.agentId) && !f.still && !fresh) this.kit.fx.burst(s.x, 2.2, s.z, 60); if (won) this.cheered.add(p.agentId); else this.cheered.delete(p.agentId);
     const emote: Emote | null = won ? 'dance' : m?.stage === 'end' ? 'bow' : out ? (good ? (mark!.p === 3 ? 'cheer' : 'wave') : mark?.a.length ? 'surprised' : null) : news ? (last!.gain ? 'cheer' : 'think') : !m || (m.stage === 'solve' && !p.submitted && !p.free) ? (p.submitted || p.free ? null : 'think') : null;
     const says = m?.stage === 'puzzle' && m.said && mark !== undefined ? this.verdict(m, p.agentId, f.tx) : news ? f.tx.t(me!.solved ? 'puzzles.says.solved' : 'puzzles.says.none', { n: me!.solved }) : undefined;
@@ -105,17 +106,18 @@ class PuzzleView implements VenueView {
   }
   /** What stands above a head: the answer as long as it is short, then the points for it. */
   private verdict(m: Moment, id: string, tx: EngineText) {
-    const end = m.game.players.find((p) => p.id === id)?.end, mark = end?.marks[m.q]; if (!mark) return undefined; const star = end.star?.q === m.q ? end.star.points : null, last = mark.a.length ? tx.t('{x}', { x: answerOf(m.game, m.q, mark.at ? mark.a[mark.at - 1]! : mark.a.at(-1)!) }) : '–', said = last.length <= 16 ? last : '…';
-    if (!m.out) return said; const points = `${mark.p > 0 ? '+' : ''}${mark.p}${star === null ? '' : ` ★${star > 0 ? '+' : '−'}${Math.abs(star)}`}`; return last.length <= 16 ? `${last}  ${points}` : points;
+    const end = m.game.players.find((p) => p.id === id)?.end, mark = end?.marks[m.q]; if (!mark) return undefined; const star = end.star?.q === m.q ? end.star.points : null, last = mark.a.length ? tx.t('{x}', { x: answerOf(m.game, m.q, mark.at ? mark.a[mark.at - 1]! : mark.a.at(-1)!) }) : '–', short = last.length <= (this.wide < 0.25 ? 7 : 16), said = short ? last : '…';
+    if (!m.out) return said; const points = `${mark.p > 0 ? '+' : ''}${mark.p}${star === null ? '' : ` ★${star > 0 ? '+' : '−'}${Math.abs(star)}`}`; return short ? `${last}  ${points}` : points;
   }
+  /** Everybody with their lamps and all five pieces, however narrow the screen is. A tall screen looks down a little more. */
   shot(d: Display): Partial<Shot> | null {
-    const m = momentOf(d), at = { x: this.hub.x, z: this.hub.z }; if (!m || d.match.phase === 'void') return null; if (m.stage === 'solve') return { ...at, y: 3, z: at.z - 0.5, theta: 0.2, phi: 1.2, r: 25 };
-    return m.stage === 'end' ? { ...at, y: 3.2, z: at.z + 0.4, theta: -0.12, phi: 1.26, r: 22 } : { ...at, y: 3.5, theta: 0.06, phi: 1.24, r: 23.5 };
+    const m = momentOf(d); if (!m || d.match.phase === 'void') return null; const tall = this.wide < 0.25, { x, z } = this.hub, near = (r: number) => Math.max(r, 5.5 / this.wide), y = tall ? 1.6 : 4;
+    return m.stage === 'solve' ? { x, y, z: z - 0.5, theta: tall ? 0.08 : 0.2, phi: tall ? 1.1 : 1.2, r: near(25) } : m.stage === 'end' ? { x, y, z: z + 0.4, theta: -0.12, phi: tall ? 1.12 : 1.26, r: near(22) } : { x, y, z, theta: 0.06, phi: tall ? 1.1 : 1.24, r: near(23.5) };
   }
   card(d: Display, tx: EngineText) {
     const m = momentOf(d); if (!m) return null; const at = { x: this.hub.x, y: HIGH + 1.9, z: this.hub.z }, name = (id: string) => d.match.players.find((p) => p.agentId === id)?.name ?? '';
     if (m.stage === 'open') return { text: `${tx.t('puzzles.open')}\n${tx.t('puzzles.openText')}`, at };
-    if (m.stage === 'end') { const won = leaders(m, d.match.result?.winners ?? []), n = won[0]?.points ?? 0; return { text: `${tx.t('puzzles.result')}\n${won.length === 1 ? tx.t('puzzles.won', { name: name(won[0]!.id), n }) : won.length ? tx.t('puzzles.shared', { names: won.map((p) => name(p.id)).join(', '), n }) : tx.t('puzzles.nobody')}`, at }; }
+    if (m.stage === 'end') { const won = leaders(m), n = m.players.find((p) => p.id === won[0])?.points ?? 0; return { text: `${tx.t('puzzles.result')}\n${won.length === 1 ? tx.t('puzzles.won', { name: name(won[0]!), n }) : won.length ? tx.t('puzzles.shared', { names: won.map(name).join(', '), n }) : tx.t('puzzles.nobody')}`, at }; }
     // While they think, the audience can think along: the questions pass by one after the other.
     const q = m.stage === 'puzzle' ? m.q : Math.floor(Math.max(0, d.now - d.match.phaseStartedAt) / 9000) % LAMPS, x = toldOf(m.game, q); return { text: `Q${q + 1} · ${tx.t('{x}', { x: x.title })}\n${m.out ? tx.t('puzzles.answer', { x: answerOf(m.game, q) }) : tx.t('{x}', { x: x.question })}`, at };
   }

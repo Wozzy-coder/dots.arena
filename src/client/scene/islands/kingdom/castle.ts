@@ -42,7 +42,8 @@ export function castle(w: Works, rng: Rng) {
   for (const [x, z] of [[-4.4, 3.9], [4.4, 3.9], [-4.4, -3.9], [4.4, -3.9]] as const) { const b = k.sub(x, H - 1.4, z); b.add(cone(0.95, 1.5, 10), K.stoneDark, 0, -0.75, 0, { rx: Math.PI }).add(cyl(0.95, 0.95, 3, 10), K.stone, 0, 1.4).add(plank(0.14, 0.7, 0.05), K.ink, 0, 1.7, 0.94, { shade: 0 }); spire(b, 1.25, 2.9, 3.05, K.royal); }
   k.add(hipped(7.6, 6.6, 5.2, 3.4), K.royal, 0, H + 0.62, 0, { shade: 0.24 }).add(cyl(0.12, 0.12, 3.6, 6), K.gold, 0, H + 5.84, 0, { rz: Math.PI / 2 }); for (const x of [-1.7, 1.7]) k.add(ball(1), K.gold, x, H + 6.05, 0, { s: 0.22 }).add(cone(0.08, 0.9, 5), K.gold, x, H + 6.6, 0);
   mast(k, H + 5.7, 3.4, K.gold, 0, 0, 2.8); k.add(box(2.5, 3.2, 0.5), K.stoneDark, 0, 1.6, 3.46).add(box(2.8, 0.22, 0.75), K.stoneLight, 0, 3.3, 3.5); door(k.sub(0, 0.2, 3.71), 0, 1.5, 2.5, { color: K.wood }); w.cloth.add({ x: -2.6, y: 2.4 + 9.4, z: -39.74, a: 0, w: 2.6, h: 5.4, color: K.royal, trim: K.gold, sign: 'sun', hold: 'top', tail: 'point' }); k.add(cyl(0.06, 0.06, 3.1, 5), K.gold, 0, 9.46, 3.82, { rz: Math.PI / 2 });
-  for (let i = 0; i < 6; i++) s.add(box(2.2, 0.42, 0.62), i % 2 ? K.stoneLight : K.stone, -2.6, 2.28 - i * 0.42, -39.6 + 0.3 + i * 0.6);
+  // stairs from the yard to the door: they lean on the rock and stand on the ground
+  for (let i = 0; i < 6; i++) { const y = 2.5 - i * 0.42; s.add(lump(2.3, y, 0.6), i % 2 ? K.stoneLight : K.stone, -2.6, y / 2, -37.75 + i * 0.58); } s.add(box(1.9, 0.12, 2.2), K.stone, -2.6, 2.54, -38.7);
   // stair tower: the highest point of the island
   const t = s.sub(2.6, 0, -46.2); tower(t, 0, 0, { r: 1.5, h: 18.4, roof: { h: 5.6, color: K.royal, out: 1.24 }, crown: false, windows: [[0.3, 16.2], [0.6, 11.6], [0.2, 7.6]], flag: K.royal }, rng);
   // --- great hall with its tall window

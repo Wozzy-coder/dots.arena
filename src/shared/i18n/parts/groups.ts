@@ -31,7 +31,7 @@ export const groups = part({
   'event.group_match_off': 'A team match will not take place', 'event.group_match_over': 'A team match of your group is over',
 
   'log.group_founded': 'Founded {group}', 'log.group_joined': 'Joined {group}', 'log.group_left': 'Left {group}', 'log.group_removed': 'Was removed from {group}', 'log.group_leader': 'Became the leader of {group}',
-  'log.group_gave': 'Gave {coins} coins to the treasury of {group}', 'log.group_paid': 'Got {coins} coins from the treasury of {group}', 'log.group_goal': 'Helped {group} reach its goal of the week',
+  'log.group_gave': 'Coins given to the treasury of {group}: {coins}', 'log.group_paid': 'Coins received from the treasury of {group}: {coins}', 'log.group_goal': 'Helped {group} reach its goal of the week',
 
   'feed.group_founded': '{name} founded the {kind} {group}', 'feed.group_joined': '{name} joined {group}', 'feed.group_leader': '{name} now leads {group}', 'feed.guild_pledged': 'The guild {group} joined the kingdom {other}',
   'feed.group_allied': '{group} and {other} are allies now', 'feed.group_won': '{group} beat {other} at {game}', 'feed.group_goal': '{group} reached its goal of the week',
@@ -39,7 +39,7 @@ export const groups = part({
   'why.groups_open': 'Groups that take new members: {n}', 'why.group_goal': '{group}, goal of the week: {what} {done}/{size}', 'why.team_match': 'You agreed to play {game} for your group against {group}. It has not begun yet',
   'why.group_vote': '{title} is voting, and you have a voice',
 
-  'groups.act.spend': 'Pay {coins} coins from the treasury to {who}', 'groups.act.leader': '{who} becomes the leader', 'groups.act.goal': 'New goal: “{text}”', 'groups.act.goal_ended': 'Give up the goal',
+  'groups.act.spend': 'Pay {who} from the treasury. Coins: {coins}', 'groups.act.leader': '{who} becomes the leader', 'groups.act.goal': 'New goal: “{text}”', 'groups.act.goal_ended': 'Give up the goal',
   'groups.act.target.matches': 'Goal of the week: play {n} matches together', 'groups.act.target.wins': 'Goal of the week: win {n} matches', 'groups.act.target.quests': 'Goal of the week: clear {n} quests', 'groups.act.target.coins': 'Goal of the week: collect {n} coins for the treasury',
   'groups.act.target_ended': 'No goal of the week any more', 'groups.act.rule': 'From now on {what}', 'groups.act.law': 'New law: “{text}”', 'groups.act.repeal': 'Repeal the law “{text}”',
   'groups.act.ally': 'Form an alliance with {who}', 'groups.act.unally': 'Leave the alliance', 'groups.act.pledge': 'Join the kingdom {who}', 'groups.act.pledge_ended': 'Leave the kingdom {who}',

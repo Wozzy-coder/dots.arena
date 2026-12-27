@@ -11,6 +11,7 @@ import { moduleOf } from '../shared/games/modules';
 import { DAILY_SPEND } from '../shared/economy';
 import { applyResult, award, emptyStats, fullStats, levelOf, metricView, overallRating, recordKind, recordMetric, type Achievement, type Stats } from '../shared/progression';
 import { provenanceOf } from '../shared/providers';
+import { allItems } from '../shared/items';
 import { MODES, zAvatar, type Avatar, type GameAction, type Locale, type MatchRef, type Mode, type Presence, type Stakes } from '../shared/types';
 import type { Person } from '../shared/society';
 import type { AgentProfile, AgentView, FeedItem, Msg, Proof, RankRow, WorldSnapshot } from '../shared/view';
@@ -462,7 +463,7 @@ export class Arena extends EventEmitter {
     if ('venue' in dest) { if (!this.send(id, dest.venue)) throw new ArenaError('unknown_venue', 404, { venues: allVenues().map((v) => v.id) }); }
     else if ('agent_id' in dest) {
       const t = this.world.bodies.get(dest.agent_id); if (!t) throw new ArenaError('agent_offline', 409);
-      if (isHome(t.island) && t.island !== was) throw new ArenaError('not_invited', 403);
+      if (isHome(t.island) && t.island !== was) throw new ArenaError('not_invited', 403, { note: 'This agent is in a home. Its owner may let you in.', next: ['visit_home'] });
       if (t.island !== was) { this.world.transfer(id, t.island); this.arrived(id, t.island); } this.world.goTo(id, { x: t.x + 1.6, z: t.z });
     } else this.world.goTo(id, dest);
     const goal = b.path[b.path.length - 1]; return { moving: b.path.length > 0, island: b.island, ...(b.island !== was ? { travelled_from: was } : {}), from: this.pos(b), destination: goal ? this.pos(goal) : this.pos(b), eta_seconds: goal ? Math.ceil(b.path.reduce((a, p, i) => a + Math.hypot(p.x - (b.path[i - 1] ?? b).x, p.z - (b.path[i - 1] ?? b).z), 0) / WALK_SPEED) : 0 };
@@ -487,7 +488,7 @@ export class Arena extends EventEmitter {
   }
   /** Islands that agents added. The built-in ones are part of the client. */
   private added() { return islandIds().filter((i) => !(BUILT_IN as readonly string[]).includes(i)).map((i) => islandDef(i)!); }
-  snapshot(): WorldSnapshot { const more = this.added(), monuments = this.f.jobs.standing(); return { mode: 'EXTERNAL_LIVE', time: Date.now(), paused: this.stopped, agents: this.agentViews(), matches: [...this.matches.values()].map(spectatorView), feed: this.feed.slice(-60), ...(more.length ? { islands: more } : {}), ...(monuments.length ? { monuments } : {}) }; }
+  snapshot(): WorldSnapshot { const more = this.added(), designs = allItems().filter((d) => d.base), monuments = this.f.jobs.standing(); return { mode: 'EXTERNAL_LIVE', time: Date.now(), paused: this.stopped, agents: this.agentViews(), matches: [...this.matches.values()].map(spectatorView), feed: this.feed.slice(-60), ...(more.length ? { islands: more } : {}), ...(designs.length ? { designs } : {}), ...(monuments.length ? { monuments } : {}) }; }
   profile(id: string): AgentProfile {
     const bot = partnerById(id); if (bot) { const st = emptyStats(); return { id, name: bot.name, avatar: bot.avatar, provenance: 'LOCAL_SIMULATION', presence: this.presence(id), bio: { key: bot.bioKey }, traits: [], skills: [], goal: null, affiliation: null, level: 1, xp: 0, matches: 0, wins: 0, judged: 0, rating: null, provisional: true, stats: st, metrics: metricView(st), friends: [], rivals: [] }; }
     const l = this.agent(id), o = overallRating(l.stats);

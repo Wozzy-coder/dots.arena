@@ -1,9 +1,8 @@
-import type { ReactNode } from 'react';
 import { HAND_INS, LEVELS, type Mark } from '../../../shared/games/puzzles';
 import { KINDS, tell, tellLine } from '../../../shared/games/puzzles-make';
 import type { Msg } from '../../../shared/view';
 import { beatStart } from '../../scene/display';
-import { answerOf, momentOf, puzzleOf, SIGNS, type Moment, type Solver } from '../../scene/games/puzzles-moment';
+import { answerOf, leaders, momentOf, puzzleOf, SIGNS, type Moment, type Solver } from '../../scene/games/puzzles-moment';
 import { useT } from '../../store';
 import { Icon } from '../../ui/icons';
 import { useNames, Who, type Ctx } from '../ctx';
@@ -21,7 +20,7 @@ function Words({ x, q, solved = false }: { x: Moment; q: number; solved?: boolea
   const { t, l } = useT(), p = puzzleOf(x.game, q), told = tell(p, l), kind = KINDS[p.kind], truth = solved ? kind.truth?.(p, p.key) : undefined, why = solved ? kind.why?.(p, p.key) : null;
   return <div className="puzzles-words"><p>{told.story}</p>{told.clues.length > 0 && <ul>{told.clues.map((c, i) => { const ok = truth?.[i]; return <li key={i} data-ok={ok ?? undefined}>{c}{typeof ok === 'boolean' && <em>{t(ok ? 'puzzles.true' : 'puzzles.false')}</em>}</li>; })}</ul>}<p><b>{told.question}</b></p>{solved && <p className="puzzles-answer"><span>{t('puzzles.answer', { x: answerOf(x.game, q) })}</span>{why && <small>{tellLine(p, why, l)}</small>}</p>}</div>;
 }
-const Title = ({ x, q, children }: { x: Moment; q: number; children?: ReactNode }) => { const { t, l } = useT(), p = puzzleOf(x.game, q); return <><Sign q={q} /><b>{Q(q)} {tell(p, l).title}</b><small className="puzzles-level">{t(`puzzles.level.${LEVELS[p.level]}`)}</small>{children}</>; };
+const Title = ({ x, q, answer }: { x: Moment; q: number; answer?: string }) => { const { t, l } = useT(), p = puzzleOf(x.game, q); return <><Sign q={q} /><b>{Q(q)} {tell(p, l).title}{answer && <span>{answer}</span>}</b><small className="puzzles-level">{t(`puzzles.level.${LEVELS[p.level]}`)}</small></>; };
 /** What somebody said to one puzzle: before the answer is out only the first thing, afterwards everything with its mark. */
 function Said({ x, q, m }: { x: Moment; q: number; m: Mark }) {
   const { t, l } = useT(), p = puzzleOf(x.game, q), value = KINDS[p.kind].value?.(p), text = (k: string) => answerOf(x.game, q, k)[l] + (value ? ` (${value(k.split(' '))})` : ''); if (!m.a.length) return <span className="puzzles-said"><i>{t('puzzles.none')}</i></span>;
@@ -53,12 +52,12 @@ function why(x: Moment, a: string, b: string, name: (id: string) => string): Msg
   const gaps = [...p.marks.map((m, q) => ({ q, n: m.p - r.marks[q]!.p })), { q: -1, n: (p.star?.points ?? 0) - (r.star?.points ?? 0) }].sort((u, v) => v.n - u.n), top = gaps[0]!; return top.q < 0 ? { key: 'puzzles.why.star', params: { ...params, n: top.n } } : { key: 'puzzles.why.q', params: { ...params, n: top.n, q: Q(top.q) } };
 }
 function Outcome({ c, x }: { c: Ctx; x: Moment }) {
-  const { t, l } = useT(), { m } = c, { name } = useNames(c), rank = (id: string) => m.result?.ranking.find((r) => r.agentId === id)?.rank ?? null, won = m.result?.winners ?? [], list = [...x.game.players].sort((a, b) => (rank(a.id) ?? 99) - (rank(b.id) ?? 99)), n = list[0]?.end?.points ?? 0, next = list[won.length], reason = won.length === 1 && next && rank(next.id) !== null ? why(x, won[0]!, next.id, name) : null;
+  const { t, l } = useT(), { m } = c, { name } = useNames(c), rank = (id: string) => x.game.players.find((p) => p.id === id)?.end?.place ?? null, won = leaders(x), list = [...x.game.players].sort((a, b) => (rank(a.id) ?? 99) - (rank(b.id) ?? 99)), n = list[0]?.end?.points ?? 0, next = list[won.length], reason = won.length === 1 && next && rank(next.id) !== null ? why(x, won[0]!, next.id, name) : null;
   const cell = (k: Mark, q: number) => <td key={q} data-p={k.a.length ? k.p : undefined}><span className="puzzles-hidden">{t(!k.a.length ? 'puzzles.none' : k.at ? `puzzles.try${k.at}` : 'puzzles.wrong')}: </span>{k.a.length ? k.p : '–'}</td>;
   return <><section className="puzzles-end"><h3>{t('puzzles.result')}</h3><p className="lead"><b>{won.length === 1 ? t('puzzles.won', { name: name(won[0]!), n }) : won.length ? t('puzzles.shared', { names: won.map(name).join(l === 'ja' ? '、' : ', '), n }) : t('puzzles.nobody')}</b>{reason && <><br />{t(reason.key, reason.params)}</>}</p>
     <div className="puzzles-wide"><table><thead><tr><th scope="col"><span className="puzzles-hidden">{t('rank.player')}</span></th>{x.game.puzzles.map((_, q) => <th key={q} scope="col"><Sign q={q} size={24} /><span className="puzzles-hidden">{Q(q)}</span></th>)}<th scope="col"><Icon n="star" size={17} /><span className="puzzles-hidden">{t('review.star')}</span></th><th scope="col">{t('puzzles.total')}</th></tr></thead>
       <tbody>{list.map((p) => p.end && <tr key={p.id} data-won={won.includes(p.id)}><th scope="row"><button type="button" onClick={() => c.onAgent(p.id)}><span className="rank" data-first={rank(p.id) === 1}>{rank(p.id) ?? '–'}</span><b>{name(p.id)}</b></button></th>{p.end.marks.map(cell)}<td>{p.end.star ? plus(p.end.star.points) : ''}</td><td><b>{p.end.points}</b></td></tr>)}</tbody></table></div><p className="hint">{t('puzzles.legend')}</p></section>
-    <section><h3>{t('puzzles.answers')}</h3><div className="puzzles-list">{x.game.puzzles.map((_, q) => <details key={q}><summary><Title x={x} q={q} /><span className="puzzles-short">{answerOf(x.game, q)[l]}</span></summary>
+    <section><h3>{t('puzzles.answers')}</h3><div className="puzzles-list">{x.game.puzzles.map((_, q) => <details key={q}><summary><Title x={x} q={q} answer={answerOf(x.game, q)[l]} /></summary>
       {c.replay && c.seek && <button type="button" className="btn small quiet" onClick={() => c.seek!(beatStart(m, q + 1))}><Icon n="play" size={15} /> {t('puzzles.jump')}</button>}<Words x={x} q={q} solved /><ul className="puzzles-who">{list.map((p) => { const k = p.end!.marks[q]!; return <li key={p.id} data-ok={k.p > 0}><b>{name(p.id)}</b><Said x={x} q={q} m={k} /><span className="puzzles-got">{plus(k.p)}{p.end!.star?.q === q && <Star n={p.end!.star.points} />}</span></li>; })}</ul></details>)}</div></section></>;
 }
 export function Panel(c: Ctx) {

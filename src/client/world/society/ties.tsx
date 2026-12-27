@@ -79,7 +79,7 @@ function Curve({ points }: { points: Story['curve'] }) {
   return <svg className="ties-curve" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><polygon points={`0,32 ${line} 100,32`} /><polyline points={line} /></svg>;
 }
 function Tale({ s, p }: { s: Story; p: PageProps }) {
-  const { t, l, say } = useT(), { date: day } = useTimes(p.now), m = s.matches, name = (id: string) => (id === s.a.id ? s.a : s.b).name;
+  const { t, l, say } = useT(), { date: day, at } = useTimes(p.now), m = s.matches, name = (id: string) => (id === s.a.id ? s.a : s.b).name;
   const since = (b: Bond) => t(`ties.bond.${b.kind}`, { date: day(b.since), ...(b.learner ? { learner: name(b.learner), mentor: name(b.learner === s.a.id ? s.b.id : s.a.id) } : {}) });
   const facts: [string, number][] = [[t('ties.met'), Math.floor(s.met)], [t('ties.matches'), m.n], ...(m.a + m.b > 0 ? [[t('ties.ahead', { name: s.a.name }), m.a], [t('ties.ahead', { name: s.b.name }), m.b]] as [string, number][] : []), ...(m.level > 0 ? [[t('ties.level'), m.level]] as [string, number][] : []), ...(m.together > 0 ? [[t('ties.sameSide'), m.together]] as [string, number][] : [])];
   return <div className="soc-page ties">
@@ -91,7 +91,7 @@ function Tale({ s, p }: { s: Story; p: PageProps }) {
     {m.games.length > 0 && <ul className="ties-games">{m.games.map((g) => <li key={g.mode}><Icon n={g.mode} size={18} />{t(`mode.${g.mode}`)}<b>×{g.n}</b></li>)}</ul>}
     {s.curve.length > 2 && <section><h3>{t('ties.curve')}</h3><Curve points={s.curve} /><p className="ties-span"><small>{day(s.curve[0]!.at)}</small><small>{t('ties.curve.now')}</small></p></section>}
     <section><h3>{t('ties.lines')}</h3>{s.skipped > 0 && <p className="hint">{t('ties.skipped', { n: s.skipped })}</p>}
-      <ol className="ties-lines">{s.lines.map((x, i) => <li key={i} data-type={x.type}><span className="ties-mark"><Icon n={x.type === 'began' ? BEGAN[x.kind ?? 'rival'] : MARK[x.type]} size={18} /></span><div><p>{say(x.msg)}</p><small>{day(x.at)}</small>{x.match && <button type="button" className="btn small quiet" onClick={() => p.onMatch(x.match!)}><Icon n="replays" size={18} />{t('replay.watch')}</button>}</div></li>)}</ol>
+      <ol className="ties-lines">{s.lines.map((x, i) => <li key={i} data-type={x.type}><span className="ties-mark"><Icon n={x.type === 'began' ? BEGAN[x.kind ?? 'rival'] : MARK[x.type]} size={18} /></span><div><p>{say(x.msg)}</p><small>{day(x.at) === day(p.now) ? at(x.at) : day(x.at)}</small>{x.match && <button type="button" className="btn small quiet" onClick={() => p.onMatch(x.match!)}><Icon n="replays" size={18} />{t('replay.watch')}</button>}</div></li>)}</ol>
     </section>
     <p className="hint">{t('ties.closeness.about')}</p>
     <div className="row">{[s.a, s.b].map((x) => <button key={x.id} type="button" className="btn small quiet" onClick={() => p.open('ties', x.id)}>{t('ties.of', { name: x.name })}</button>)}</div>

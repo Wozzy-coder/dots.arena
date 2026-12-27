@@ -44,7 +44,7 @@ export function sea(a: NonNullable<Air['sea']>, coast: Coast = COAST) {
   const m = new THREE.Mesh(new THREE.CircleGeometry(420, 64), mat); m.rotation.x = -Math.PI / 2; m.position.y = -0.62; return { mesh: m, update: (t: number) => { mat.uniforms.t!.value = t; } };
 }
 export function skyDome(a: Air['sky']) {
-  const [x, y, z] = a.sun; return new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
+  const [x, y, z] = a.sun; return new THREE.Mesh(new THREE.SphereGeometry(400, 16, 8), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
     vertexShader: 'varying vec3 p; void main(){ p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `varying vec3 p; ${a.stars ? 'float h2(vec2 q){ return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453); }' : ''} void main(){ vec3 d=normalize(p); float h=d.y; vec3 c=mix(${vec(a.low)},${vec(a.top)},smoothstep(-.02,.42,h)); float s=max(0.,dot(d,normalize(vec3(${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)})))); c+=${vec(a.glow)}*pow(s,24.);
       ${a.stars ? 'vec2 g=vec2(atan(d.z,d.x)*42.,h*70.); vec2 i=floor(g); float r=h2(i); vec2 f=fract(g)-.5; c+=smoothstep(.985,1.,r)*smoothstep(.22,.0,length(f))*smoothstep(.12,.5,h)*.8;' : ''}
@@ -53,7 +53,7 @@ export function skyDome(a: Air['sky']) {
 
 /** A road between two points that bends by `k`, as in IslandDef.paths. */
 export const curve = (a: Vec, b: Vec, bend: number, n = 26) => { const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, dx = b.x - a.x, dz = b.z - a.z; return new THREE.QuadraticBezierCurve(new THREE.Vector2(a.x, a.z), new THREE.Vector2(mx - dz * bend, mz + dx * bend), new THREE.Vector2(b.x, b.z)).getPoints(n).map((p) => ({ x: p.x, z: p.y })); };
-export const disc = (flat: Batch, r: number, y: number, color: string, x = 0, z = 0) => flat.add(circle(r, 64), color, x, y, z, { rx: -Math.PI / 2, shade: 0 });
+export const disc = (flat: Batch, r: number, y: number, color: string, x = 0, z = 0) => flat.add(circle(r, r < 1 ? 16 : r < 4 ? 28 : 64), color, x, y, z, { rx: -Math.PI / 2, shade: 0 });
 export function roads(flat: Batch, def: IslandDef, edge: string, fill: string, width = 3.2) {
   for (const [a, b, k] of def.paths) { const p = curve(a, b, k); flat.add(ribbon(p, width + 0.7, 0.02), edge, 0, 0, 0, { shade: 0 }).add(ribbon(p, width, 0.035), fill, 0, 0, 0, { shade: 0 }); for (const e of [p[0]!, p.at(-1)!]) { disc(flat, width / 2 + 0.35, 0.02, edge, e.x, e.z); disc(flat, width / 2, 0.036, fill, e.x, e.z); } }
 }
@@ -66,7 +66,7 @@ export function raceTrack(flat: Batch, props: Batch, t: Track, c: TrackLook) {
   const oval = (lane: number) => Array.from({ length: 140 }, (_, i) => trackPoint(t, i / 140, lane));
   flat.add(ribbon(oval(2.5), t.width + 1.3, 0.04, true), c.edge, 0, 0, 0, { shade: 0 }).add(ribbon(oval(2.5), t.width + 0.5, 0.055, true), c.ground, 0, 0, 0, { shade: 0 });
   for (const l of [0.6, 1.9, 3.1, 4.4]) flat.add(ribbon(oval(l), 0.05, 0.062, true), c.line, 0, 0, 0, { shade: 0 });
-  for (const lane of [-1.1, 6.1]) { const pts = oval(lane); props.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.filter((_, i) => i % 2 === 0).map((p) => new THREE.Vector3(p.x, 0.86, p.z)), true), 140, 0.075, 6, true), c.rail); pts.forEach((p, i) => { if (i % 4 === 0) props.add(cyl(0.07, 0.07, 0.86, 6), c.rail, p.x, 0.43, p.z); }); }
+  for (const lane of [-1.1, 6.1]) { const pts = oval(lane); props.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.filter((_, i) => i % 2 === 0).map((p) => new THREE.Vector3(p.x, 0.86, p.z)), true), 120, 0.075, 4, true), c.rail); pts.forEach((p, i) => { if (i % 4 === 0) props.add(new THREE.CylinderGeometry(0.07, 0.07, 0.86, 6, 1, true), c.rail, p.x, 0.43, p.z); }); }
   for (let k = 0; k < 6; k++) for (let j = 0; j < 2; j++) flat.add(new THREE.PlaneGeometry(0.42, 1), (k + j) % 2 ? c.dark : c.light, t.cx - t.straight / 2 + j * 0.42, 0.075, t.cz + t.r - 2.6 + k * 1.03, { rx: -Math.PI / 2, shade: 0 });
   const a = trackPoint(t, 0, -1.7), b = trackPoint(t, 0, 6.7), mid = (a.z + b.z) / 2, w = Math.abs(b.z - a.z);
   for (const p of [a, b]) props.add(cyl(0.2, 0.26, 5.2, 12), c.gate, p.x, 2.6, p.z).add(ball(1), c.gateTrim, p.x, 5.4, p.z, { s: 0.36 });
