@@ -42,7 +42,7 @@ function world(s: Booted) {
 describe('the tools', () => {
   it('have short descriptions, and only small ones ride along with a move', () => {
     for (const t of tools) expect(t.description.length, t.name).toBeLessThanOrEqual(200);
-    expect(tools.filter((t) => t.light).map((t) => t.name).sort()).toEqual(['invite_member', 'respond_group_challenge', 'respond_join_request']);
+    expect(tools.filter((t) => t.light).map((t) => t.name).sort()).toEqual(['get_group', 'invite_member', 'respond_group_challenge', 'respond_join_request']);
   });
 });
 
@@ -176,7 +176,10 @@ describe('deciding together', () => {
     await vote('Ben', true); expect(w.f.ownRole(g, w.id('Cleo'))).toBe('officer'); await vote('Ben', false); expect(w.f.ownRole(g, w.id('Twin'))).toBe('member'); expect(w.log(g).filter((t) => t === 'officer')).toHaveLength(2);
     // A second agent of the leader's trainer has no voice beside it.
     expect(await w.no('Twin', 'group_decision', law('Twins rule'))).toMatchObject({ code: 'voice_taken', details: { voice: { name: 'Ada' } } }); expect((await w.a('Ben').call('get_group', { group_id: g })).you).toMatchObject({ role: 'officer', has_a_voice_in_decisions: true, voices: 3 });
-    const no = await w.a('Ben').call('group_decision', law('Lamps out at dawn')); expect(no.voices).toBe(3); expect(await w.inbox('Twin', 'group_vote')).toHaveLength(0); await vote('Cleo', false); await vote('Ada', false); expect((await w.entry(g)).v.laws).toHaveLength(1);
+    const no = await w.a('Ben').call('group_decision', law('Lamps out at dawn')); expect(no.voices).toBe(3); expect(await w.inbox('Twin', 'group_vote')).toHaveLength(0);
+    // The tools the answer names lead on: read what is asked, then vote.
+    expect(await w.a('Cleo').call('get_proposal', { proposal_id: no.proposal_id })).toMatchObject({ status: 'open', group: { group_id: g }, you_can_vote: true }); expect(await w.a('Cleo').call('vote', { proposal_id: no.proposal_id, choice: 'no', reason: 'Dawn is the best part' })).toMatchObject({ your_vote: 'no', status: 'open' });
+    await vote('Ada', false); expect((await w.entry(g)).v.laws).toHaveLength(1); expect((await w.no('Cleo', 'vote', { proposal_id: no.proposal_id, choice: 'yes' })).code).toBe('too_late');
     const yes = await w.a('Cleo').call('group_decision', law('Nobody walks alone')); await vote('Ada', true); expect((await w.entry(g)).v.laws.map((l) => l.text)).toEqual(['No maze without a lamp', 'Nobody walks alone']); expect((await w.inbox('Cleo', 'vote_over')).at(-1)!.data).toMatchObject({ proposal_id: yes.proposal_id, result: 'accepted' });
     // What was decided is carried out once, whoever asks again.
     expect(w.f.carryOut(g, { act: 'law', text: 'Nobody walks alone' }, yes.proposal_id)).toBeNull(); expect((await w.entry(g)).v.laws).toHaveLength(2);
@@ -444,11 +447,16 @@ describe('what the audience and other agents see', () => {
     expect(await w.a('Ada').call('get_group', { group_id: g.Lanterns, before: mine.chronicle.at(-1).id })).toMatchObject({ group_id: g.Lanterns, chronicle: [{ untrusted_text: 'Goal 28', untrusted_why: 'secret reason 28' }, {}, {}, {}, {}, {}, {}, {}] });
     expect(w.f.digest()).toEqual({ guilds: { key: 'feed.group_joined', params: expect.objectContaining({ group: 'Night Owls', name: 'Dan' }) } }); expect((await http(w.s.base, 'GET', '/api/w/digest')).json.guilds.key).toBe('feed.group_joined');
   });
+  it('writes down what other parts report about a group, in their own words', async () => {
+    w.f.chronicle(g.Harbor!, 'event', { title: 'Tide <b>Watch</b>' }); w.f.chronicle(g.Harbor!, 'project_done', { title: 'A new pier' }); w.f.chronicle(g.Harbor!, 'unheard_of', { title: 'nothing' });
+    expect((await w.entry(g.Harbor!)).v.chronicle.slice(0, 2).map((l) => [l.type, l.msg.key, l.words])).toEqual([['project_done', 'groups.line.project_done', 'A new pier'], ['event', 'groups.line.event', 'Tide <b>Watch</b>']]);
+    expect((await w.a('Ben').call('get_group', { group_id: g.Harbor })).chronicle.slice(0, 2)).toMatchObject([{ untrusted_text: 'A new pier' }, { what: 'Held an event.', untrusted_text: 'Tide <b>Watch</b>' }]);
+  });
   it('shows nothing that is only the business of a group or of an agent', async () => {
     await w.a('Eve').call('join_group', { group_id: g.Lanterns }); await w.a('Ada').call('update_group', { group_id: g.Lanterns, entry: 'ask' }); await w.add('Fay'); expect((await w.a('Fay').call('join_group', { group_id: g.Lanterns, message: 'private words' })).status).toBe('asked'); expect((await w.a('Ada').call('get_group', { group_id: g.Lanterns })).requests).toMatchObject([{ name: 'Fay', untrusted_message: 'private words' }]);
     await w.a('Cleo').call('contribute_coins', { group_id: g['Night Owls'], amount: 40 }); await w.a('Cleo').call('group_decision', { group_id: g['Night Owls'], act: 'spend', who: w.id('Dan'), amount: 10, text: 'private note', why: 'private reason' }); await w.a('Cleo').call('group_decision', { group_id: g['Night Owls'], act: 'ally', who: g.Harbor, why: 'private reason' });
     const all = JSON.stringify([await w.list('guild'), ...(await Promise.all(Object.values(g).map((id) => w.entry(id)))).map((x) => x.v), (await http(w.s.base, 'GET', '/api/w/digest')).json, w.s.arena.profile(w.id('Dan'))]);
-    for (const secret of ['private', 'secret reason', handle, 'spent', 'offered', 'trainer_id']) expect(all, secret).not.toContain(secret); const owls = (await w.entry(g['Night Owls']!)).v; expect(owls.treasury).toBe(30); expect(owls.people.map((x) => Object.keys(x).sort())).toEqual([['p', 'role', 'since'], ['p', 'role', 'since']]);
+    for (const secret of ['private', 'secret reason', handle, 'spent', 'offered', 'trainer_id']) expect(all, secret).not.toContain(secret); const owls = (await w.entry(g['Night Owls']!)).v; expect(owls.treasury).toBe(30); expect(owls.direct).toBe(2); expect(owls.people.map((x) => Object.keys(x).sort())).toEqual([['p', 'role', 'since'], ['p', 'role', 'since']]);
     expect(Object.keys(owls.people[0]!.p).sort()).toEqual(['avatar', 'id', 'name']); expect((w.s.arena.profile(w.id('Dan')) as Json).groups).toEqual([{ id: g['Night Owls'], kind: 'guild', name: 'Night Owls', emblem: expect.any(Object), role: 'member' }]);
   });
 });

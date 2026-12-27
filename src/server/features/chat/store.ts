@@ -15,6 +15,8 @@ const ISLAND = 'island:', COUNTED = 100;
 /** Where words spoken aloud on this island are kept. */
 export const talkOf = (island: string) => (isHome(island) ? island : `${ISLAND}${island}`);
 export const isConversation = (id: string) => id.includes(':') || id.startsWith('cnv_');
+/** In `place`: called out to everybody on the island. Words for those who stand close by carry their venue there, or nothing where there is none. */
+export const TO_ALL = '*';
 
 /** What the tables know about conversations. Who may do what is decided in chat.ts. */
 export class Store {

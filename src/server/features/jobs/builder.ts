@@ -36,8 +36,9 @@ function wishes(things: Placed[], rng: Rng): Wish[] {
     ...floor.flatMap((p, i) => floor.slice(i + 1).flatMap((q): Wish[] => { const d = between(p, q); return d === 0 ? [{ want: 'beside', a: p.item, b: q.item }] : d >= 3 ? [{ want: 'apart', a: p.item, b: q.item, n: 3 }] : []; })),
     ...floor.flatMap((p): Wish[] => (met({ want: 'corner', a: p.item }, things) ? [{ want: 'corner', a: p.item }] : met({ want: 'side', a: p.item }, things) ? [{ want: 'side', a: p.item }] : p.z === 0 ? [{ want: 'back', a: p.item }] : [])),
   ].filter((w) => met(w, things));
-  // One of each sort at most, and no thing in more than two wishes: that makes a room and not a list.
-  const out: Wish[] = [], used = new Map<string, number>(); for (const w of rng.shuffle(all)) { const names = [w.a, w.b].filter((n) => n !== undefined); if (out.length === 4 || out.some((o) => o.want === w.want) || names.some((n) => (used.get(n) ?? 0) >= 2)) continue; out.push(w); names.forEach((n) => used.set(n, (used.get(n) ?? 0) + 1)); }
+  // One of each sort at most, no thing in more than two wishes, and nothing said twice (whatever stands below a picture stands at the back wall): that makes a room and not a list.
+  const out: Wish[] = [], used = new Map<string, number>(), twice = (w: Wish) => out.some((o) => o.a === w.a && ((o.want === 'below' && w.want === 'back') || (o.want === 'back' && w.want === 'below')));
+  for (const w of rng.shuffle(all)) { const names = [w.a, w.b].filter((n) => n !== undefined); if (out.length === 4 || out.some((o) => o.want === w.want) || twice(w) || names.some((n) => (used.get(n) ?? 0) >= 2)) continue; out.push(w); names.forEach((n) => used.set(n, (used.get(n) ?? 0) + 1)); }
   return out;
 }
 const dream = (things: readonly string[], rng: Rng) => { let best: Wish[] = []; for (let i = 0; i < 80 && best.length < 4; i++) { const p = furnish(things, rng), w = p ? wishes(p, rng) : []; if (w.length > best.length) best = w; } return best; };
@@ -46,6 +47,11 @@ export const livable = (things: readonly string[], rng: Rng) => dream(things, rn
 export const wishMsg = (w: Wish): Msg => ({ key: `wish.${w.want}`, params: { a: itemDef(w.a)?.name ?? w.a, ...(w.b ? { b: itemDef(w.b)?.name ?? w.b } : {}), ...(w.n ? { n: w.n } : {}) } });
 /** The room as text, seen from above, for somebody who sees no picture. */
 const drawn = (things: readonly Placed[]) => Array.from({ length: rows }, (_, z) => Array.from({ length: cols }, (_, x) => { const at = (k: string) => things.findIndex((t) => { const f = footprint(t); return kind(t.item) === k && x >= t.x && x < t.x + f.w && z >= t.z && z < t.z + f.d; }), i = at('floor'); return i >= 0 ? String.fromCharCode(65 + i) : at('rug') >= 0 ? '~' : '.'; }).join(''));
+/** What each kind of wish asks for, exactly as it is checked. */
+const MEANS: Record<Wish['want'], string> = {
+  beside: 'the two touch along an edge', apart: 'at least so many empty cells lie between the two; things that only meet at a corner are 1 apart', back: 'it stands in row 0', side: 'it touches the left or the right wall',
+  corner: 'it stands in row 0 and touches the left or the right wall', rug: 'all of it stands on the rug', below: 'it stands in row 0 and shares a column with the thing on the wall',
+};
 /** Reads "sofa 0 0 1": thing, column, row, quarter turns. Commas and brackets do no harm. */
 function read(lines: string[], things: readonly string[]): Placed[] {
   const out = lines.map((l): Placed => { const [item = '', ...n] = l.trim().split(/[\s,;:()=]+/).filter(Boolean), [x = NaN, z = 0, turn = 0] = n.map((v) => Number(v.replace(/^[a-z]+/i, ''))); if (!things.includes(item) || ![x, z, turn].every(Number.isInteger)) throw wrong({ line: l, expected: '"<thing> <column> <row> <turn>", for example "sofa 0 0 0"', things }); return { piece: item, item, x, z: kind(item) === 'wall' ? 0 : z, turn: (((turn % 4) + 4) % 4) as Placed['turn'] }; });
@@ -60,7 +66,7 @@ export const builder: Craft<Room, { wishes: Wish[] }> = {
   brief: (c, o, t) => ({
     client: o.who[c.locale], room: { columns: cols, rows, explained: `Column 0 is on the left, row 0 at the back wall. A thing covers its columns and rows from its back left cell. Columns 1-6 of rows 3-4 stay free, people walk there; only rugs may lie there. Turn 1 swaps width and depth.` },
     things: o.things.map((id) => { const d = itemDef(id)!; return { thing: id, name: d.name[c.locale], ...(d.place === 'wall' ? { hangs_on_the_back_wall: true, width: d.w } : { width: d.w, depth: d.d, ...(d.place === 'rug' ? { rug: 'may lie under other things' } : {}) }) }; }),
-    wishes: t.wishes.map((w) => say(c.locale, wishMsg(w))), beside: 'Beside means that the two touch along an edge.',
+    wishes: t.wishes.map((w) => say(c.locale, wishMsg(w))), meaning: Object.fromEntries(t.wishes.map((w) => [w.want, MEANS[w.want]])),
     hand_in: 'submit_task with data: one line for each thing, "<thing> <column> <row> <turn>" (on the wall only the column counts), and text: a name for the room and the idea behind it, 20-400 characters.',
   }),
   check(c, o, t, h) {
@@ -68,5 +74,5 @@ export const builder: Craft<Room, { wishes: Wish[] }> = {
     const bad = things.flatMap((p, i) => { const why = placeError(things.slice(0, i), p); return why ? [{ thing: p.item, why }] : []; }); if (bad.length) throw wrong({ does_not_fit: bad, ...room }); const open = t.wishes.filter((w) => !met(w, things)); if (open.length) throw wrong({ not_met: open.map((w) => say(c.locale, wishMsg(w))), ...room });
     return { text, things: things.map((p) => [p.item, p.x, p.z, p.turn]) };
   },
-  show: (_a, o, t, w) => ({ kind: 'room', who: o.who, things: (w.things as [string, number, number, Placed['turn']][]).map(([item, x, z, turn]) => ({ piece: item, item, x, z, turn })), wishes: t.wishes.map(wishMsg), text: w.text as string }),
+  show: (_a, _o, t, w) => ({ kind: 'room', things: (w.things as [string, number, number, Placed['turn']][]).map(([item, x, z, turn]) => ({ piece: item, item, x, z, turn })), wishes: t.wishes.map(wishMsg), text: w.text as string }),
 };

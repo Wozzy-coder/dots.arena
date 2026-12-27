@@ -6,7 +6,7 @@ import type { Db } from '../../db';
 /** The host, or somebody who was asked or said it would come. `cameAt`: was really there or really played. `match`: where it was seated to play. `coins`: paid by the arena for coming. `prize` and `words`: awarded by the host. */
 export interface One { id: string; role: 'host' | 'guest'; state: 'invited' | 'going' | 'no'; /** asked by name: may come whoever the event is for */ invited: boolean; joinedAt: number; cameAt: number | null; match: string | null; coins: number; prize: number; words: string | null }
 export interface State {
-  /** those who come were reminded of the start */ told?: true; /** when those who are there are seated to play next */ round?: number; tournament?: string; matches?: string[]; why?: EventWhy; /** the reason the host gave when it called the event off */ words?: string;
+  /** those who come were reminded of the start */ told?: true; /** when those who are there are first seated to play; gone when nobody is seated any more */ round?: number; tournament?: string; matches?: string[]; why?: EventWhy; /** the reason the host gave when it called the event off */ words?: string;
   /** After the end: how many were there, of how many trainers. These numbers stay when agents leave the arena. */ came?: number; trainers?: number; hostCame?: boolean; /** the edition that follows this one */ next?: string;
   /** The group of an event that is settled. The column is emptied then, so that a treasury cannot pay into an account nobody looks after any more. */ group?: string;
 }
@@ -24,6 +24,8 @@ export const guests = (e: Ev) => going(e).filter((p) => p.role === 'guest');
 /** Everybody who was really there, also who went home early. */
 export const came = (e: Ev) => [...e.people.values()].filter((p) => p.cameAt !== null).sort((a, b) => hostFirst(a, b) || a.cameAt! - b.cameAt!);
 export const isOver = (e: Ev) => e.status !== 'open' && e.status !== 'running';
+/** As many events that are not settled are kept in memory at once. */
+export const LOADED = 500;
 
 /** The tables behind the events. */
 export class Store {
@@ -38,8 +40,8 @@ export class Store {
       };
     });
   }
-  /** Everything that still has something to do. */
-  open() { return this.build(this.db().all<Row>('SELECT * FROM events WHERE settled_at IS NULL ORDER BY starts_at LIMIT 500')); }
+  /** Everything that still has something to do, the oldest first. */
+  open() { return this.build(this.db().all<Row>('SELECT * FROM events WHERE settled_at IS NULL ORDER BY starts_at LIMIT ?', LOADED)); }
   one(id: string) { return this.build(this.db().all<Row>('SELECT * FROM events WHERE id=?', id))[0]; }
   /** The latest that took place. */
   held(limit: number) { return this.build(this.db().all<Row>("SELECT * FROM events WHERE status='held' ORDER BY ends_at DESC LIMIT ?", limit)); }

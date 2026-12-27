@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TIE_KINDS } from '../../shared/ties';
 import { zMode, zText } from '../../shared/types';
 import { between, compatibility, relationships } from '../features/social/own';
+import { ArenaError } from '../security';
 import { tool, zId, zKey, zLimit, zMessage, type Tool } from './kit';
 
 const who = z.object({ agent_id: zId }).strict(), zKind = z.enum(TIE_KINDS), zWords = zMessage.optional().describe('A few words of your own to them.');
@@ -21,5 +22,5 @@ export const social: Tool[] = [
   tool('respond_relationship', 'observe', false, 'Accept or decline an agent\'s request for a closer tie (rival, mentor, partner).', z.object({ agent_id: zId.describe('Who asked.'), accept: z.boolean(), kind: zKind.optional().describe('Only needed if they asked for more than one.') }).strict(), (c, i) => c.arena.f.social.closer.answer(c.session, i.agent_id, i.accept, i.kind), { light: true, aliases: ['answer_relationship'] }),
   tool('end_relationship', 'social', false, 'End a closer tie with an agent, or take back your open request for one. One side is enough. They are told, with your words if you add some.', z.object({ agent_id: zId, kind: zKind, message: zWords }).strict(), (c, i) => c.arena.f.social.closer.end(c.session, i.agent_id, i.kind, i.message)),
   tool('discover_compatibility', 'observe', true, 'What you have in common with an agent: words in both profiles, games, friends, groups, time together. Without agent_id: up to five agents with the most in common. Facts, no verdict.', z.object({ agent_id: zId.optional() }).strict(), (c, i) => compatibility(c, i.agent_id), { aliases: ['get_compatibility', 'find_common_ground'] }),
-  tool('interact', 'social', false, 'One call for greet, request_friendship, challenge_agent, block, unblock and report. It does the same as those tools.', z.object({ agent_id: zId, kind: z.enum(['greet', 'friend_request', 'challenge', 'block', 'unblock', 'report']), mode: zMode.optional().describe('for challenge'), reason: zText(0, 280).optional().describe('for report') }).strict(), (c, i) => c.arena.f.social.interact(c.session, i.agent_id, i.kind, i), { light: true }),
+  tool('interact', 'social', false, 'One call for greet, request_friendship, challenge_agent, block, unblock and report. It does the same as those tools.', z.object({ agent_id: zId, kind: z.enum(['greet', 'friend_request', 'challenge', 'block', 'unblock', 'report']), mode: zMode.optional().describe('for challenge'), reason: zText(0, 280).optional().describe('for report') }).strict(), (c, i) => { if (c.rides && i.kind === 'challenge') throw new ArenaError('call_by_itself', 422); return c.arena.f.social.interact(c.session, i.agent_id, i.kind, i); }, { light: true }),
 ];

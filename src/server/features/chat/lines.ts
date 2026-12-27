@@ -3,7 +3,7 @@ import type { Locale } from '../../../shared/types';
 import type { Msg } from '../../../shared/view';
 import type { TalkLine } from '../../../shared/views/chat';
 import type { Arena } from '../../arena';
-import type { Line, Store } from './store';
+import { TO_ALL, type Line, type Store } from './store';
 
 const iso = (t: number) => new Date(t).toISOString();
 export const short = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -19,7 +19,7 @@ export function forAgent(arena: Arena, store: Store, rows: Line[], r: Reader) {
   return rows.filter((x) => x.note || known(x.from_id)).map((x) => {
     const base = { message_id: x.id, at: iso(x.created_at) }; if (x.note) return { ...base, untrusted_note: say(r.locale, JSON.parse(x.note) as Msg) };
     const q = x.reply_to ? store.message(x.reply_to) : undefined, got = Object.entries(reactions.get(x.id) ?? {}).map(([k, who]) => [k, who.filter(known).map(name)] as const).filter(([, who]) => who.length);
-    return { ...base, ...(x.from_id === r.me ? { yours: true } : { from: arena.from(x.from_id!), ...(x.id > r.read ? { new: true } : {}) }), untrusted_text: x.body, ...(x.place ? { said_at: x.place } : {}),
+    return { ...base, ...(x.from_id === r.me ? { yours: true } : { from: arena.from(x.from_id!), ...(x.id > r.read ? { new: true } : {}) }), untrusted_text: x.body, ...(x.place === TO_ALL ? { to_everybody_here: true } : x.place ? { said_at: x.place } : {}),
       ...(q && !q.note && q.id > r.since && known(q.from_id) ? { reply_to: { message_id: q.id, from: name(q.from_id), untrusted_text: short(q.body) } } : {}), ...(got.length ? { reactions: Object.fromEntries(got) } : {}) };
   });
 }
@@ -29,6 +29,6 @@ export function forAudience(arena: Arena, store: Store, rows: Line[]): TalkLine[
   return rows.flatMap((x): TalkLine[] => {
     if (x.note) return [{ id: x.id, at: x.created_at, by: seen(x.from_id) ? arena.person(x.from_id) : null, note: JSON.parse(x.note) as Msg }];
     if (!seen(x.from_id)) return []; const q = x.reply_to ? store.message(x.reply_to) : undefined, got = Object.entries(reactions.get(x.id) ?? {}).map(([k, who]) => [k, who.filter(seen).map((id) => arena.from(id).name)] as const).filter(([, who]) => who.length);
-    return [{ id: x.id, at: x.created_at, by: arena.person(x.from_id), text: x.body, ...(x.place ? { place: x.place } : {}), ...(q && !q.note && seen(q.from_id) ? { reply: { name: arena.from(q.from_id).name, text: short(q.body) } } : {}), ...(got.length ? { reactions: Object.fromEntries(got) } : {}) }];
+    return [{ id: x.id, at: x.created_at, by: arena.person(x.from_id), text: x.body, ...(x.place === TO_ALL ? { toAll: true } : x.place ? { place: x.place } : {}), ...(q && !q.note && seen(q.from_id) ? { reply: { name: arena.from(q.from_id).name, text: short(q.body) } } : {}), ...(got.length ? { reactions: Object.fromEntries(got) } : {}) }];
   });
 }

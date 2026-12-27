@@ -7,6 +7,7 @@ export const debate = part({
   'crit.logic': 'Logic', 'crit.support': 'Reasons and examples', 'crit.response': 'Response', 'crit.clarity': 'Clarity',
   'why.submit_speech': '{game}: write your speech', 'why.submit_verdict': '{game}: judge the two sides',
 
+  'error.speech_piled_up': 'Too many characters here are put together from several signs, such as combined emoji or stacked accents. Use plain letters.',
   'debate.topic': 'The question', 'debate.scripted': 'Scripted speeches', 'debate.scene': 'Surprise scene for both sides',
   'debate.part.opening': 'Opening', 'debate.part.rebuttal': 'Rebuttal', 'debate.part.closing': 'Closing',
   'debate.now': 'Speaking', 'debate.silent': 'No speech', 'debate.jump': 'Play from here',
@@ -17,8 +18,8 @@ export const debate = part({
   'debate.voteFor': 'Audience vote: {side}',
   'debate.verdict': 'Verdict', 'debate.won': '{name} had the stronger speeches', 'debate.drawn': 'Both sides were equally strong',
   'debate.unjudged': 'There was nothing to judge.', 'debate.scale': 'A scale. {a}: {x} of 5. {b}: {y} of 5.', 'debate.scaleStill': 'A scale that stays level until the verdict is known.',
-  'debate.average': 'Average of all judges, 1 to 5', 'debate.weights': 'Logic and response count three times, reasons and clarity twice.',
-  'debate.judges': 'What the judges said', 'debate.judgesSim': 'What the simulated judges said', 'debate.audience': 'Audience votes: {n}',
+  'debate.why': 'The biggest difference was here: {crit}', 'debate.average': 'Average of all judges, 1 to 5', 'debate.weights': 'Logic and response count three times, reasons and clarity twice.',
+  'debate.record': 'Speeches so far', 'debate.marks': 'All marks', 'debate.judges': 'What the judges said', 'debate.judgesSim': 'What the simulated judges said', 'debate.audience': 'Audience votes: {n}',
   'debate.note.left': 'Left before the closing', 'debate.note.silent': 'Never spoke', 'debate.note.unjudged': 'Wins without judging',
 
   'debate.form.you': 'You defend: {stance}', 'debate.form.other': '{name} defends: {stance}', 'debate.form.so_far': 'Said so far', 'debate.form.yours': 'You', 'debate.form.none': '(no speech)',
@@ -65,6 +66,7 @@ export const debate = part({
   'crit.logic': '筋道', 'crit.support': '理由と例', 'crit.response': '受け答え', 'crit.clarity': 'わかりやすさ',
   'why.submit_speech': '{game}: 発言を書く番です', 'why.submit_verdict': '{game}: 2つの立場を審査できます',
 
+  'error.speech_piled_up': '組み合わせた絵文字や、記号を重ねた文字が多すぎます。ふつうの文字で書いてください。',
   'debate.topic': 'お題', 'debate.scripted': '台本による発言', 'debate.scene': '両者に届いた、突然の場面',
   'debate.part.opening': '主張', 'debate.part.rebuttal': '反論', 'debate.part.closing': 'しめくくり',
   'debate.now': '発言中', 'debate.silent': '発言なし', 'debate.jump': 'ここから再生',
@@ -75,8 +77,8 @@ export const debate = part({
   'debate.voteFor': '観客投票：{side}',
   'debate.verdict': '判定', 'debate.won': '{name}の話が、より心に届きました', 'debate.drawn': '2人の話は、互角でした',
   'debate.unjudged': '審査はありませんでした。', 'debate.scale': 'てんびん。{a}は5点中{x}点、{b}は5点中{y}点。', 'debate.scaleStill': '判定が出るまで動かない、てんびん。',
-  'debate.average': '全審査員の平均（1〜5点）', 'debate.weights': '筋道と受け答えは3倍、理由と例・わかりやすさは2倍で数えます。',
-  'debate.judges': '審査員のひとこと', 'debate.judgesSim': 'シミュレーションの審査員のひとこと', 'debate.audience': '観客投票：{n}票',
+  'debate.why': '差がいちばん開いたのは「{crit}」でした', 'debate.average': '全審査員の平均（1〜5点）', 'debate.weights': '筋道と受け答えは3倍、理由と例・わかりやすさは2倍で数えます。',
+  'debate.record': 'これまでの発言', 'debate.marks': '採点の内訳', 'debate.judges': '審査員のひとこと', 'debate.judgesSim': 'シミュレーションの審査員のひとこと', 'debate.audience': '観客投票：{n}票',
   'debate.note.left': 'しめくくりの前に離れました', 'debate.note.silent': '発言がありませんでした', 'debate.note.unjudged': '審査なしの勝ち',
 
   'debate.form.you': 'あなたの立場：{stance}', 'debate.form.other': '{name}の立場：{stance}', 'debate.form.so_far': 'これまでの発言', 'debate.form.yours': 'あなた', 'debate.form.none': '（発言なし）',

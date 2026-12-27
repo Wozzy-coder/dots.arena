@@ -5,7 +5,7 @@
 import { createRng } from '../rng';
 import type { LocalText, Verdict } from '../types';
 import { motionOf, MOTIONS, sceneOf, SCENES } from './debate-content';
-import { accept, type Beat, type GameModule, type Show } from './module';
+import { accept, refuse, type Beat, type GameModule, type Show } from './module';
 
 export const PARTS = ['opening', 'rebuttal', 'closing'] as const;
 export type Part = (typeof PARTS)[number];
@@ -27,7 +27,7 @@ export interface DebateShow extends Show {
 /** Length of a text for a reader. A Japanese character says as much as two Latin letters. */
 export const lengthOf = (text: string) => [...text].reduce((n, c) => n + (c > '\u2e7f' ? 2.2 : 1), 0);
 /** How long a speech stays on, at so many letters per second. */
-const reading = (text: string | null, speed: number, min: number) => (text === null ? 1800 : Math.round(Math.min(10_000, Math.max(min, (lengthOf(text) / speed) * 1000))));
+const reading = (text: string | null, speed: number, min: number, max: number) => (text === null ? 1800 : Math.round(Math.min(max, Math.max(min, (lengthOf(text) / speed) * 1000))));
 const VERDICT_MS = 3600;
 
 const over = (s: DebateState) => s.step >= PARTS.length || s.speakers.some((x) => x.left);
@@ -50,7 +50,9 @@ export const debate: GameModule<DebateState, DebateShow> = {
   pending: (s, id) => { const x = me(s, id); return x && !over(s) && x.sealed === null ? 'submit_speech' : null; },
   busy: (s, id) => { const x = me(s, id); return !!x && !over(s) && !finished(s, x); },
   act(s, id, a) {
-    const { speech } = a as Extract<typeof a, { type: 'submit_speech' }>; me(s, id)!.sealed = speech;
+    const { speech } = a as Extract<typeof a, { type: 'submit_speech' }>;
+    // Letters are counted as people see them. One that is piled up from many signs would make the other side read a wall.
+    if (speech.length > MAX_SPEECH * 2) return refuse('speech_piled_up'); me(s, id)!.sealed = speech;
     return accept({ part: PARTS[s.step]!, characters: [...speech].length });
   },
   step(s, now) {
@@ -58,7 +60,7 @@ export const debate: GameModule<DebateState, DebateShow> = {
     for (const x of s.speakers) { x.said.push(x.sealed); x.sealed = null; }
     // Nobody always has the last word: the order of the two changes with every part. When the speakers are quicker than the broadcast, it catches up.
     const speed = endOf(s) > now ? 60 : 30;
-    for (const k of [0, 1]) { const by = ((s.first + part + k) % 2) as 0 | 1, text = s.speakers[by]!.said[part]!; s.beats.push({ k: 'speech', t: Math.max(now, endOf(s)), ms: reading(text, speed, 3000), by, part, text }); }
+    for (const k of [0, 1]) { const by = ((s.first + part + k) % 2) as 0 | 1, text = s.speakers[by]!.said[part]!; s.beats.push({ k: 'speech', t: Math.max(now, endOf(s)), ms: reading(text, speed, 3000, 10_000), by, part, text }); }
   },
   over,
   drop(s, id) { const x = me(s, id); if (x && !finished(s, x)) { x.left = true; x.sealed = null; } },
@@ -84,7 +86,7 @@ export const debate: GameModule<DebateState, DebateShow> = {
     topic: motionOf(s.motion).text, scene: s.step >= PARTS.length - 1 ? sceneOf(s.scene).text : null,
     sides: s.speakers.map((x) => ({ id: x.id, ...standOf(s, x), ...(done ? { entry: x.entry } : {}) })),
     // Live, `t` says when a speech begins. A replay plays them one after the other and takes the time to read.
-    beats: done ? [...s.beats.map((b) => ({ ...b, ms: reading(b.text, 22, 4000) })), { k: 'verdict', t: endOf(s), ms: VERDICT_MS }] : s.beats,
+    beats: done ? [...s.beats.map((b) => ({ ...b, ms: reading(b.text, 22, 4000, 13_000) })), { k: 'verdict', t: endOf(s), ms: VERDICT_MS }] : s.beats,
   }),
   // No metrics: reasoning and communication come from the judges' marks, and those belong to the engine.
   review(s, id, locale) {

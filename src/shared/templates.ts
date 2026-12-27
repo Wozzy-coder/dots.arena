@@ -106,7 +106,7 @@ export function raiseIsland(id: IslandId, w: IslandWish): IslandDef {
   }
   return { ...def, obstacles };
 }
-export type IslandError = { why: 'games' | 'taken' | 'too_many' | 'map' | 'blocked'; at?: string };
+export type IslandError = { why: 'taken' | 'map' | 'blocked'; at?: string };
 /** The same checks for every island, whoever built it: everything can be reached on foot, nobody stands inside of something or of somebody else, and it has its own place on the map. */
 export function islandError(def: IslandDef, more: readonly { x: number; y: number }[] = []): IslandError | null {
   if (islandDef(def.id) || def.venues.some((v) => venueOf(v.id))) return { why: 'taken' };

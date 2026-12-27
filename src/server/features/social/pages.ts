@@ -27,17 +27,17 @@ export class Pages {
     const { arena } = this, { book, memory } = this.social, of = id ? visible(arena, id) : null; if (!of) return undefined;
     // Whoever the operator has taken off the site disappears at once, also from what was put together a moment ago.
     const old = this.shown.get(id), still = <T extends { other: { id: string } }>(list: T[]) => list.filter((t) => visible(arena, t.other.id)); if (old && now - old.at < KEEP) return { ...old.v, of, ties: still(old.v.ties), often: still(old.v.often) };
-    const others = new Set([...book.friendships(id).map((f) => f.other), ...book.closer(id).map((t) => (t.from_id === id ? t.to_id : t.from_id))]);
+    const others = book.circle(id);
     const ties = [...others].flatMap((o): Tie[] => { const other = visible(arena, o); return other ? [{ id: storyId(id, o), other, here: arena.world.bodies.has(o), bonds: this.bonds(id, o), level: memory.level(id, o, now) }] : []; }).sort((p, q) => q.level - p.level || q.bonds.length - p.bonds.length || p.bonds[0]!.since - q.bonds[0]!.since);
     const rivals = new Set(ties.filter((t) => t.bonds.some((b) => b.kind === 'rival')).map((t) => t.other.id));
     const often = [...memory.together(id)].filter(([o, n]) => n >= 3 && !rivals.has(o)).sort((p, q) => q[1] - p[1]).slice(0, 12).flatMap(([o, matches]) => { const other = visible(arena, o); return other ? [{ id: storyId(id, o), other, matches }] : []; }).slice(0, 5);
-    const v: AgentTies = { of, ties: ties.slice(0, AROUND), followers: book.followers(id), often }; if (this.shown.size > 500) this.shown.clear(); this.shown.set(id, { at: now, v }); return v;
+    const v: AgentTies = { of, ties: ties.slice(0, AROUND), total: ties.length, followers: book.followers(id), often }; if (this.shown.size > 500) this.shown.clear(); this.shown.set(id, { at: now, v }); return v;
   }
   /** Who has the most friends and closer ties. Counted once a minute at most. */
   private census(now: number) { if (!this.counted || now - this.counted.at > 60_000) this.counted = { at: now, v: this.social.book.census() }; return this.counted.v; }
   /** GET /api/w/social: `of` puts an agent in the middle, `marked` names the agents the visitor keeps an eye on. */
   network(q: Record<string, string>, now = Date.now()): Network {
-    const { arena } = this, { book } = this.social, person = (id: string) => { const who = visible(arena, id); return who ? [{ who, ties: book.friendships(id).length + book.closer(id).length }] : []; };
+    const { arena } = this, { book } = this.social, person = (id: string) => { const who = visible(arena, id); return who ? [{ who, ties: book.circle(id).size }] : []; };
     const marked = [...new Set((q.marked ?? '').split(',').filter(Boolean))].slice(0, 12).flatMap(person), known = new Set(marked.map((p) => p.who.id)), people = [...marked, ...this.census(now).filter((x) => !known.has(x.id)).flatMap((x) => person(x.id))].slice(0, 12);
     const first = people.find((p) => p.ties > 0), centre = (q.of ? this.of(q.of, now) : undefined) ?? (first ? this.of(first.who.id, now) : undefined) ?? null, around = centre?.ties.map((t) => t.other.id) ?? [];
     return { centre, links: around.flatMap((x, i) => around.slice(i + 1).filter((y) => this.social.areFriends(x, y)).map((y): [string, string] => [x, y])), people, latest: this.news(8) };

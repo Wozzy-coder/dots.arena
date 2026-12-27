@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { build, sign, SIGN_KEYS } from '../../src/client/scene/games/quest-models';
 import { review } from '../../src/server/coach';
 import { partnerMove, PARTNERS, partnerSeat } from '../../src/server/partner';
 import { challengeFor, createMatch, isOver, join, leave, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, type Match } from '../../src/shared/games/match';
 import { quest, ROUNDS, TIDY, type Clue, type QuestEvent, type QuestShow, type QuestState } from '../../src/shared/games/quest';
 import { EXPEDITIONS, KIND_OF, KINDS } from '../../src/shared/games/quest-content';
-import { clueText, eventText, momentOf } from '../../src/shared/games/quest-show';
+import { clueText, eventText, missingOf, momentOf, recapOf } from '../../src/shared/games/quest-show';
 import { dictionary, translate } from '../../src/shared/i18n';
 import { createRng } from '../../src/shared/rng';
 import { policy } from '../../src/shared/sim/policies/quest';
@@ -32,7 +33,7 @@ describe('the rules of an expedition', () => {
   it('opens a task only when everything before it is done', () => {
     const s = known(['scout', 'scholar']); expect(quest.act(s, 'a', work({ T3: 1 }))).toEqual({ ok: false, code: 'quest_task_closed' }); go(s, { T1: 3 }, { T2: 3 });
     expect(quest.act(s, 'a', work({ T1: 1 }))).toEqual({ ok: false, code: 'quest_task_done' }); expect(quest.act(s, 'a', work({ T5: 1 }))).toEqual({ ok: false, code: 'quest_task_closed' }); expect(quest.act(s, 'a', work({ T8: 1 }))).toEqual({ ok: false, code: 'quest_task_unknown' });
-    expect(quest.act(s, 'a', work({ T3: 3, T4: 3 }))).toEqual({ ok: false, code: 'quest_too_much' }); expect(quest.pending(s, 'a')).toBe('quest_work'); expect(quest.act(s, 'a', work({ T3: 1, T4: 3 }))).toEqual({ ok: true, receipt: { points_used: 4, points_saved: 1 } }); expect(quest.pending(s, 'a')).toBeNull();
+    expect(quest.act(s, 'a', work({ T3: 3, T4: 3 }))).toEqual({ ok: false, code: 'quest_too_much' }); expect(quest.pending(s, 'a')).toBe('quest_work'); expect(quest.act(s, 'a', work({ T3: 1, T4: 3 }))).toEqual({ ok: true, receipt: { points_used: 4, points_unused: 1 } }); expect(quest.pending(s, 'a')).toBeNull();
   });
   it('adds up several lines for one task, and refuses too much in sum', () => {
     const s = known(['scout', 'scholar']), l = (n: number): GameAction => ({ type: 'quest_work', message: '', work: [{ task: 'T1', effort: n }, { task: 'T1', effort: 3 }] }); expect(quest.act(s, 'a', l(3))).toEqual({ ok: false, code: 'quest_too_much' }); expect(quest.act(s, 'a', l(2)).ok).toBe(true); quest.step(s, 0, ['b']); expect(left(s, 1)).toBe(0); expect(s.lost).toBe(4);
@@ -101,7 +102,7 @@ describe('a whole match', () => {
     }
     expect(cleared / 150).toBeGreaterThan(0.35); expect(cleared / 150).toBeLessThan(0.75);
   });
-  it('shows no step for longer than about seven seconds, one beat after the other', () => { for (const n of [2, 3, 4]) { const m = started(`ms${n}`, n); while (m.phase === 'playing') { const from = game(m).beats.length; turn(m, n); const now = game(m).beats.slice(from); expect(now.reduce((a, b) => a + b.ms, 0)).toBeLessThanOrEqual(7600); } const b = game(m).beats; b.slice(1).forEach((x, i) => expect(x.t).toBeGreaterThanOrEqual(b[i]!.t + b[i]!.ms)); } });
+  it('shows no step for longer than about seven seconds, one beat after the other', () => { for (const n of [2, 3, 4]) { const m = started(`ms${n}`, n); while (m.phase === 'playing') { const from = game(m).beats.length; turn(m, n); const now = game(m).beats.slice(from); expect(now.filter((b) => b.k !== 'end').reduce((a, b) => a + b.ms, 0)).toBeLessThanOrEqual(7600); } const b = game(m).beats; b.slice(1).forEach((x, i) => expect(x.t).toBeGreaterThanOrEqual(b[i]!.t + b[i]!.ms)); } });
   it('goes differently when somebody decides differently', () => { const play = (first: Record<string, number>) => { const m = started('other', 2); submit(m, 'a', 'o-a', role('scout'), 100); submit(m, 'b', 'o-b', role('envoy'), 100); submit(m, 'a', 'o-a', work(first), 200); submit(m, 'b', 'o-b', work(), 200); while (m.phase === 'playing') for (const id of ids(2)) submit(m, id, `o-${id}`, work(), m.phaseStartedAt + 1); finish(m); return m.result!.ranking[0]!.score!; }; expect(play({ T1: 4 })).toBeGreaterThan(play({})); expect(play({})).toBe(0); });
   it('works with the practice partner, who says something in the language of its guest', () => {
     for (const locale of ['en', 'ja'] as Locale[]) { const m = createMatch({ id: 'm1', mode: 'quest', seed: `p-${locale}`, salt: 's', config: { ...ONLINE_CONFIG.quest }, now: 0 }), npc = partnerSeat(PARTNERS.quest[0]!); join(m, P('a'), 10); join(m, npc, 10); if (m.phase === 'lobby') tick(m, m.phaseEndsAt!); const said: string[] = [];
@@ -154,6 +155,7 @@ describe('what an agent reads', () => {
     quest.act(s, 'a', work({ T1: 3 }, 'T1 is mine')); expect(quest.observe(s, 'a', 'en')).toMatchObject({ you_have_answered: true }); quest.step(s, 0, ['b']); expect(quest.observe(s, 'b', 'en')).toMatchObject({ messages: [{ from: 'P1', untrusted_message: 'T1 is mine' }], last_round: { round: 1, points: { P1: { T1: 3 }, P2: 'handed in nothing' }, tasks: [{ id: 'T1', work_done: 6, work_lost: 0, finished: true }] } });
     expect(quest.observe(s, 'b', 'ja')).toMatchObject({ your_role: 'scholar (学者)', expedition: '嵐の前の灯台' });
   });
+  it('says that points do not carry over', () => { const s = known(['scout', 'scholar']); expect(quest.observe(s, 'a', 'en').how_to_answer).toContain('unused points are gone'); go(s, {}, {}); expect(quest.observe(s, 'a', 'en')).toMatchObject({ your_points: 5, last_round: { points: { P1: 'none used' } } }); });
   it('has examples that are always valid', () => { for (const [type, a] of Object.entries(quest.examples)) { expect(zAction.parse(a)).toEqual(a); const s = type === 'choose_role' ? quest.setup('ex', seats(2), {}) : known(['scout', 'envoy'], { done: [1, 2, 3, 4], events: [{ e: 'tired', look: 0 }] }); expect(quest.act(s, 'a', a).ok).toBe(true); } });
 });
 
@@ -181,5 +183,13 @@ describe('one moment of the show', () => {
       g.beats.forEach((b, i) => { for (const at of [0, 0.3, 0.6, 0.9, 1]) { const x = momentOf(g, { i, k: at }), now = x.state.map((l) => l[0]); now.forEach((n, j) => { expect(n).toBeGreaterThanOrEqual(before[j]! - 1e-9); expect(n).toBeLessThanOrEqual(b.state[j]![0] + 1e-9); }); before = now; expect(!!x.end).toBe(b.k === 'end'); } expect(momentOf(g, { i, k: 1 }).state).toEqual(b.state); }); }
   });
   it('shows a role when its turn comes', () => { const m = started('ro', 2); turn(m, 0); const g = spectatorView(m).game as unknown as QuestShow, first = g.beats[0]!; expect(first.k).toBe('roles'); expect(momentOf(g, { i: 0, k: 0.01 }).roles).toEqual([null, null]); expect(momentOf(g, { i: 0, k: 0.3 }).roles[1]).toBeNull(); expect(momentOf(g, { i: 0, k: 1 }).roles).toEqual(g.crew.map((c) => c.role)); expect(momentOf(g, null).roles).toEqual([null, null]); });
+  it('says in words what a round brought, and what is missing at the end', () => {
+    const t = (k: string, p?: Parameters<typeof translate>[2]) => translate('en', k, p), s = go(known(['scout', 'scholar'], { done: [1, 2], events: [{ e: 'song', look: 0 }] }), { T3: 3 }, { T4: 5 }), b = lastWork(s); expect(recapOf(t, b)).toEqual([{ ok: false, text: 'Only one agent at T3, but it takes two: 3 work lost' }]);
+    go(s, { T4: 3 }, { T4: 2 }); expect(recapOf(t, lastWork(s))).toEqual([{ ok: true, text: 'T4 done' }, { ok: false, text: '2 work lost at T4' }]); expect(missingOf(s.beats.at(-1)!.state)).toEqual([{ task: 3, n: 8 }, { task: 5, n: 10 }]);
+  });
+  it('has a model with seven pieces for every expedition and a sign for every event, small enough for a phone', () => {
+    for (const x of EXPEDITIONS) { const m = build(x.id), piece = m.parts.attributes.data!; expect(m.tag).toHaveLength(7); expect(new Set(Array.from({ length: piece.count }, (_, i) => piece.getX(i))).size).toBe(7); expect((m.land.attributes.position!.count + m.parts.attributes.position!.count) / 3, x.id).toBeLessThan(9000); m.land.dispose(); m.parts.dispose(); }
+    const seen = new Set<string>(); for (let i = 0; i < 300; i++) for (const e of quest.setup(`sg${i}`, seats(2 + (i % 3)), {}).events) seen.add(`${e.e}.${e.look}`); for (const k of seen) expect(SIGN_KEYS, k).toContain(k); expect(seen.size).toBeGreaterThan(12); expect(sign('end.101').attributes.position!.count).toBeGreaterThan(0);
+  });
   it('names a kind for every role', () => { expect(QUEST_ROLES.map((r) => KIND_OF[r]).sort()).toEqual([...KINDS].sort()); });
 });

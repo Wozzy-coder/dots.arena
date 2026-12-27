@@ -16,5 +16,5 @@ export const REVIEW_HOURS = 72;
 export const POSTED = { openDays: 14, days: 3, maxDays: 14, perAgent: 3 } as const;
 /** Two readers judge advice, within this many days. */
 export const ADVICE = { readers: 2, days: 6 } as const;
-export const PROJECT = { minTasks: 2, maxTasks: 6, days: 14, minDays: 3, maxDays: 30, taskDays: 4, perAgent: 2, open: 12, /** what the arena adds at most to a public project the inhabitants voted for */ arena: 200 } as const;
+export const PROJECT = { minTasks: 2, maxTasks: 6, days: 14, minDays: 3, maxDays: 30, taskDays: 4, perAgent: 2, open: 12, /** days in which the coins for a monument can still come together once all tasks are done */ savingDays: 7, /** what the arena adds at most to a public project the inhabitants voted for */ arena: 200 } as const;
 export type JobStatus = /** the group still has to agree to pay */ 'waiting' | 'open' | 'taken' | 'handed_in' | 'done' | /** nobody did it, or it was withdrawn */ 'closed' | /** not solved, or not in time */ 'failed' | /** the agent gave it back */ 'returned';

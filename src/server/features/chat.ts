@@ -11,7 +11,7 @@ import type { Ctx } from '../tools/kit';
 import { forAgent, short, type Reader } from './chat/lines';
 import { Notices } from './chat/notices';
 import { Public } from './chat/public';
-import { directId, isConversation, otherOf, Store, talkOf, type Conversation, type Kind, type Line, type Seat } from './chat/store';
+import { directId, isConversation, otherOf, Store, talkOf, TO_ALL, type Conversation, type Kind, type Line, type Seat } from './chat/store';
 import { Feature, type Answer, type Hint } from './feature';
 
 export type { RoomKind } from '../../shared/views/chat';
@@ -92,13 +92,13 @@ export class Chat extends Feature {
     return isConversation(to) ? this.inRoom(s, to, body, reply) : this.direct(me, to, body, reply);
   }
   private aloud(me: string, near: boolean, body: string, reply?: number) {
-    const { arena } = this, { bodies } = arena.world, b = bodies.get(me)!, id = talkOf(b.island), now = Date.now(), hide = this.hide(me), q = this.quoted(me, this.store.find(id), reply), place = near ? b.venue ?? terrainOf(b.island).venueAt(b) : null;
+    const { arena } = this, { bodies } = arena.world, b = bodies.get(me)!, id = talkOf(b.island), now = Date.now(), hide = this.hide(me), q = this.quoted(me, this.store.find(id), reply), place = near ? b.venue ?? terrainOf(b.island).venueAt(b) : TO_ALL;
     const heard = [...bodies.values()].filter((o) => o.id !== me && !isPartner(o.id) && o.island === b.island && (!near || Math.hypot(o.x - b.x, o.z - b.z) < CHAT.near) && !hide.has(o.id)), each = heard.length <= CHAT.circle;
     const n = this.db.tx(() => {
       if (!follows(this.store.seat(me, id))) this.store.sit(me, id, 'guest', now, { read: this.store.last(id) });
       const n = this.store.post(id, me, body, now, { reply, place }), unread = (o: string) => { const x = this.store.seat(o, id); return x ? this.store.unread(x, this.hide(o)) : 1; };
       for (const o of heard) {
-        const yours = q?.from_id === o.id, said = { message_id: n, from: arena.from(me), untrusted_text: body, ...(near ? { said_at: place } : { to_everybody_here: true }), ...(yours ? { replies_to_you: true } : {}) };
+        const yours = q?.from_id === o.id, said = { message_id: n, from: arena.from(me), untrusted_text: body, ...(!near ? { to_everybody_here: true } : place ? { said_at: place } : {}), ...(yours ? { replies_to_you: true } : {}) };
         if (each) arena.notify(o.id, 'overheard', { conversation_id: id, ...said }); else this.notices.ring(o.id, id, 'overheard', () => unread(o.id), said, yours);
       }
       return n;

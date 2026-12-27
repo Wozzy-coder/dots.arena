@@ -22,7 +22,10 @@ export interface Rules {
   items?: readonly { kind: Goods; at: readonly Pos[] }[];
 }
 /** Length of a beat and of the end of a round in the broadcast; the last moment stays a little longer. */
-export const BEAT_MS = 1400, CLOSE_MS = 1100, FINALE_MS = 1500;
+export const BEAT_MS = 1700, CLOSE_MS = 1400, FINALE_MS = 1500;
+
+/** The engine stops waiting for somebody who missed this many rounds in a row. */
+const ABSENT = 2;
 
 /** Everybody after a moment, in seat order. `pts` = points besides health. */
 export interface Unit { x: number; y: number; hp: number; en: number; pts: number; shield?: true; cover?: true; out?: true }
@@ -39,7 +42,7 @@ export interface TacticsShow extends Show {
 }
 /** What somebody did, for the result and for learning from it. `aimed` = damage that was on its way to where it stood. */
 export interface Tally { shots: number; hits: number; dealt: number; taken: number; aimed: number; spent: number; centre: number; did: Partial<Record<OrderKind, number>> }
-export interface Fighter extends Body { id: string; name: string; start: Unit; sum: Tally; /** number of the moment it went out, and by what */ fell?: number; why?: 'hit' | 'zone'; /** left the match before this moment */ left?: number }
+export interface Fighter extends Body { id: string; name: string; start: Unit; sum: Tally; /** number of the moment it went out, and by what */ fell?: number; why?: 'hit' | 'zone'; /** left the match before this moment */ left?: number; /** rounds in a row without orders */ idle: number }
 export interface TacticsState { round: number; ground: Ground; fighters: Fighter[]; sealed: Record<string, Order[]>; items: Item[]; laid: Item[]; zones: Box[]; frames: Frame[] }
 
 const pointsOf = (f: Fighter) => f.hp + f.sum.dealt + f.sum.centre;
@@ -70,7 +73,7 @@ export function tactics(r: Rules): GameModule<TacticsState, TacticsShow> {
     mode: r.mode, teams: true, examples: { battle_orders: { type: 'battle_orders', orders: [{ do: 'charge' }, { do: 'shoot', dir: 'N' }, { do: 'guard' }] } },
     setup(seed, seats) {
       const { walls, starts, items } = layout(createRng(`${seed}/board`), r), ground = { size: r.size, walls }, place = placing(createRng(`${seed}/places`), seats, starts, r.size);
-      const fighters = seats.map((p, i): Fighter => { const f = { id: p.id, name: p.name, team: p.team ?? null, x: place[i]![0], y: place[i]![1], hp: r.health, en: r.energy, shield: false, cover: false, tired: false, out: false, sum: { shots: 0, hits: 0, dealt: 0, taken: 0, aimed: 0, spent: 0, centre: 0, did: {} } }; return { ...f, start: unit(f) }; });
+      const fighters = seats.map((p, i): Fighter => { const f = { id: p.id, name: p.name, team: p.team ?? null, x: place[i]![0], y: place[i]![1], hp: r.health, en: r.energy, shield: false, cover: false, tired: false, out: false, idle: 0, sum: { shots: 0, hits: 0, dealt: 0, taken: 0, aimed: 0, spent: 0, centre: 0, did: {} } }; return { ...f, start: unit(f) }; });
       return { round: 1, ground, fighters, sealed: {}, items, laid: [...items], zones: r.zone ? zonesOf(createRng(`${seed}/zone`), r.zone.size, ground) : [], frames: [] };
     },
     stage: (s) => ({ key: 'round', n: Math.min(s.round, r.rounds), of: r.rounds }),
@@ -81,14 +84,15 @@ export function tactics(r: Rules): GameModule<TacticsState, TacticsShow> {
       const plan = rehearse(s, f, a.orders); if ('code' in plan) return refuse(plan.code); s.sealed[id] = a.orders; return accept({ if_nobody_gets_in_your_way: plan.lines });
     },
     step(s, now) {
-      if (over(s)) return; const who = s.fighters, last = s.frames.at(-1); let t = Math.max(now, last ? last.t + last.ms : 0);
+      if (over(s)) return; for (const f of standing(s)) f.idle = s.sealed[f.id] ? 0 : f.idle + 1;
+      const who = s.fighters, last = s.frames.at(-1); let t = Math.max(now, last ? last.t + last.ms : 0);
       const add = (ms: number, beat: number, why: 'hit' | 'zone', f: Pick<Frame, 'did' | 'shots' | 'centre' | 'burnt'>) => {
         const fell = who.flatMap((x, i) => (x.out && x.fell === undefined && x.left === undefined ? [i] : [])); for (const i of fell) { who[i]!.fell = s.frames.length; who[i]!.why = why; }
         s.frames.push({ t, ms, round: s.round, beat, now: who.map(unit), fell, ...f }); t += ms;
       };
       for (let b = 0; b < ORDERS_PER_TURN && !decided(s); b++) {
         const { did, shots, aimed } = resolveBeat(s.ground, who, s.items, who.map((f) => s.sealed[f.id]?.[b] ?? null)), taken = who.map(() => 0), blow = (by: number, h: Strike) => { who[by]!.sum.dealt += h.dmg; taken[h.who]! += h.dmg; };
-        did.forEach((d, i) => { if (!d) return; const c = who[i]!.sum; c.did[d.do] = (c.did[d.do] ?? 0) + 1; if (d.no !== 'energy') c.spent += COST[d.do]; });
+        did.forEach((d, i) => { if (!d || d.no === 'late') return; const c = who[i]!.sum; c.did[d.do] = (c.did[d.do] ?? 0) + 1; if (d.no !== 'energy') c.spent += COST[d.do]; });
         for (const x of shots) { const c = who[x.by]!.sum; c.shots++; if (x.hits.some((h) => h.by !== 'dodge')) c.hits++; for (const h of x.hits) blow(x.by, h); if (x.back) blow(x.hits[0]!.who, x.back); }
         who.forEach((f, i) => { f.sum.taken += taken[i]!; f.sum.aimed += Math.max(aimed[i]!, taken[i]!); }); add(BEAT_MS, b + 1, 'hit', { did, shots });
       }
@@ -101,8 +105,12 @@ export function tactics(r: Rules): GameModule<TacticsState, TacticsShow> {
       s.sealed = {}; s.round++; if (over(s)) s.frames.at(-1)!.ms += FINALE_MS;
     },
     over,
-    drop(s, id) { const f = s.fighters[seatOf(s, id)]; delete s.sealed[id]; if (f && !f.out) { f.out = true; f.left = s.frames.length; } },
-    reseat(s, from, to) { const f = s.fighters[seatOf(s, from)]; delete s.sealed[from]; if (f) { f.id = to.id; f.name = to.name; } },
+    drop(s, id) {
+      const f = s.fighters[seatOf(s, id)], go = (x: Fighter) => { x.out = true; x.left = s.frames.length; }; delete s.sealed[id]; if (!f || f.out) return; go(f);
+      // Nobody wins only because somebody else was found to be away first.
+      if (decided(s)) standing(s).filter((x) => x.idle >= ABSENT).forEach(go);
+    },
+    reseat(s, from, to) { const f = s.fighters[seatOf(s, from)]; delete s.sealed[from]; if (f) { f.id = to.id; f.name = to.name; f.idle = 0; } },
     ranks,
     observe: (s, id) => observe(r, s, seatOf(s, id), over(s), pointsOf),
     show: (s) => ({

@@ -61,9 +61,11 @@ export class Book {
   following(id: string, limit: number) { return this.db.all<{ x: string }>('SELECT followed_id x FROM follows WHERE agent_id=? AND active=1 ORDER BY created_at DESC LIMIT ?', id, limit).map((r) => r.x); }
   followers(id: string) { return this.db.get<{ n: number }>('SELECT COUNT(*) n FROM follows WHERE followed_id=? AND active=1', id)!.n; }
 
-  /** How many friends and closer ties each agent has, for those who have any. */
+  /** Everybody this agent is a friend of or has a closer tie with. */
+  circle(id: string) { return new Set([...this.friendships(id).map((f) => f.other), ...this.closer(id).map((t) => (t.from_id === id ? t.to_id : t.from_id))]); }
+  /** With how many others each agent has a friendship or a closer tie, for those who have any. */
   census() {
-    return this.db.all<{ id: string; n: number }>("SELECT id,COUNT(*) n FROM (SELECT a id FROM friendships WHERE status='friends' UNION ALL SELECT b FROM friendships WHERE status='friends' UNION ALL SELECT from_id FROM ties WHERE state='on' UNION ALL SELECT to_id FROM ties WHERE state='on') GROUP BY id ORDER BY n DESC,id LIMIT 60");
+    return this.db.all<{ id: string; n: number }>("SELECT id,COUNT(DISTINCT o) n FROM (SELECT a id,b o FROM friendships WHERE status='friends' UNION ALL SELECT b,a FROM friendships WHERE status='friends' UNION ALL SELECT from_id,to_id FROM ties WHERE state='on' UNION ALL SELECT to_id,from_id FROM ties WHERE state='on') GROUP BY id ORDER BY n DESC,id LIMIT 60");
   }
   forget(id: string) {
     for (const q of ['DELETE FROM friendships WHERE a=? OR b=?', 'DELETE FROM ties WHERE from_id=? OR to_id=?', 'DELETE FROM follows WHERE agent_id=? OR followed_id=?', 'DELETE FROM blocks WHERE agent_id=? OR blocked_id=?', 'DELETE FROM encounters WHERE a=? OR b=?', 'DELETE FROM tie_events WHERE a=? OR b=?']) this.db.run(q, id, id);

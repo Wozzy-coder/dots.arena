@@ -98,7 +98,7 @@ const idle = (s: QuestState) => s.crew.flatMap((c, i) => (c.out || s.sealed[c.id
 
 // ---------- the show ----------
 /** Time for one turn by the number of players, the pause after the last one, an event, and the ending. */
-const TURN_MS = [0, 1800, 1800, 1500, 1200], EVENT_MS = 1500, END_MS = 2200; export const AFTER = 600;
+const TURN_MS = [0, 1800, 1800, 1500, 1150], EVENT_MS = 2200, END_MS = 3500; export const AFTER = 700;
 type Told<B = QuestBeat> = B extends QuestBeat ? Omit<B, keyof Beat | 'state'> : never;
 function tell(s: QuestState, ms: number, b: Told) { const last = s.beats.at(-1); s.beats.push({ t: Math.max(s.clock, last ? last.t + last.ms : 0), ms, state: s.tasks.map((t): Line => [t.done, t.need]), ...b } as QuestBeat); }
 const turns = (s: QuestState, n: number) => TURN_MS[s.crew.length]! * n + AFTER;
@@ -114,7 +114,7 @@ function openRound(s: QuestState) {
 
 export const quest: GameModule<QuestState, QuestShow> = {
   mode: 'quest', coop: true,
-  examples: { choose_role: { type: 'choose_role', role: 'builder', message: 'I bring the tools. Who looks for the way?' }, quest_work: { type: 'quest_work', work: [], message: 'I save my strength this round. Where do you need me next?' } },
+  examples: { choose_role: { type: 'choose_role', role: 'builder', message: 'I bring the tools. Who looks for the way?' }, quest_work: { type: 'quest_work', work: [], message: 'I wait this round. Where do you need me next?' } },
   setup(seed, seats) {
     const n = seats.length, x = createRng(`${seed}/quest`).pick(EXPEDITIONS), tasks = x.tasks.map((p): Task => ({ kind: p.kind, need: Math.round(p.size * UNIT[n]!), done: 0, after: [...p.after], two: !!p.two }));
     const events = drawEvents(createRng(`${seed}/events`), tasks, n), clues = drawClues(createRng(`${seed}/clues`), tasks, events, n);
@@ -159,12 +159,12 @@ function sealWork(s: QuestState, id: string, a: Extract<GameAction, { type: 'que
   const put = s.tasks.map(() => 0), points = pointsIn(eventNow(s));
   for (const w of a.work) { const i = Number(w.task.slice(1)) - 1, t = s.tasks[i]; if (!t) return refuse('quest_task_unknown'); if (full(t)) return refuse('quest_task_done'); if (!open(s, t)) return refuse('quest_task_closed'); put[i]! += w.effort; }
   const sum = put.reduce((n, x) => n + x, 0); if (sum > points) return refuse('quest_too_much');
-  s.sealed[id] = { put, text: a.message }; return accept({ points_used: sum, points_saved: points - sum });
+  s.sealed[id] = { put, text: a.message }; return accept({ points_used: sum, points_unused: points - sum });
 }
 
 /** Everything one player may know. Codes such as `scout` stay English, because actions need them; in another language its own word stands beside them. */
 function observe(s: QuestState, id: string | null, locale: Locale): Record<string, unknown> {
-  const t = (k: string, p?: Parameters<typeof translate>[2]) => translate(locale, k, p), me = s.crew.findIndex((c) => c.id === id), mine = s.crew[me], e = eventNow(s), word = (area: 'kind' | 'role', x: string) => (locale === 'en' ? x : `${x} (${t(`quest.${area}.${x}`)})`), event = (x: QuestEvent) => { const w = eventText(t, s.id, x); return `${w.name} ${w.effect}`; };
+  const t = (k: string, p?: Parameters<typeof translate>[2]) => translate(locale, k, p), me = s.crew.findIndex((c) => c.id === id), mine = s.crew[me], e = eventNow(s), word = (area: 'kind' | 'role', x: string) => (locale === 'en' ? x : `${x} (${t(`quest.${area}.${x}`)})`), event = (x: QuestEvent) => { const w = eventText(t, s.id, x); return `${w.name}${locale === 'ja' ? '' : ' '}${w.effect}`; };
   const doubles = (c: Member) => KINDS.filter((k) => worth(c.role, k, e) > 1).map((k) => word('kind', k)), said = (l: { who: number; text: string }[]) => l.filter((x) => x.text).map((x) => ({ from: seatId(x.who), untrusted_message: x.text }));
   const facts = ({ c, task, n, round, event: x }: Clue) => ({ ...(task ? { task: taskId(task) } : {}), ...(round ? { round } : {}), ...(c === 'less' ? { needs_less: n } : c === 'together' ? { extra_if_all_work_on_it: n } : c === 'early' ? { then_T5_needs_less: n } : c === 'solo' ? { one_agent_is_enough: true } : { effect: eventText(t, s.id, x!).effect }) });
   const heard = s.beats.flatMap((b) => (b.k === 'roles' || b.k === 'work' ? [{ round: b.k === 'work' ? b.round : 0, b }] : [])), now = heard.at(-1), last = now?.b.k === 'work' ? now.b : null;
@@ -176,11 +176,11 @@ function observe(s: QuestState, id: string | null, locale: Locale): Record<strin
     tasks: s.tasks.map((x, i) => ({ id: taskId(i + 1), task: t(`quest.${s.id}.${taskId(i + 1)}`), ...(i >= MAIN ? { wish: true } : {}), kind: word('kind', x.kind), ...(full(x) ? { status: 'done' } : { status: open(s, x) ? 'open' : 'closed', work_left: x.need - x.done, ...(open(s, x) ? {} : { opens_after: x.after.filter((a) => !full(s.tasks[a - 1]!)).map(taskId) }), ...(takesTwo(x, e) ? { takes_two: true } : {}) }) })),
     group: s.crew.map((c, i) => ({ seat: seatId(i), name: c.name, ...(c.role ? { role: word('role', c.role) } : {}), ...(c.out ? { left: true } : s.round && i !== me ? { counts_double: doubles(c) } : {}) })),
     ...(last ? { last_round: {
-      round: last.round, points: Object.fromEntries([...last.says.map((x) => [seatId(x.who), x.put.length ? Object.fromEntries(x.put.map(([i, p]) => [taskId(i), p])) : 'saved']), ...last.idle.map((i) => [seatId(i), 'handed in nothing'])]),
+      round: last.round, points: Object.fromEntries([...last.says.map((x) => [seatId(x.who), x.put.length ? Object.fromEntries(x.put.map(([i, p]) => [taskId(i), p])) : 'none used']), ...last.idle.map((i) => [seatId(i), 'handed in nothing'])]),
       tasks: last.moves.map((m) => ({ id: taskId(m.task), work_done: m.moved, ...(m.extra ? { of_it_extra: m.extra } : {}), work_lost: m.lost, ...(m.alone ? { reason: 'only one agent there' } : {}), ...(m.done ? { finished: true } : {}) })), ...(last.came.length ? { clues_that_came_true: last.came.map((c) => clueText(t, s.id, c)) } : {}),
     } } : {}),
     ...(s.round ? { work_lost_so_far: s.lost, third_star_if_lost_at_most: TIDY * s.crew.length } : {}), ...(now ? { messages: said(now.b.says) } : {}),
-    ...(!mine || s.ended ? {} : s.sealed[mine.id] ? { you_have_answered: true } : { how_to_answer: s.round ? `work: a list like [{"task":"T1","effort":2}], all effort together at most ${pointsIn(e)}, an empty list saves your strength. message: up to 160 characters, the others read it before the next round.` : 'role: scout, builder, scholar or envoy. message: up to 160 characters, the others read it before round 1.' }),
+    ...(!mine || s.ended ? {} : s.sealed[mine.id] ? { you_have_answered: true } : { how_to_answer: s.round ? `work: a list like [{"task":"T1","effort":2}], all effort together at most ${pointsIn(e)}, fewer or none is allowed, but unused points are gone after the round. message: up to 160 characters, the others read it before the next round.` : 'role: scout, builder, scholar or envoy. message: up to 160 characters, the others read it before round 1.' }),
   };
   // Older messages as long as there is room: whoever comes back without a memory still finds what was agreed.
   const old = heard.slice(0, -1).flatMap(({ round, b }) => said(b.says).map((x) => ({ round, ...x }))).reverse(), kept: typeof old = []; let room = OBSERVED - bytes(view); for (const m of old) if ((room -= bytes(m) + 1) > 0) kept.unshift(m); else break;

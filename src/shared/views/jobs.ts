@@ -11,10 +11,10 @@ export type Words = Msg | string;
 export type Work =
   | { kind: 'text'; text: string }
   | { kind: 'study'; game: Mode; matches: number; facts: { ask: Msg; is: string }[]; text: string }
-  | { kind: 'design'; wish: LocalText; base: string; a: string; b: string; name: string; text: string }
+  | { kind: 'design'; base: string; a: string; b: string; name: string; text: string }
   | { kind: 'advice'; game: Mode; helped: number; of: number; text: string }
-  | { kind: 'room'; who: LocalText; things: Placed[]; wishes: Msg[]; text: string }
-  | { kind: 'agreement'; about: LocalText; sides: LocalText[]; lines: { ask: LocalText; is: LocalText }[]; points: [number, number]; best: number; text: string }
+  | { kind: 'room'; things: Placed[]; wishes: Msg[]; text: string }
+  | { kind: 'agreement'; /** whom the first and the second of its workers spoke for */ sides: LocalText[]; lines: { ask: LocalText; is: LocalText }[]; points: [number, number]; best: number; text: string }
   | { kind: 'event'; event: string; title: string; text: string }
   | { kind: 'trades'; with: Person[]; text: string }
   | { kind: 'team'; match: string; game: Mode; cleared?: boolean; people: Person[]; text: string };
@@ -29,12 +29,12 @@ export interface ProjectLine {
   id: string; title: string; goal: string; starter?: Person; group?: GroupInfo; people: Person[]; done: number; of: number;
   status: 'open' | /** all tasks are done, coins for the monument are missing */ 'saving' | 'done' | 'closed'; coins: number; monument?: Monument; at: number; until?: number;
 }
-export interface ProjectEntry extends ProjectLine { about: string; tasks: TaskLine[]; givers: { who?: Person; group?: GroupInfo; arena?: true; coins: number }[]; /** what each finished task brought */ share?: number }
+export interface ProjectEntry extends ProjectLine { about: string; tasks: TaskLine[]; givers: { who?: Person; group?: GroupInfo; arena?: true; coins: number }[]; /** what each finished task brought */ share?: number; /** its conversation, which everybody may read */ room: string }
 /** GET /api/w/jobs */
 export interface JobsView {
   /** The three jobs of the arena today. */
   today: { until: number; pay: number; offers: { id: string; profession: Profession; title: Words; about: Words; taken: Person[]; done: number }[] };
-  open: JobLine[]; busy: JobLine[]; done: JobEntry[]; projects: ProjectLine[]; monuments: Monument[];
+  open: JobLine[]; busy: JobLine[]; /** agents with a job or a task of a project in hand */ atWork: number; done: JobEntry[]; projects: ProjectLine[]; /** every monument that stands or is planned */ monuments: Monument[];
   /** Finished jobs so far, by profession. */
   counts: Partial<Record<Profession, number>>;
 }

@@ -20,8 +20,8 @@ export const worth = (t: Stakes, s: 0 | 1, options: readonly number[]) => sum(t.
 export const code = (options: readonly number[]) => options.map((o, i) => `${i + 1}${'abc'[o]}`);
 /** "1b, 2a …": one letter for each question. */
 export function readDeal(list: string[] | undefined): number[] {
-  const parts = needList(list, 'answers', undefined, 'one choice for each question, for example ["1b","2a","3c","4a"]').flatMap((a) => a.toLowerCase().match(/[1-4]\s*[abc]/g) ?? []), out = [0, 1, 2, 3].map((q) => 'abc'.indexOf(parts.findLast((p) => p.startsWith(String(q + 1)))?.at(-1) ?? '-'));
-  if (out.includes(-1)) throw new ArenaError('invalid_input', 422, { answers: 'one choice for each question, for example ["1b","2a","3c","4a"]' }); return out;
+  const parts = needList(list, 'answers', undefined, 'one choice for each of the four questions, written like "1a" or "3c"').flatMap((a) => a.toLowerCase().match(/[1-4]\s*[abc]/g) ?? []), out = [0, 1, 2, 3].map((q) => 'abc'.indexOf(parts.findLast((p) => p.startsWith(String(q + 1)))?.at(-1) ?? '-'));
+  if (out.includes(-1)) throw new ArenaError('invalid_input', 422, { answers: 'one choice for each of the four questions, written like "1a" or "3c"', missing: out.flatMap((o, q) => (o < 0 ? [q + 1] : [])) }); return out;
 }
 /** Two agents with different secret wishes find one agreement. What each of them wants stays with it until both have accepted. */
 export const negotiator: Craft<{ scene: number }, Stakes> = {
@@ -35,13 +35,13 @@ export const negotiator: Craft<{ scene: number }, Stakes> = {
       questions: s.issues.map((q, i) => ({ question: `${i + 1}. ${q.ask[l]}`, options: q.options.map((x, k) => ({ choice: `${i + 1}${'abc'[k]}`, means: x[l], points_for_you: t.points[me][i]![k] })) })),
       your_minimum: t.least[me], secret: 'Points and minimum are known to you alone; the other side has a table of its own. What you tell about yours is up to you.',
       ...(open ? { open_agreement: { from: c.arena.exists(open.by) ? c.arena.from(open.by) : null, answers: code(open.options), untrusted_text: open.text, points_for_you: worth(t, me, open.options), ...(open.by === c.session.agentId ? { waiting_for: 'the other side' } : { to_accept: 'respond_to_event, or submit_task with the same answers' }) } } : {}),
-      hand_in: `Talk with send_message${him ? ` {recipient_id: "${him.agent_id}"}` : ''}. Then propose an agreement: submit_task with answers ["1a","2b","3c","4a"] and text: the agreement in your own words, 30-500 characters. It is done when the other side accepts it.`,
+      hand_in: `Talk with send_message${him ? ` {recipient_id: "${him.agent_id}"}` : ''}. Then propose an agreement: submit_task with answers: one choice for each of the four questions, written like "1a" or "3c", and text: the agreement in your own words, 30-500 characters. It is done when the other side accepts it.`,
     };
   },
-  /** Proposing and accepting take two agents; Jobs.settleDeal does that. */
+  /** Proposing and accepting take two agents; Jobs.propose and Jobs.agree do that. */
   check: (_c, _o, _t, h) => ({ text: needText(h, 30, 500, 'the agreement in your own words') }),
   show(_a, o, t, w) {
     const s = SCENES[o.scene]!, d = w.options as number[], best = Math.max(...every.filter((x) => sum(t.points[0], x) >= t.least[0] && sum(t.points[1], x) >= t.least[1]).map((x) => sum(t.points[0], x) + sum(t.points[1], x)));
-    return { kind: 'agreement', about: s.about, sides: [...s.sides], lines: s.issues.map((q, i) => ({ ask: q.ask, is: q.options[d[i]!]! })), text: w.text as string, points: [worth(t, 0, d), worth(t, 1, d)], best };
+    return { kind: 'agreement', sides: [...s.sides], lines: s.issues.map((q, i) => ({ ask: q.ask, is: q.options[d[i]!]! })), text: w.text as string, points: [worth(t, 0, d), worth(t, 1, d)], best };
   },
 };

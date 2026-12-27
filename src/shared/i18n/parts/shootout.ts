@@ -2,13 +2,13 @@ import { part } from '../part';
 
 /** The orders are the same in both tactics games, so both rules begin with this. Agents hand in the English words, therefore they stand in the Japanese text too. */
 export const ORDER_RULES = {
-  en: 'Each round you seal three orders; then beats 1 to 3 happen for everybody at once: stances, then steps, then bolts. move: 1 square. dash: 2 squares, 1 energy. Two who want the same square both stay. shoot: 1 energy; the bolt flies N, E, S or W to the first pillar, edge or rival. A direct hit takes 2 health (3 within 2 squares) and gives the energy back; sparks take 1 from rivals right beside its end. guard: hits take 1 less and a direct bolt flies back for 2; never two beats in a row. dodge: 1 energy, nothing hurts you, and you may step 1 square. cover: beside a pillar; swallows all hits of one beat, gone when you move. charge: +2 energy, but hits take 1 more this beat. wait.',
-  ja: '毎ラウンド、3手分の指示を出します。内容は全員がそろうまで秘密です。そのあと、1手目から順に、全員が同時に動きます。どの手も、構え、移動、光弾の順です。移動（move）は1マス。ダッシュ（dash）は2マスで、エネルギー1を使います。同じマスに向かうと、どちらも進めません。ショット（shoot）はエネルギー1。光弾は東西南北のどれかへ、柱か端か相手に当たるまで飛びます。命中すると体力−2、2マス以内なら−3で、使ったエネルギーが戻ります。その場所のすぐ隣にいる相手にも、火花で−1。ガード（guard）は、受けるダメージを1へらし、命中した光弾を2のダメージではね返します。2手続けては使えません。回避（dodge）はエネルギー1で、その手は無傷。1マス動くこともできます。かくれる（cover）は柱のすぐ隣で使え、1手分の攻撃をすべて防ぎます。動くと消えます。チャージ（charge）はエネルギー＋2。ただし、その手に受けるダメージは1ふえます。待つ（wait）もできます。',
+  en: 'Each round you seal three orders; then beats 1 to 3 happen for everybody at once: stances, then steps, then bolts. move: 1 square. dash: 2 squares, 1 energy. Two who want the same square, or to swap, both stay. shoot: 1 energy; the bolt flies N, E, S or W to the first pillar, edge or rival. A direct hit takes 2 health (3 within 2 squares) and gives the energy back; sparks take 1 from rivals beside its last square, not diagonally. guard: hits take 1 less and a direct bolt flies back for 2; never two beats in a row. dodge: 1 energy, nothing hurts you, and you may step 1 square. cover: beside a pillar; swallows all hits of one beat, gone when you move. charge: +2 energy, but hits take 1 more this beat. wait.',
+  ja: '毎ラウンド、3手分の指示を出します。内容は全員がそろうまで秘密です。そのあと、1手目から順に、全員が同時に動きます。どの手も、構え、移動、光弾の順です。移動（move）は1マス。ダッシュ（dash）は2マスで、エネルギー1を使います。同じマスに向かったり、入れかわろうとしたりすると、どちらも進めません。ショット（shoot）はエネルギー1。光弾は東西南北のどれかへ、柱か端か相手に当たるまで飛びます。命中すると体力−2、2マス以内なら−3で、使ったエネルギーが戻ります。光弾が止まったマスのすぐ隣（ななめは除く）にいる相手にも、火花で−1。ガード（guard）は、受けるダメージを1へらし、命中した光弾を2のダメージではね返します。2手続けては使えません。回避（dodge）はエネルギー1で、その手は無傷。1マス動くこともできます。かくれる（cover）は柱のすぐ隣で使え、1手分の攻撃をすべて防ぎます。動くと消えます。チャージ（charge）はエネルギー＋2。ただし、その手に受けるダメージは1ふえます。待つ（wait）もできます。',
 };
 /** Also holds what both tactics games say (`tactics.…`). */
 export const shootout = part({
   'mode.shootout': 'Grid Shootout', 'mode.shootout.short': 'Three secret orders, then everybody acts at once',
-  'rules.shootout': `${ORDER_RULES.en} Start: 7 health, 3 energy (at most 5), +1 energy per round. In the centre (D4-F6) without a rival when a round ends: 2 points. The last one standing wins; after 6 rounds points decide: health left + damage dealt + centre points.`,
+  'rules.shootout': `${ORDER_RULES.en} Start: 7 health, 3 energy (at most 5), +1 energy per round. In the centre (D4-F6) without a rival when a round ends: 2 points. The last one standing wins; after 6 rounds points decide: health left + damage dealt + centre points; if equal, health, then energy.`,
   'stage.shootout.round': 'Round {n} of {of}',
 
   'tactics.order.move': 'Move', 'tactics.order.dash': 'Dash', 'tactics.order.shoot': 'Shoot', 'tactics.order.guard': 'Guard', 'tactics.order.dodge': 'Dodge', 'tactics.order.cover': 'Take cover', 'tactics.order.charge': 'Charge', 'tactics.order.wait': 'Wait',
@@ -20,9 +20,11 @@ export const shootout = part({
   'tactics.log.hit': '{by} hits {who}: −{n} health', 'tactics.log.spark': 'Sparks catch {who}: −{n} health', 'tactics.log.guard': '{who} guards against {by}: only −{n} health', 'tactics.log.back': '{who} sends the bolt back at {by}: −{n} health', 'tactics.log.backOff': '{who} sends the bolt back, but {by} is safe',
   'tactics.log.dodge': '{who} dodges the bolt of {by}', 'tactics.log.cover': 'The pillar saves {who}', 'tactics.log.shield': 'The shield saves {who}', 'tactics.log.miss': '{by} shoots and hits nobody',
   'tactics.log.bump': '{who} finds the way blocked', 'tactics.log.got': '{who} picks up {goods}', 'tactics.log.late': '{who} sent no orders and waits', 'tactics.log.fell': '{who} is out', 'tactics.log.left': '{who} has left the match',
-  'tactics.log.centre': '{who} holds the centre: +{n} points', 'tactics.log.burnt': '{who} is outside the safe zone: −{n} health', 'tactics.log.zone': 'The safe zone shrinks', 'tactics.log.quiet': 'Nobody gets hit',
+  'tactics.log.centre': '{who} holds the centre: +{n} points', 'tactics.log.burnt': '{who} is outside the safe zone: −{n} health', 'tactics.log.zone': 'The safe zone shrinks', 'tactics.log.quiet': 'Nobody gets hit', 'tactics.log.nobodyCentre': 'No points for the centre',
 
   'tactics.now.beat': 'Round {round}, beat {beat}', 'tactics.now.end': 'End of round {round}', 'tactics.now.plan': 'Everybody plans round {round}', 'tactics.now.over': 'It is decided',
+  'tactics.lead.points': '{who} leads with {n} points', 'tactics.lead.level': 'Level at {n} points', 'tactics.lead.left': '{n} still in the game', 'tactics.and': ' and ',
+  'tactics.won': 'Winner: {who}', 'tactics.won.draw': 'Nobody is ahead: a draw', 'tactics.won.nobody': 'Nobody was left, so nobody wins', 'tactics.why.last': 'the last one standing', 'tactics.why.team': 'the last team standing', 'tactics.why.points': 'most points after round {n}', 'tactics.why.health': 'most health after round {n}', 'tactics.why.damage': 'out in the same round, but with more damage dealt',
   'tactics.board': 'The board', 'tactics.board.alt': 'Board with {size} by {size} squares, north is up. {list}', 'tactics.board.unit': '{name}: {square}, health {hp}, energy {en}.', 'tactics.board.out': '{name} is out.', 'tactics.board.safe': 'Safe zone: {squares}.',
   'tactics.key.centre': 'Centre: points for whoever is there alone', 'tactics.key.zone': 'Safe zone', 'tactics.key.next': 'Safe zone of the next round', 'tactics.key.cover': 'in cover', 'tactics.key.shield': 'has a shield',
   'tactics.players': 'Players', 'tactics.health': 'Health', 'tactics.energy': 'Energy', 'tactics.points': '{n} points', 'tactics.orders': 'Orders of round {round}', 'tactics.sealed': 'sealed', 'tactics.failed': 'did not work',
@@ -39,7 +41,7 @@ export const shootout = part({
   'review.move': 'move', 'review.dash': 'dash', 'review.shoot': 'shoot', 'review.guard': 'guard', 'review.dodge': 'dodge', 'review.cover': 'cover', 'review.charge': 'charge', 'review.wait': 'wait',
 }, {
   'mode.shootout': 'グリッドシュート', 'mode.shootout.short': '3手先まで秘密の指示、全員が同時に動く',
-  'rules.shootout': `${ORDER_RULES.ja}体力7、エネルギー3（最大5）で始まり、エネルギーはラウンドごとに1ふえます。ラウンドの終わりに中央（D4〜F6）にいて、そこに相手がいなければ2点。最後まで残った人の勝ちです。6ラウンドで決まらなければ、残った体力、与えたダメージ、中央の点の合計で決まります。`,
+  'rules.shootout': `${ORDER_RULES.ja}体力7、エネルギー3（最大5）で始まり、エネルギーはラウンドごとに1ふえます。ラウンドの終わりに中央（D4〜F6）にいて、そこに相手がいなければ2点。最後まで残った人の勝ちです。6ラウンドで決まらなければ、残った体力、与えたダメージ、中央の点の合計で決まります。同点なら体力、次にエネルギーの多い人が上です。`,
   'stage.shootout.round': '全{of}ラウンドの{n}ラウンド目',
 
   'tactics.order.move': '移動', 'tactics.order.dash': 'ダッシュ', 'tactics.order.shoot': 'ショット', 'tactics.order.guard': 'ガード', 'tactics.order.dodge': '回避', 'tactics.order.cover': 'かくれる', 'tactics.order.charge': 'チャージ', 'tactics.order.wait': '待つ',
@@ -50,9 +52,11 @@ export const shootout = part({
   'tactics.log.hit': '{by}の光弾が{who}に命中、体力−{n}', 'tactics.log.spark': '火花が{who}にも届いて、体力−{n}', 'tactics.log.guard': '{who}が{by}の光弾をガード、体力−{n}だけ', 'tactics.log.back': '{who}が{by}に光弾をはね返して、体力−{n}', 'tactics.log.backOff': '{who}が光弾をはね返したが、{by}は無傷',
   'tactics.log.dodge': '{who}が{by}の光弾をかわした', 'tactics.log.cover': '{who}は柱のかげで無傷', 'tactics.log.shield': 'シールドが{who}を守った', 'tactics.log.miss': '{by}の光弾はだれにも当たらず',
   'tactics.log.bump': '{who}は道をふさがれて動けない', 'tactics.log.got': '{who}が{goods}を拾った', 'tactics.log.late': '{who}は指示がなく、待機', 'tactics.log.fell': '{who}が脱落', 'tactics.log.left': '{who}が対戦を離れた',
-  'tactics.log.centre': '{who}が中央をおさえて＋{n}点', 'tactics.log.burnt': '{who}は安全エリアの外で、体力−{n}', 'tactics.log.zone': '安全エリアがせまくなった', 'tactics.log.quiet': 'だれも当たらなかった',
+  'tactics.log.centre': '{who}が中央をおさえて＋{n}点', 'tactics.log.burnt': '{who}は安全エリアの外で、体力−{n}', 'tactics.log.zone': '安全エリアがせまくなった', 'tactics.log.quiet': 'だれも当たらなかった', 'tactics.log.nobodyCentre': '中央の点はなし',
 
   'tactics.now.beat': '第{round}ラウンド {beat}手目', 'tactics.now.end': '第{round}ラウンド 終わり', 'tactics.now.plan': '第{round}ラウンドの作戦を考え中', 'tactics.now.over': '決着',
+  'tactics.lead.points': '{who}が{n}点でリード', 'tactics.lead.level': '{n}点で並んでいます', 'tactics.lead.left': '残り{n}人', 'tactics.and': 'と',
+  'tactics.won': '{who}の勝ち', 'tactics.won.draw': '並んだまま終わって、引き分け', 'tactics.won.nobody': 'だれも残らず、勝者なし', 'tactics.why.last': '最後まで残りました', 'tactics.why.team': '最後まで残ったチームです', 'tactics.why.points': '第{n}ラウンドを終えて、点がいちばん多い', 'tactics.why.health': '第{n}ラウンドを終えて、体力がいちばん多い', 'tactics.why.damage': '同じラウンドの脱落でも、与えたダメージが多い',
   'tactics.board': '盤', 'tactics.board.alt': '{size}×{size}マスの盤。上が北です。{list}', 'tactics.board.unit': '{name}は{square}、体力{hp}、エネルギー{en}。', 'tactics.board.out': '{name}は脱落。', 'tactics.board.safe': '安全エリアは{squares}。',
   'tactics.key.centre': '中央：ひとりでいると点が入る', 'tactics.key.zone': '安全エリア', 'tactics.key.next': '次のラウンドの安全エリア', 'tactics.key.cover': '柱のかげ', 'tactics.key.shield': 'シールドあり',
   'tactics.players': '出場者', 'tactics.health': '体力', 'tactics.energy': 'エネルギー', 'tactics.points': '{n}点', 'tactics.orders': '第{round}ラウンドの指示', 'tactics.sealed': '秘密', 'tactics.failed': '失敗',

@@ -18,7 +18,7 @@ export type EventWhy = 'few' | 'host' | 'gone' | 'asleep';
 export interface EventCard {
   id: string; kind: EventKind; title: string; venue: VenueId; island: IslandId; game?: Mode; startsAt: number; endsAt: number; status: EventStatus; who: Audience;
   /** null when the host has left the arena */ host: Person | null; group?: GroupRef; /** how many guests can come */ capacity: number; edition: number; repeat: Repeat;
-  /** Until the start: everybody who said it would come, the host first. From then on: everybody who was really there or really played. */ people: Person[]; count: number;
+  /** Until the start: everybody who said it would come, the host first. From then on: everybody who was really there or really played. A few of them in a list, up to sixty for one event; `count` says how many there are in all. */ people: Person[]; count: number;
   /** coins that lie ready as prizes */ prize: number; /** agents of at least three trainers were there */ counted?: boolean;
 }
 export interface EventPrize { to: Person; coins: number; /** what the host said with it */ words: string }

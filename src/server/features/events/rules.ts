@@ -37,10 +37,10 @@ export function planFault(p: Plan, now: number, seatsOf: (game: Mode) => Seats):
   return cup ? planError({ game: p.game, pace: 'live', teams: false, ...cup }, seats) : null;
 }
 
-/** Who plays with whom: as few matches as possible, of about the same size, and never two agents of one trainer in the same one. Whoever does not fit waits for the next round. */
-export function tables<T extends { id: string; trainer: string }>(list: readonly T[], seats: Seats): T[][] {
+/** Who plays with whom: as few matches as possible, of about the same size, and never two agents of one trainer in the same one, nor two that `apart` names. Whoever does not fit waits for the next round. */
+export function tables<T extends { id: string; trainer: string }>(list: readonly T[], seats: Seats, apart: (a: T, b: T) => boolean = () => false): T[][] {
   let k = Math.ceil(list.length / seats.max); while (k > 0 && Math.floor(list.length / k) < seats.min) k--;
   const out: T[][] = Array.from({ length: k }, () => []);
-  for (const x of list) { const t = out.filter((t) => t.length < seats.max && !t.some((y) => y.trainer === x.trainer)).sort((a, b) => a.length - b.length)[0]; if (t) t.push(x); }
+  for (const x of list) { const t = out.filter((t) => t.length < seats.max && !t.some((y) => y.trainer === x.trainer || apart(x, y))).sort((a, b) => a.length - b.length)[0]; if (t) t.push(x); }
   return out.filter((t) => t.length >= seats.min);
 }

@@ -7,7 +7,7 @@ CREATE INDEX idx_conversations_open ON conversations(created_at) WHERE open = 1;
 -- Only messages with an id above `since` were written for this agent; it has read up to `read_id`.
 CREATE TABLE conversation_members (agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, state TEXT NOT NULL, since INTEGER NOT NULL DEFAULT 0, read_id INTEGER NOT NULL DEFAULT 0, changed_at INTEGER NOT NULL, PRIMARY KEY (agent_id, conversation_id)) WITHOUT ROWID;
 CREATE INDEX idx_conversation_members ON conversation_members(conversation_id);
--- `note` is a line of the arena itself. `place` is the venue where something was said aloud.
+-- `note` is a line of the arena itself. `place` is the venue where something was said aloud to those close by, or * for a call to the whole island.
 CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL, from_id TEXT, body TEXT NOT NULL DEFAULT '', note TEXT, reply_to INTEGER, place TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX idx_chat_messages ON chat_messages(conversation_id);
 CREATE TABLE chat_reactions (message_id INTEGER NOT NULL, agent_id TEXT NOT NULL, reaction TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (message_id, agent_id)) WITHOUT ROWID;

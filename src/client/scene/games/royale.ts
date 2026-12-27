@@ -1,4 +1,5 @@
-import type { VenueView, ViewKit } from '../view';
-import { TurnView } from './turn';
+import { ROYALE } from '../../../shared/games/royale';
+import { view as tactics } from './tactics';
 
-export const view = (k: ViewKit): VenueView => new TurnView(k);
+/** A dark field, so that the zone glows. */
+export const view = tactics({ rules: ROYALE, tiles: ['#5f58c2', '#5650b4'], gap: '#3b3790', tall: 1.25 });

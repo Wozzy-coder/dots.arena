@@ -14,6 +14,13 @@ export function eventText(t: Say, id: string, e: QuestEvent) {
 export const clueText = (t: Say, id: string, c: Fact | Clue): string => c.c === 'omen' ? t('quest.clue.omen', { round: c.round!, ...eventText(t, id, c.event!) }) : t(`quest.clue.${c.c}`, { id: taskId(c.task!), task: task(id, c.task!), n: c.n ?? 0, round: c.round ?? 0, goal: task(id, MAIN) });
 
 type Of<K extends QuestBeat['k']> = Extract<QuestBeat, { k: K }>;
+/** What a round brought, in short sentences: tasks finished, extras, and work that was lost. */
+export const recapOf = (t: Say, { moves }: Of<'work'>): { ok: boolean; text: string }[] => [
+  ...moves.filter((m) => m.done).map((m) => ({ ok: true, text: t('quest.finished', { id: taskId(m.task) }) })), ...moves.filter((m) => m.extra).map((m) => ({ ok: true, text: t('quest.extra', { id: taskId(m.task), n: m.extra! }) })), ...moves.filter((m) => m.lost).map((m) => ({ ok: false, text: t(m.alone ? 'quest.alone' : 'quest.lost', { id: taskId(m.task), n: m.lost }) })),
+];
+/** Main tasks that are not done, and how much work each still needs. */
+export const missingOf = (state: Line[]) => state.slice(0, MAIN).flatMap(([done, need], i) => (need > done ? [{ task: i + 1, n: need - done }] : []));
+
 /** What can be seen at one moment of the show. In a round everybody has their turn, one after the other; what a turn brings is counted as it arrives. */
 export function momentOf(g: QuestShow, at: { i: number; k: number } | null) {
   const i = at?.i ?? -1, k = at?.k ?? 0, beat = g.beats[i], past = g.beats.slice(0, i + 1), last = <K extends QuestBeat['k']>(kind: K) => past.findLast((b): b is Of<K> => b.k === kind);

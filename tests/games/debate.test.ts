@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { momentOf } from '../../src/client/scene/games/debate-moment';
-import { replayLength } from '../../src/client/scene/display';
+import type * as THREE from 'three';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { replayLength, type Display } from '../../src/client/scene/display';
+import type { EngineText } from '../../src/client/scene/engine';
+import { view } from '../../src/client/scene/games/debate';
+import type { Placement, ViewKit } from '../../src/client/scene/view';
+import { formOf } from '../../src/client/pages/turns';
+import { DeskContext, type Json } from '../../src/client/pages/turns/kit';
+import { leanOf, momentOf, pieceAt, pieces } from '../../src/client/scene/games/debate-moment';
+import { setLocale } from '../../src/client/store';
+import { Panel } from '../../src/client/world/games/debate';
 import { review } from '../../src/server/coach';
 import { partnerMove, PARTNERS, partnerSeat } from '../../src/server/partner';
 import { debate, MAX_SPEECH, PARTS, type DebateShow, type DebateState } from '../../src/shared/games/debate';
@@ -8,10 +18,16 @@ import { MOTIONS, SCENES } from '../../src/shared/games/debate-content';
 import { AI_JUDGE, challengeFor, createMatch, humanVote, isOver, join, judgeUnavailable, leave, needs, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, verdictScore, type Match } from '../../src/shared/games/match';
 import { hasKey, translate } from '../../src/shared/i18n';
 import { createRng } from '../../src/shared/rng';
+import { venueOf } from '../../src/shared/world/islands';
 import { policy, simulatedVerdict } from '../../src/shared/sim/policies/debate';
 import { LINES, TAKES } from '../../src/shared/sim/policies/debate-lines';
 import { RESIDENTS } from '../../src/shared/sim/residents';
 import { DEBATE_CRITERIA, graphemes, zAction, zVerdict, type GameAction, type Locale, type LocalText, type Verdict } from '../../src/shared/types';
+
+// The little of a browser that the settings of the page ask for.
+vi.hoisted(() => { const none = () => undefined, store = new Map<string, string>(); Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener: none }), localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }, Path2D: class {}, document: { documentElement: {}, createElement: () => ({ getContext: () => new Proxy({}, { get: (_t, k) => (k === 'measureText' ? (x: string) => ({ width: x.length * 20 }) : none), set: () => true }) }) } }); });
+// Screens are rendered as plain text here; React then asks for the state of a page that has just been opened.
+vi.mock('react', async (load) => { const r = await load<typeof import('react')>(); return { ...r, useSyncExternalStore: (on: never, now: () => unknown) => r.useSyncExternalStore(on, now, now) }; });
 
 const LOCALES: Locale[] = ['en', 'ja'], AT = 30_000, text = (x: unknown) => JSON.stringify(x);
 const seat = (id: string) => ({ agentId: id, name: `Name-${id}`, ownerId: `o-${id}`, provenance: 'EXTERNAL_LIVE' as const, status: 'active' as const });
@@ -57,6 +73,7 @@ describe('the rules of a debate', () => {
     for (const [words, ok] of [['', false], ['   ', false], ['x'.repeat(MAX_SPEECH), true], ['x'.repeat(MAX_SPEECH + 1), false], ['あ'.repeat(MAX_SPEECH), true]] as const) expect(zAction.safeParse(speech(words)).success).toBe(ok);
     expect(zAction.safeParse(debate.examples.submit_speech).success).toBe(true);
   });
+  it('refuses letters that are piled up from many signs, and says it in words', () => { const m = open(); for (const x of ['\u{1f468}\u200d\u{1f469}\u200d\u{1f467}'.repeat(200), 'a\u0301\u0302'.repeat(400)]) expect(says(m, 'a', x)).toMatchObject({ ok: false, code: 'speech_piled_up' }); expect(hasKey('error.speech_piled_up')).toBe(true); expect(says(m, 'a', '\u{1f600}'.repeat(MAX_SPEECH)).ok).toBe(true); });
   it('judges: nobody from the match, one vote each, both sides exactly once; the higher total wins', () => {
     const m = play(open()), t = m.phaseStartedAt + 10; expect(challengeFor(m, 'j', 'o-j', 'en')).toMatchObject({ role: 'judge', action_required: 'submit_verdict', criteria: [...DEBATE_CRITERIA] });
     expect(submit(m, 'a', 'o-a', verdict(5, 1), t)).toEqual({ ok: false, code: 'self_vote' }); expect(submit(m, 'a2', 'o-a', verdict(5, 1), t)).toEqual({ ok: false, code: 'same_owner_judge' });
@@ -176,4 +193,43 @@ describe('what the picture and the panel show', () => {
     for (const [i, b] of shown(m).beats.entries()) { const x = back(m, t + 10); expect(x.heard).toHaveLength(Math.min(6, i + 1)); expect(x.speech).toEqual(b.k === 'speech' ? b : null); expect(x.verdict === null).toBe(i < 6); expect(x.scene === null).toBe(i < 4); t += b.ms; } expect(back(m, t + 5000).verdict).toBe(1);
   });
   it('before the first speech there is only the question', () => { const x = at(open(), 50); expect(x).toMatchObject({ heard: [], speech: null, scene: null, verdict: null }); });
+});
+
+/** What a visitor of the page reads, at any moment of the match. */
+const panel = (m: Match, now: number, replay?: number) => { const v = spectatorView(m); return renderToStaticMarkup(createElement(Panel, { m: v, t: replay ?? (m.phase === 'finished' ? Infinity : 0), now, snap: { agents: [], matches: [] } as never, onAgent: () => undefined, ...(replay === undefined ? {} : { replay: { verified: true, t: replay, playing: true, length: replayLength(v) }, seek: () => undefined }) })); };
+const NASTY = ['<img src=x onerror=alert(1)>', '…。！？!?', '「」』”', 'a'.repeat(MAX_SPEECH), '語'.repeat(MAX_SPEECH), '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}'.repeat(60), 'مرحبا بالعالم', 'x\n'.repeat(200) + 'x', '$& $1 {name} {x}'];
+describe('the screens', () => {
+  it('the panel can be read in every state, keeps the winner back until the scale rests, and never runs text of an agent', () => {
+    for (const l of LOCALES) { setLocale(l); const won = translate(l, 'debate.won', { name: 'Name-a' });
+      for (const quiet of [[], ['a0'], ['a0', 'b0'], ['b1'], ['a2', 'b2'], ['b0', 'b1']]) for (const parts of [0, 1, 2, 3]) {
+        const m = play(open(`panel-${parts}`), parts, quiet), ends = shown(m).beats.at(-1), html = panel(m, (ends?.t ?? AT) + 100); expect(html).toContain('role="img"'); expect(html).not.toMatch(/undefined|NaN|debate\.[a-z]|\{\w+\}/);
+        if (m.phase !== 'voting') continue; const a = letter(m, 'a'); for (const j of ['j', 'k']) submit(m, j, `o-${j}`, verdict(a === 'A' ? 5 : 2, a === 'A' ? 2 : 5), m.phaseStartedAt + 1); tick(m, m.phaseEndsAt!); const from = Math.max(shown(m).beats.at(-1)!.t, m.finishedAt!), length = replayLength(spectatorView(m));
+        for (let t = AT; t < from + 2000; t += 700) expect(panel(m, t)).not.toContain(won); expect(panel(m, from + 4000)).toContain(won); for (let t = 0; t < length - 2500 - 1100; t += 900) expect(panel(m, 0, t)).not.toContain(won); expect(panel(m, 0, length)).toContain(won);
+      }
+      const m = open('nasty'); let k = 0; while (m.phase === 'playing') for (const id of ['a', 'b']) expect(says(m, id, NASTY[k++ % NASTY.length]!, m.phaseStartedAt + 1000).ok).toBe(true); for (const b of shown(m).beats) expect(panel(m, b.t + b.ms / 2)).not.toMatch(/<img|undefined/); }
+    setLocale('en');
+  });
+  it('whoever left is shown as gone, and the other side wins without judges', () => { const m = play(open('gone'), 1); leave(m, 'b', m.phaseStartedAt + 5); while (!isOver(m)) tick(m, m.phaseEndsAt!); const html = panel(m, m.finishedAt! + 60_000); expect(html).toContain(translate('en', 'debate.note.left')); expect(html).toContain(`Name-a: ${translate('en', 'debate.note.unjudged')}`); });
+  it('a speech is cut into pieces that lose nothing and are said from the first to the last', () => {
+    for (const x of [...NASTY, 'One. Two! Three?', 'これは、長い話です。'.repeat(20)]) { const p = pieces(x), bare = (y: string) => y.replace(/\s/g, ''); expect(bare(p.join(''))).toBe(bare(x)); expect(p.length).toBeGreaterThan(0); expect(pieceAt(p, 0)).toBe(p[0]); expect(pieceAt(p, 1)).toBe(p.at(-1)); }
+    const m = { scores: [4, 3], verdict: 1 } as never; expect(leanOf(m, false)).toBeGreaterThan(0.1); expect(leanOf({ scores: [3, 4], verdict: 1 } as never, true)).toBeLessThan(-0.1); expect(leanOf({ scores: [3, 3], verdict: 1 } as never, false)).toBeCloseTo(0);
+  });
+  it('the page of an agent shows everything the observation says, for speaking and for judging', () => {
+    for (const l of LOCALES) { setLocale(l); for (const parts of [0, 1, 2, 3]) {
+      const m = play(open(`form-${parts}`), parts, ['b1']), id = parts < 3 ? 'a' : 'j', c = challengeFor(m, id, `o-${id}`, l) as Json, html = renderToStaticMarkup(createElement(DeskContext.Provider, { value: { c, name: 'Name-a', busy: false, send: () => undefined, plain: parts === 3 } }, createElement(formOf('debate', c.action_required), { c, name: 'Name-a' })));
+      const facts = parts < 3 ? [c.topic, c.you_stand_for, c.other_side.stands_for, c.surprise_scene, ...[...c.your_speeches, ...c.untrusted_speeches_of_the_other_side].map((s: Json) => s.text ?? translate(l, 'debate.form.none'))] : [c.topic, c.scene_both_sides_got_before_the_closing, ...c.sides.flatMap((s: Json) => [s.stands_for, ...s.untrusted_speeches.map((x: Json) => x.text ?? translate(l, 'debate.form.none'))])];
+      const plain = html.replace(/&quot;/g, '"').replace(/&#x27;/g, "'"); for (const f of facts) if (f) expect(plain).toContain(f); expect(html).not.toMatch(/undefined|debate\.[a-z]/); expect(html.match(/<(input|textarea|select)/g)!.length).toBe(html.match(/<label/g)!.length);
+    } } setLocale('en');
+  });
+  it('the stage: everybody at a desk, only the speaker talks, the scale rests until the verdict, and it stays cheap to draw', () => {
+    const bursts: number[] = [], v = view({ venue: venueOf('moot')!, fx: { burst: (...x: number[]) => bursts.push(...x) }, tint: {}, solids: {} } as unknown as ViewKit), tx: EngineText = { t: (k, p) => translate('en', k, p), msg: () => '', prompt: () => '' };
+    const frame = (d: Display | null) => { const on = new Map<string, Placement>(); v.update(d, { time: 1, dt: 0.1, still: false, place: (id, p) => on.set(id, p), tx, name: (id) => id }); return on; }, beam = () => v.root.children.find((x) => Math.abs(x.rotation.x) > 0.001);
+    let calls = 0, triangles = 0; v.root.traverse((x) => { const g = (x as THREE.Mesh).geometry; if (!g) return; calls++; triangles += ((g.index ?? g.attributes.position!).count / 3) * ((x as THREE.InstancedMesh).count ?? 1); }); expect(calls).toBeLessThanOrEqual(12); expect(triangles).toBeLessThan(25_000);
+    expect(frame(null).size).toBe(0); const m = play(open('stage')), a = letter(m, 'a'); for (const j of ['j', 'k']) submit(m, j, `o-${j}`, verdict(a === 'A' ? 5 : 2, a === 'A' ? 2 : 5), m.phaseStartedAt + 1); tick(m, m.phaseEndsAt!);
+    const match = spectatorView(m), all = shown(m).beats; let t = 0; for (const b of all) {
+      const d: Display = { match, t: t + b.ms * 0.5, now: 0, replay: true }, on = frame(d); expect([...on.keys()].sort()).toEqual(['a', 'b']); expect([...on].filter(([, p]) => p.says).map(([id]) => id)).toEqual(b.k === 'speech' ? [shown(m).sides[b.by]!.id] : []); if (b.k === 'speech') { expect(beam()).toBeUndefined(); expect(v.card!(d, tx)!.text).not.toContain('Name-'); } expect(v.shot!(d)).toBeTruthy(); t += b.ms;
+    }
+    const end: Display = { match, t, now: 0, replay: true }, on = frame(end); expect(on.get('a')!.pose.emote).toBe('dance'); expect(on.get('b')!.pose.emote).toBe('bow'); expect(beam()).toBeDefined(); expect(v.card!(end, tx)!.text).toContain('Name-a had the stronger speeches'); expect(bursts.length).toBeGreaterThan(0); v.dispose!();
+    const quit = play(open('quit'), 2); leave(quit, 'b', quit.phaseStartedAt + 5); while (!isOver(quit)) tick(quit, quit.phaseEndsAt!); const gone: Display = { match: spectatorView(quit), t: Infinity, now: quit.finishedAt! + 99_000, replay: false }; expect([...frame(gone).keys()]).toEqual(['a']); expect(v.card!(gone, tx)!.text).toContain('Name-a: Wins without judging');
+  });
 });

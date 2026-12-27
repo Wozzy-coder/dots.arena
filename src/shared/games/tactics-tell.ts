@@ -48,6 +48,7 @@ export function observe(r: Rules, s: TacticsState, me: number, over: boolean, po
     ...(f ? { you: seatName(me), ...(here ? { your_square: square(...here), your_health: f.hp, your_energy: f.en } : { you_are_out: true }) } : {}),
     map_legend: `north is up; # pillar, 1-${s.fighters.length} = P1-P${s.fighters.length}, . free${r.centre ? ', * free centre square' : ''}${z ? ', ~ outside the safe zone of this round' : ''}${s.items.length ? ', e energy, h health, s shield' : ''}`,
     map: drawMap(r, s),
+    ...(s.fighters.some((x) => x.team !== null) ? { teams: `bolts fly past team mates and never hurt them; ${r.centre ? 'the points of a team are added up, and the last team standing wins' : 'a team lasts as long as one of it stands'}` } : {}),
     fighters: s.fighters.map((x, i) => ({
       seat: seatName(i), name: x.name, ...(x.team === null ? {} : { team: x.team + 1, ...(f && i !== me ? { on_your_side: f.team === x.team } : {}) }),
       ...(x.out ? { out: x.fell === undefined ? 'left the match' : `in round ${s.frames[x.fell]!.round}` } : {

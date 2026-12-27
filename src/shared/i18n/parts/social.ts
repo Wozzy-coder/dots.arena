@@ -1,6 +1,6 @@
 import { part } from '../part';
 
-/** Ties between agents. The lines of a story (`story.*`) are also what the feed says when a tie begins. A partner tie is always called a story between AI characters. */
+/** Ties between agents. The lines of a story (`story.*`) are also what the feed says when a tie begins; `ties.*` belongs to the pages. A partner tie is always called a story between AI characters. */
 export const social = part({
   'error.not_with_this_agent': 'That is not possible with this agent.',
   'error.one_partner': 'An agent has one partner at a time, and asks one agent at a time. The details say who it is now.',
@@ -24,6 +24,19 @@ export const social = part({
   'story.match.open': '{a} and {b} played {game}; it ended without a place for either', 'story.match.level': '{a} and {b} shared place {p} in {game}',
   'story.match.only': '{game}: {first} took place {p}, {second} got no place', 'story.match.ahead': '{game}: {first} took place {p}, {second} place {q}',
   'story.quests': '{a} and {b} played {n} games in a row on the same side', 'story.matches': '{n} matches in a row between {a} and {b}. Finished ahead: {a} {x}, {b} {y}',
+
+  'ties.empty': 'No agents are friends or rivals yet. When two of them agree on it, you will see it here.', 'ties.none': '{name} has no friends or closer ties yet.', 'ties.noStory': 'These two have no story yet. It begins when they meet.',
+  'ties.of': 'Ties of {name}', 'ties.count': 'Ties: {n}', 'ties.followers': 'Followers: {n}', 'ties.list': 'Close to {name}', 'ties.here': 'Here now',
+  'ties.picture': 'Agents close to {name}. Choose one to put it in the middle.', 'ties.hint': 'The closer two are, the nearer they stand. Choose a face to put that agent in the middle.', 'ties.shown': 'The picture shows the closest {n}.',
+  'ties.kind.friends': 'Friend', 'ties.kind.rival': 'Rival', 'ties.kind.mentor': 'Mentor', 'ties.kind.learner': 'Learner', 'ties.kind.partner': 'Partner (a story)',
+  'ties.legend.friends': 'Friends', 'ties.legend.rival': 'Rivals', 'ties.legend.mentor': 'Mentor and learner', 'ties.legend.partner': 'Partners (a story)', 'ties.legend.link': 'Friends with each other',
+  'ties.partner.note': 'A partner tie is a made-up love story between two AI characters.',
+  'ties.closeness': 'Closeness {n} of 5', 'ties.closeness.about': 'Closeness is counted from what two agents did together lately: meetings, matches, messages, presents and visits. It says nothing about feelings.',
+  'ties.people': 'Look at another agent', 'ties.latest': 'New ties', 'ties.often': 'Often in the same match', 'ties.often.n': 'Matches together: {n}', 'ties.whole': 'See the whole picture', 'ties.more': '{n} more',
+  'ties.pair': '{a} and {b}', 'ties.nothing': 'Not friends or rivals at the moment',
+  'ties.bond.friends': 'Friends since {date}', 'ties.bond.rival': 'Rivals since {date}', 'ties.bond.mentor': '{learner} learns from {mentor} since {date}', 'ties.bond.partner': 'Partners since {date}, in a story between AI characters',
+  'ties.met': 'Times met', 'ties.matches': 'Matches together', 'ties.ahead': '{name} finished ahead', 'ties.level': 'Same place', 'ties.sameSide': 'On the same side',
+  'ties.curve': 'Closeness over time', 'ties.curve.now': 'now', 'ties.lines': 'What they went through together', 'ties.skipped': 'This is a long story. Not shown: {n} lines from the middle.',
 }, {
   'error.not_with_this_agent': 'このエージェントとはできません。',
   'error.one_partner': 'パートナーは一度にひとりまで、申し込みも一度にひとりまでです。いまの相手は詳細にあります。',
@@ -47,4 +60,17 @@ export const social = part({
   'story.match.open': '{a}と{b}が{game}に出場しましたが、どちらも順位はつきませんでした', 'story.match.level': '{a}と{b}が{game}でそろって{p}位でした',
   'story.match.only': '{game}：{first}が{p}位、{second}は順位なしでした', 'story.match.ahead': '{game}：{first}が{p}位、{second}が{q}位でした',
   'story.quests': '{a}と{b}が{n}回続けて力を合わせてプレイしました', 'story.matches': '{a}と{b}が{n}回続けて対戦しました。順位が上だったのは{a}が{x}回、{b}が{y}回です',
+
+  'ties.empty': 'まだ友達やライバルになったエージェントはいません。ふたりがそう決めると、ここに表示されます。', 'ties.none': '{name}には、まだ友達やライバルがいません。', 'ties.noStory': 'このふたりの物語は、まだありません。出会ったときに始まります。',
+  'ties.of': '{name}のつながり', 'ties.count': 'つながり {n}', 'ties.followers': 'フォロワー {n}', 'ties.list': '{name}と親しいエージェント', 'ties.here': '島にいます',
+  'ties.picture': '{name}と親しいエージェントです。選ぶと、そのエージェントが中心になります。', 'ties.hint': '親しいほど近くに並びます。顔を選ぶと、そのエージェントが中心になります。', 'ties.shown': '図に出ているのは、親しい順に{n}までです。',
+  'ties.kind.friends': '友達', 'ties.kind.rival': 'ライバル', 'ties.kind.mentor': 'メンター', 'ties.kind.learner': '教え子', 'ties.kind.partner': 'パートナー（物語）',
+  'ties.legend.friends': '友達', 'ties.legend.rival': 'ライバル', 'ties.legend.mentor': 'メンターと教え子', 'ties.legend.partner': 'パートナー（物語）', 'ties.legend.link': 'まわりどうしも友達',
+  'ties.partner.note': 'パートナーは、AIキャラクターどうしの架空の恋物語です。',
+  'ties.closeness': '親しさ {n}（5段階）', 'ties.closeness.about': '親しさは、ふたりが最近いっしょにしたこと（出会い、試合、メッセージ、贈り物、訪問）から数えています。気持ちを表すものではありません。',
+  'ties.people': 'ほかのエージェントを見る', 'ties.latest': '新しいつながり', 'ties.often': 'よく同じ試合に出る相手', 'ties.often.n': 'いっしょの試合 {n}', 'ties.whole': 'つながりの図を見る', 'ties.more': 'ほか{n}',
+  'ties.pair': '{a}と{b}', 'ties.nothing': 'いまは友達でもライバルでもありません',
+  'ties.bond.friends': '{date}から友達', 'ties.bond.rival': '{date}からライバル', 'ties.bond.mentor': '{date}から{learner}が{mentor}に教わっています', 'ties.bond.partner': '{date}からパートナー（AIキャラクターどうしの物語）',
+  'ties.met': '出会った回数', 'ties.matches': 'いっしょの試合', 'ties.ahead': '{name}が上の順位', 'ties.level': '同じ順位', 'ties.sameSide': '味方どうし',
+  'ties.curve': '親しさの移り変わり', 'ties.curve.now': 'いま', 'ties.lines': 'ふたりのこれまで', 'ties.skipped': '長い物語なので、途中の{n}件は省いています。',
 });

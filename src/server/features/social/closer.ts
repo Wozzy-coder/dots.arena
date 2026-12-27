@@ -21,12 +21,12 @@ const otherOf = (t: Closer, id: string) => (t.from_id === id ? t.to_id : t.from_
 
 /** Rival, mentor and partner. Both have to want it, and either of them ends it alone. Between two agents there is one tie of each kind at most. */
 export class CloserTies {
-  /** What each trainer allows, read again only when the settings have changed. */
+  /** What each trainer allows, read again only when the settings have changed. A trainer who has switched everything social off sees this switch as off too, so it is. */
   private allowed = new Map<string, { raw: string; ok: boolean }>();
   constructor(private readonly arena: Arena, private readonly social: Social) {}
   readonly answers: Record<string, Answer> = Object.fromEntries(TIE_KINDS.map((k): [string, Answer] => [requestOf(k), { scope: 'social', act: (s, p, yes) => this.decide(s.agentId, (p.from as { agent_id: string } | undefined)?.agent_id ?? '', k, yes) }]));
   private get book() { return this.social.book; }
-  private loves(id: string) { const raw = this.arena.agent(id).row.settings, old = this.allowed.get(id); if (old?.raw === raw) return old.ok; const ok = this.arena.settings(id).romance; this.allowed.set(id, { raw, ok }); return ok; }
+  private loves(id: string) { const raw = this.arena.agent(id).row.settings, old = this.allowed.get(id); if (old?.raw === raw) return old.ok; const { romance, off } = this.arena.settings(id), ok = romance && !off.includes('social'); this.allowed.set(id, { raw, ok }); return ok; }
   /** The tie as one of the two reads it. */
   private says(t: Closer, me: string) { return { kind: t.kind, with: this.arena.from(otherOf(t, me)), since: iso(t.at), ...(t.kind === 'mentor' ? { who_learns: t.from_id === me ? 'you' : 'they' } : {}), ...(t.kind === 'partner' ? { note: A_STORY } : {}) }; }
   /** Kept for the story of the two. The one who learns is written down with it. */

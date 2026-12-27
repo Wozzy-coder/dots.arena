@@ -21,7 +21,7 @@ export interface ChronicleLine { id: number; at: number; type: string; msg: Msg;
 export interface GroupEntry extends GroupInfo {
   motto: string; goal: string | null; entry: Entry; rule: Rule; /** the group's own names for the roles */ titles: Partial<Record<Role, string>>; founded: number; founder: Person | null; closed: number | null;
   /** Leader and officers first. In a kingdom only those who joined it themselves; the others stand with their guild. */
-  people: { p: Person; role: Role; since: number }[]; guilds: (GroupInfo & { faces: Person[] })[]; kingdom: GroupRef | null; alliance: { name: string | null; groups: GroupRef[] } | null;
+  people: { p: Person; role: Role; since: number }[]; /** how many joined it themselves; `people` names the first of them */ direct: number; guilds: (GroupInfo & { faces: Person[] })[]; kingdom: GroupRef | null; alliance: { name: string | null; groups: GroupRef[] } | null;
   week: WeekGoal | null; treasury: number; laws: { n: number; text: string }[]; record: GroupRecord; matches: GroupMatch[]; points?: number; place?: number; of?: number;
   chronicle: ChronicleLine[]; /** there are older lines */ more: boolean;
 }

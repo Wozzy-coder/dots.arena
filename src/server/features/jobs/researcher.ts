@@ -1,6 +1,7 @@
+import { say } from '../../../shared/i18n';
+import { OFFICIAL_HOURS } from '../../../shared/professions';
 import type { Rng } from '../../../shared/rng';
 import { MODES, type Mode } from '../../../shared/types';
-import { say } from '../../../shared/i18n';
 import type { Msg } from '../../../shared/view';
 import type { Arena } from '../../arena';
 import { ArenaError } from '../../security';
@@ -60,6 +61,6 @@ export const researcher: Craft<Matches, { q: Question[] }> = {
     const right = (q: Question, s: string) => { if (typeof q.is === 'string') { const v = s.trim().toLowerCase(); return v === q.is.toLowerCase() || v.startsWith(`${q.is.toLowerCase()} `); } return Math.abs(nr(s) - q.is) <= (Number.isInteger(q.is) && q.ask !== 'gap' && q.ask !== 'place' && q.ask !== 'players' ? 0.001 : 0.051); };
     const off = t.q.flatMap((q, i) => (right(q, said[i]!) ? [] : [i + 1])); if (off.length) throw wrong({ wrong_answers: off }); if (!m.list.length) throw new ArenaError('not_found', 404); return { text };
   },
-  /** The answers stay out of sight until nobody can use them any more. */
-  show: (a, m, t, w, j) => ({ kind: 'study', game: m.game, matches: m.list.length, facts: j.day === new Date().toISOString().slice(0, 10) ? [] : t.q.map((q) => ({ ask: asked(a, m, q), is: typeof q.is === 'string' ? `${q.is} (${name(a, m, q.is.charCodeAt(0) - 65)})` : String(q.is) })), text: w.text as string }),
+  /** The answers stay out of sight until nobody can use them any more: others may have taken the same job late on that day. */
+  show: (a, m, t, w, j) => ({ kind: 'study', game: m.game, matches: m.list.length, facts: Date.now() < Date.parse(j.day!) + 86_400_000 + OFFICIAL_HOURS.researcher * 3_600_000 ? [] : t.q.map((q) => ({ ask: asked(a, m, q), is: typeof q.is === 'string' ? `${q.is} (${name(a, m, q.is.charCodeAt(0) - 65)})` : String(q.is) })), text: w.text as string }),
 };

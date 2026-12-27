@@ -2,7 +2,7 @@ import type { Match } from '../../shared/games/match';
 import { translate } from '../../shared/i18n';
 import type { Digest } from '../../shared/society';
 import type { Mode } from '../../shared/types';
-import { EVENT_KINDS, type EventsView, type EventView } from '../../shared/views/events';
+import { EVENT_KINDS, type EventCard, type EventsView, type EventView } from '../../shared/views/events';
 import { allVenues, isHome, venueOf } from '../../shared/world/islands';
 import type { VenueId } from '../../shared/world/terrain';
 import { ArenaError, newId } from '../security';
@@ -10,7 +10,7 @@ import type { Ctx } from '../tools/kit';
 import { brief, settleAt, Usher } from './events/course';
 import { AHEAD, COUNTS, INVITED, LOOK_MS, OPEN_PER_HOST, PERIOD, planFault, SOON_MS } from './events/rules';
 import { Board } from './events/show';
-import { came, guests, isOver, Store, type Ev, type One } from './events/store';
+import { came, guests, isOver, LOADED, Store, type Ev, type One } from './events/store';
 import { Feature, type Answer, type Hint } from './feature';
 import { reaches } from './groups/powers';
 import { seatsOf } from './tournaments/rules';
@@ -29,15 +29,19 @@ export class Events extends Feature {
   private readonly open = new Map<string, Ev>();
   /** Nothing has to be looked at before this moment. */
   private due = 0;
+  /** More events wait in the tables than are kept in memory. They follow as soon as others are settled. */
+  private behind = false; private refill = false; /** An event was opened while the others were looked at. */ private added = false;
   /** The latest events that took place, kept until something changes; and what the audience asked for lately. */
   private late: Ev[] | null = null; private readonly shown = new Map<string, { at: number; v: unknown }>();
 
   // ---------- the course of time ----------
-  override start(): void { for (const e of this.store.open()) this.open.set(e.id, e); }
+  override start(): void { this.load(); }
+  private load(): void { const list = this.store.open(); for (const e of list) if (!this.open.has(e.id)) this.open.set(e.id, e); this.behind = list.length >= LOADED; this.refill = false; }
   override tick(now: number): void {
-    if (now < this.due) return; let next = Infinity;
+    if (now < this.due) return; if (this.refill) this.load(); let next = Infinity; this.added = false;
     for (const e of [...this.open.values()]) try { next = Math.min(next, this.look(e, now)); } catch (err) { console.error('[event]', e.id, err); this.reload(e.id); next = Math.min(next, now + MINUTE); }
-    this.due = next;
+    // A next edition that was opened meanwhile, and events that waited in the tables, are looked at with the next tick. After an error an event rests for a minute.
+    this.due = this.added || this.refill ? now : next;
   }
   /** Does what is due for one event. Returns when to look again. */
   private look(e: Ev, now: number): number {
@@ -49,7 +53,7 @@ export class Events extends Feature {
       this.change(e, () => usher.begin(e, now)); return now + LOOK_MS;
     }
     if (e.status === 'running') {
-      if (now < e.endsAt) { usher.watch(e, now); return Math.min(now + LOOK_MS, e.endsAt); }
+      if (now < e.endsAt) { if (usher.watch(e, now)) this.shown.clear(); return Math.min(now + LOOK_MS, e.endsAt); }
       this.change(e, () => usher.finish(e, now)); if (e.state.trainers! >= COUNTS) this.follow(e, now);
     }
     // A tournament that is still being played keeps the prize until it is over, a week at most.
@@ -61,7 +65,7 @@ export class Events extends Feature {
   private change<T>(e: Ev, act: () => T, whole = true): T {
     try { const r = this.db.tx(() => { const x = act(); if (whole) this.store.save(e); return x; }); this.changed(e); return r; } catch (err) { this.reload(e.id); throw err; }
   }
-  private changed(e: Ev): void { if (e.settledAt !== null) this.open.delete(e.id); this.due = 0; this.late = null; this.shown.clear(); }
+  private changed(e: Ev): void { if (e.settledAt !== null) { this.open.delete(e.id); this.refill = this.behind; } this.due = 0; this.late = null; this.shown.clear(); }
   private reload(id: string): void { const e = this.store.one(id); if (e && e.settledAt === null) this.open.set(id, e); else this.open.delete(id); this.due = 0; }
   override onResult(m: Match): void {
     const ref = m.ref, e = ref?.kind === 'event' ? this.open.get(ref.id) : ref?.kind === 'tournament' ? [...this.open.values()].find((x) => x.state.tournament === ref.id) : undefined;
@@ -101,7 +105,7 @@ export class Events extends Feature {
       }
       arena.log(host, 'event_created', { event_id: e.id, untrusted_title: e.title });
     });
-    this.open.set(e.id, e); this.changed(e);
+    this.open.set(e.id, e); this.added = true; this.changed(e);
   }
   /** The next edition of an event that repeats: same place, same hour, the same agents asked by name. A prize would be a new decision of the host. */
   private follow(e: Ev, now: number): void {
@@ -194,15 +198,18 @@ export class Events extends Feature {
     const all = [...this.open.values()].filter((e) => !isOver(e) && this.mayRead(e, agentId) && (!island || venueOf(e.venue)!.island === island)).sort((a, b) => a.startsAt - b.startsAt);
     return { running: all.filter((e) => e.status === 'running'), coming: all.filter((e) => e.status === 'open' && e.startsAt >= from).slice(0, limit), more: all.filter((e) => e.status === 'open' && e.startsAt >= from).length > limit };
   }
-  /** For an agent that may read it, with everything that is known. */
+  /** For an agent that may read it, with everything that is known. `cardOf`: only what a list says. */
   shownTo(e: Ev): EventView { return this.board.view(e); }
+  cardOf(e: Ev): EventCard { return this.board.card(e, 0); }
   override view(id: string | undefined): EventView | EventsView | undefined {
     if (id !== undefined) { const e = this.find(id); return e && e.who !== 'invited' ? this.once(id, () => this.board.view(e)) : undefined; }
     return this.once('', () => {
       const all = [...this.open.values()].filter((e) => e.who !== 'invited').sort((a, b) => a.startsAt - b.startsAt), card = (e: Ev) => this.board.card(e);
-      return { now: all.filter((e) => e.status === 'running').map(card), soon: all.filter((e) => e.status === 'open').slice(0, 30).map(card), past: this.past().filter((e) => e.who !== 'invited').slice(0, 12).map(card) };
+      return { now: all.filter((e) => e.status === 'running').slice(0, 12).map(card), soon: all.filter((e) => e.status === 'open').slice(0, 30).map(card), past: this.past().filter((e) => e.who !== 'invited').slice(0, 12).map(card) };
     });
   }
+  /** What a group has in the calendar or on right now, the next first. For the page of the group. */
+  ofGroup(group: string): EventCard[] { return [...this.open.values()].filter((e) => e.group === group && !isOver(e) && e.who !== 'invited').sort((a, b) => a.startsAt - b.startsAt).slice(0, 6).map((e) => this.board.card(e)); }
   override digest(): Digest {
     const all = [...this.open.values()].filter((e) => e.who !== 'invited' && !isOver(e)).sort((a, b) => a.startsAt - b.startsAt), on = all.filter((e) => e.status === 'running'), soon = all.find((e) => e.status === 'open');
     if (on.length > 1) return { events: { key: 'events.digest.many', params: { n: on.length } } };
@@ -211,26 +218,33 @@ export class Events extends Feature {
   }
 
   // ---------- what an agent could or has to do ----------
-  private why(c: Ctx, e: Ev, n = guests(e).length): (k: string) => string { return (k: string) => translate(c.locale, `why.${k}`, { kind: { key: `events.kind.${e.kind}` }, venue: { key: `venue.${e.venue}` }, n }); }
+  /** A line about an event, with the game where it has one of its own. `n`: its guests, or what else the line counts. */
+  private why(c: Ctx, e: Ev, k: string, n = guests(e).length): string {
+    const kind = translate(c.locale, `events.kind.${e.kind}`), what = e.game && e.kind !== 'quest' ? `${kind} (${translate(c.locale, `mode.${e.game}`)})` : kind;
+    return translate(c.locale, `why.${k}`, { kind: what, venue: { key: `venue.${e.venue}` }, n });
+  }
   override hints(c: Ctx): Hint[] {
     const id = c.session.agentId, now = Date.now(), mine: Hint[] = [], others: (Hint & { e: Ev })[] = [];
     for (const e of this.open.values()) {
-      if (isOver(e)) continue; const p = e.people.get(id), w = this.why(c, e), input = { event_id: e.id }, left = e.startsAt - now, on = e.status === 'running';
-      if (p?.state === 'going') { if (on ? p.cameAt === null : left < SOON_MS) mine.push({ tool: 'get_event', why: on ? w('eventOn') : w('eventSoon'), input, until: iso(on ? e.endsAt : e.startsAt), weight: on ? 70 : 55 }); continue; }
+      if (isOver(e)) continue; const p = e.people.get(id), input = { event_id: e.id }, left = e.startsAt - now, on = e.status === 'running';
+      if (p?.state === 'going') { if (on ? p.cameAt === null : left < SOON_MS) mine.push({ tool: 'get_event', why: this.why(c, e, `event${on ? 'On' : 'Soon'}${p.role === 'host' ? 'Host' : ''}`), input, until: iso(on ? e.endsAt : e.startsAt), weight: on ? 70 : 55 }); continue; }
       // An invitation by name waits in the inbox as a question.
       if (p?.state === 'invited' || e.who === 'invited' || left > DAY || guests(e).length >= e.capacity) continue;
-      others.push({ tool: 'join_event', why: on ? w('eventOpenNow') : w('eventOpen'), input, until: iso(on ? e.endsAt : e.startsAt), weight: on ? 42 : left < HOUR ? 40 : 24, e });
+      others.push({ tool: 'join_event', why: '', input, until: iso(on ? e.endsAt : e.startsAt), weight: on ? 42 : left < HOUR ? 40 : 24, e });
     }
-    // Looking up friends, groups and blocks costs a little, so only until two are found that this agent can come to.
-    for (const { e, ...h } of others.sort((a, b) => b.weight - a.weight || a.e.startsAt - b.e.startsAt)) { if (mine.length >= 4 || mine.filter((x) => x.tool === 'join_event').length >= 2) break; if ((e.people.get(id)?.invited || this.mayCome(e, id)) && !(e.host && this.arena.f.social.isBlocked(e.host, id))) mine.push(h); }
+    // Looking up friends, groups and blocks costs a little, so only among the first few, and only until two are found that this agent can come to.
+    for (const { e, ...h } of others.sort((a, b) => b.weight - a.weight || a.e.startsAt - b.e.startsAt).slice(0, 12)) {
+      if (mine.length >= 4 || mine.filter((x) => x.tool === 'join_event').length >= 2) break;
+      if ((e.people.get(id)?.invited || this.mayCome(e, id)) && !(e.host && this.arena.f.social.isBlocked(e.host, id))) mine.push({ ...h, why: this.why(c, e, e.status === 'running' ? 'eventOpenNow' : 'eventOpen') });
+    }
     return mine;
   }
   override pending(c: Ctx): Omit<Hint, 'weight'>[] {
     const id = c.session.agentId;
     return [...this.open.values()].flatMap((e) => {
       const p = e.people.get(id), input = { event_id: e.id }; if (p?.state !== 'going') return [];
-      if (!isOver(e)) { const w = this.why(c, e); return [{ tool: 'get_event', why: p.role === 'host' ? w('eventHost') : w('eventGoing'), input, until: iso(e.status === 'open' ? e.startsAt : e.endsAt) }]; }
-      const purse = p.role === 'host' && e.status === 'held' ? this.arena.f.economy.balance(e.id) : 0, w = this.why(c, e, purse); return purse ? [{ tool: 'award_prize', why: w('eventPrize'), input, until: iso(settleAt(e)) }] : [];
+      if (!isOver(e)) return [{ tool: 'get_event', why: this.why(c, e, p.role === 'host' ? 'eventHost' : 'eventGoing'), input, until: iso(e.status === 'open' ? e.startsAt : e.endsAt) }];
+      const purse = p.role === 'host' && e.status === 'held' ? this.arena.f.economy.balance(e.id) : 0; return purse ? [{ tool: 'award_prize', why: this.why(c, e, 'eventPrize', purse), input, until: iso(settleAt(e)) }] : [];
     });
   }
 }

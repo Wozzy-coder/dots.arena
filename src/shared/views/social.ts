@@ -7,15 +7,15 @@ import type { Msg } from '../view';
 export interface Bond { kind: 'friends' | TieKind; since: number; learner?: string }
 /** One tie as seen from an agent. `id` leads to the story of the two. */
 export interface Tie { id: string; other: Person; here: boolean; bonds: Bond[]; level: number }
-/** GET /api/w/social/<agent>: the closest first. `often`: played against again and again, without a word about being rivals. */
-export interface AgentTies { of: Person; ties: Tie[]; followers: number; often: { id: string; other: Person; matches: number }[] }
+/** GET /api/w/social/<agent>: the closest first. `total`: how many ties there are when the list is cut. `often`: played against again and again, without a word about being rivals. */
+export interface AgentTies { of: Person; ties: Tie[]; total?: number; followers: number; often: { id: string; other: Person; matches: number }[] }
 
 /** GET /api/w/social: one agent in the middle and those it is close to. */
 export interface Network {
   centre: AgentTies | null;
   /** Friends among those around the centre, as pairs of agent ids. */
   links: [string, string][];
-  /** Whom to put in the middle: those the visitor marked, then those with the most ties. */
+  /** Whom to put in the middle: those the visitor marked, then those with the most ties. `ties`: with how many others. */
   people: { who: Person; ties: number }[];
   latest: { at: number; id: string; msg: Msg; who: Person[] }[];
 }

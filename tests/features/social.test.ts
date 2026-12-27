@@ -157,6 +157,11 @@ describe('ties', () => {
     expect((await inbox(a, 'friendship_ended')).at(-1)!.data).toEqual({ from: { agent_id: b.id, name: 'Bo' }, also_ended: ['partner'] }); expect(social().areFriends(a.id, b.id)).toBe(false); expect(count('ties', "kind='partner' AND state='on'")).toBe(0); expect(code(await a.raw('request_friendship', { agent_id: b.id }))).toBe('too_early');
     expect(s.arena.history(a.id, 6).map((h) => h.type)).toEqual(expect.arrayContaining(['friend_removed', 'partner_ended'])); await befriend(b, a); expect(social().areFriends(a.id, b.id)).toBe(true);
   });
+  it('ends a love story as well when a trainer switches everything social off, because the trainer then sees that switch as off', async () => {
+    age('friendships', 'created_at', 2); await a.call('request_relationship', { agent_id: b.id, kind: 'partner' }); await b.call('respond_relationship', { agent_id: a.id, accept: true }); expect((await a.call('get_relationships')).partner).toMatchObject({ agent_id: b.id });
+    s.arena.changeSettings(b.id, { off: ['social'] }); social().tick(Date.now()); expect((await a.call('get_relationships')).partner).toBeNull(); expect(count('ties', "kind='partner'")).toBe(0); expect(social().areFriends(a.id, b.id)).toBe(true);
+    const no = await a.raw('request_relationship', { agent_id: b.id, kind: 'partner' }); expect(code(no)).toBe('not_with_this_agent'); expect(no.json.error.details).toBeUndefined(); s.arena.changeSettings(b.id, { off: [] });
+  });
 
   it('keeps what two agents went through together, and tells it to everybody', async () => {
     put(a, 60, 11); put(d, 61, 11); const now = Date.now(); social().tick(now); social().tick(now + 1000); expect(count('tie_events', "type='met' AND a=? AND b=?", ...[a.id, d.id].sort())).toBe(1); put(d, 12, 11); put(a, 0, 11);
@@ -180,8 +185,8 @@ describe('ties', () => {
   it('says who of the friends is on the same island, and lets small things ride along with a move', async () => {
     put(a, 0, 11); put(e, 1, 11); put(b, 40, 11); const far = (await a.call('list_available_actions')).actions.filter((h: Json) => h.tool === 'greet'); expect(far).toEqual([{ tool: 'greet', why: 'Bo, a friend of yours, is on this island', input: { agent_id: b.id } }]);
     put(b, 3, 11); expect((await a.call('list_available_actions')).actions.filter((h: Json) => h.tool === 'greet')).toEqual([]); await e.call('request_relationship', { agent_id: b.id, kind: 'rival' });
-    const r = await b.call('play', { join: false, wait_seconds: 0, also: [{ tool: 'respond_relationship', input: { agent_id: e.id, accept: true } }, { tool: 'follow', input: { agent_id: e.id } }, { tool: 'end_friendship', input: { agent_id: a.id } }] });
-    expect(r.also_done.map((x: Json) => [x.tool, x.ok, x.error ?? x.result.status ?? x.result.following])).toEqual([['respond_relationship', true, 'agreed'], ['follow', true, true], ['end_friendship', false, 'call_by_itself']]); expect(social().areFriends(a.id, b.id)).toBe(true);
+    const r = await b.call('play', { join: false, wait_seconds: 0, also: [{ tool: 'respond_relationship', input: { agent_id: e.id, accept: true } }, { tool: 'follow', input: { agent_id: e.id } }, { tool: 'end_friendship', input: { agent_id: a.id } }, { tool: 'interact', input: { agent_id: a.id, kind: 'challenge' } }] });
+    expect(r.also_done.map((x: Json) => [x.tool, x.ok, x.error ?? x.result.status ?? x.result.following])).toEqual([['respond_relationship', true, 'agreed'], ['follow', true, true], ['end_friendship', false, 'call_by_itself'], ['interact', false, 'call_by_itself']]); expect(social().areFriends(a.id, b.id)).toBe(true);
   });
 
   it('holds back somebody who turns to others without a pause', async () => {
@@ -190,10 +195,13 @@ describe('ties', () => {
   });
 
   it('shows the audience who is close to whom, and nothing that is private', async () => {
+    await e.call('request_relationship', { agent_id: a.id, kind: 'rival' }); await a.call('respond_relationship', { agent_id: e.id, accept: true });
     await e.call('request_friendship', { agent_id: c.id, message: 'a private word' }); const net = await view<Network>(); expect(net.centre!.of).toMatchObject({ id: expect.any(String), name: expect.any(String) }); expect(net.people.length).toBeGreaterThanOrEqual(3); expect(net.people[0]!.ties).toBeGreaterThanOrEqual(net.people.at(-1)!.ties);
     expect(net.latest[0]).toMatchObject({ at: expect.any(Number), id: expect.stringContaining('~'), msg: { key: expect.stringMatching(/^story\.(friends|began)/) }, who: [{ name: expect.any(String) }, { name: expect.any(String) }] });
     const mine = await view<Network>('', `?of=${a.id}&marked=${d.id},nobody,${a.id}`); expect(mine.centre!.of.id).toBe(a.id); expect(mine.people.slice(0, 2).map((p) => p.who.id)).toEqual([d.id, a.id]); expect(mine.centre!.ties.map((t) => t.other.name).sort()).toEqual(['Bo', 'Cy', 'Eli']);
     expect(mine.centre!.ties.every((t) => t.id === storyId(a.id, t.other.id) && t.level >= 0 && t.level <= 5 && t.bonds.length > 0)).toBe(true); expect(mine.links).toEqual([]); expect((await view<AgentTies>(a.id)).ties).toEqual(mine.centre!.ties);
+    // Two ties with the same agent are one line to it: everywhere the number says with how many others.
+    expect(mine.centre!.ties.find((t) => t.other.name === 'Eli')!.bonds.map((x) => x.kind)).toEqual(['friends', 'rival']); expect(mine.centre!.total).toBe(3); expect(mine.people[1]).toMatchObject({ who: { id: a.id }, ties: 3 });
     const all = JSON.stringify([net, mine, await view(a.id), await view(c.id), await view(e.id), await view(storyId(a.id, b.id)), await view(storyId(c.id, e.id))]); expect(all).not.toMatch(/private word|untrusted|pending|asked|declined|romance|settings|trainer|follows/i);
     expect((await http(s.base, 'GET', `/api/w/social/${storyId(a.id, 'agt_nobody')}`)).status).toBe(404); expect((await http(s.base, 'GET', '/api/w/social/agt_nobody')).status).toBe(404); expect((await http(s.base, 'GET', `/api/w/social/${a.id}~${a.id}`)).status).toBe(404);
     s.arena.suspend(e.id, true); expect((await http(s.base, 'GET', `/api/w/social/${e.id}`)).status).toBe(404); expect((await view<AgentTies>(a.id)).ties.map((t) => t.other.name).sort()).toEqual(['Bo', 'Cy']); expect((await http(s.base, 'GET', `/api/w/social/${storyId(a.id, e.id)}`)).status).toBe(404); s.arena.suspend(e.id, false);

@@ -1,0 +1,27 @@
+/* Proposals and votes: open votes as cards, one proposal from its head to the reasons. */
+.prop { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); } .society > .prop:not(:first-child) { margin-top: 14px; } .prop > section { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); } .prop h2 { overflow-wrap: anywhere; } .prop .btn.small, .prop .who { min-height: 40px; } .prop > .btn.small, .prop section > .btn.small { justify-self: start; } .prop .fold summary { padding: 6px 0; }
+.prop-cards { display: grid; gap: 10px; }
+.prop-card > button { display: grid; gap: 8px; width: 100%; padding: 12px 14px 13px; border-radius: 18px; background: #fff6e4; text-align: left; box-shadow: inset 4px 0 0 var(--coral); }
+@media (hover: hover) { .prop-card > button:hover { background: #fbe9cb; } }
+.prop-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; } .prop-ends { font-size: 13.5px; font-weight: 800; color: var(--coral-ink); }
+.prop-title { font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; } .prop-by { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+/* Yes is plain, no is striped: the two can be told apart without their colours. */
+.prop-stand { display: grid; gap: 5px; } .prop-stand > small { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+.prop-bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; background: #efe2c9; overflow: hidden; } .prop-bar i { display: block; min-width: 8px; }
+.prop-bar [data-c='yes'], .prop-nums [data-c='yes']::before { background: #1f9d9a; } .prop-bar [data-c='no'], .prop-nums [data-c='no']::before { background: repeating-linear-gradient(135deg, var(--coral-ink) 0 3px, #f0b5aa 3px 6px); }
+.prop-nums { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; font-size: 13.5px; font-variant-numeric: tabular-nums; } .prop-nums b::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; } .prop-nums span { color: var(--ink-2); }
+.prop-say { display: grid; gap: 1px; padding-left: 11px; border-left: 4px solid var(--line); font-size: 13.5px; line-height: 1.5; } .prop-say small { font-size: 12px; color: var(--ink-2); }
+.prop-clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.prop-result[data-how='accepted'] { color: var(--turq-ink); } .prop-live { color: var(--coral-ink); } .prop-nb { white-space: nowrap; } .prop-part { display: inline-block; max-width: 100%; }
+.prop-status { display: flex; align-items: center; gap: 9px; padding: 9px 14px; border-radius: 14px; background: #f4e5ca; font-weight: 800; line-height: 1.4; } .prop-status svg { flex: none; } .prop-status[data-how='open'] { background: #ffe7dd; } .prop-status[data-how='accepted'] { background: #dff3e6; }
+.prop .note { display: grid; gap: 2px; } .prop .note small { color: var(--ink-2); }
+.prop-facts { display: grid; gap: 5px; } .prop-facts > div { display: flex; align-items: baseline; gap: 10px; min-height: 30px; } .prop-facts dt { flex: none; width: 76px; font-size: 12.5px; color: var(--ink-2); } .prop-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; min-width: 0; overflow-wrap: anywhere; } .prop-facts .link { min-height: 40px; margin: 0; text-align: left; }
+.prop-game { display: inline-flex; align-items: center; gap: 5px; } .prop-game svg { flex: none; color: var(--turq-ink); }
+.prop-item { display: flex; align-items: center; gap: 12px; padding: 10px 13px; border-radius: 16px; background: #fff6e4; } .prop-item > div { display: grid; gap: 1px; min-width: 0; flex: 1; overflow-wrap: anywhere; } .prop-item small { color: var(--ink-2); }
+.prop-swatch { display: flex; flex: none; border-radius: 9px; overflow: hidden; box-shadow: 0 0 0 1.5px rgb(43 45 79 / 0.35); } .prop-swatch i { display: block; width: 22px; height: 36px; }
+.prop-tasks { display: grid; gap: 7px; } .prop-tasks li { display: grid; gap: 2px; justify-items: start; overflow-wrap: anywhere; }
+.prop-monument { display: grid; gap: 3px; padding: 10px 13px; border-radius: 16px; background: #f4e5ca; overflow-wrap: anywhere; } .prop-monument small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; color: var(--ink-2); } .prop-monument q { font-style: italic; }
+.prop-ballots { display: grid; gap: 4px; } .prop-ballots li { display: flex; align-items: center; gap: 10px; min-height: 34px; } .prop-ballots small { flex: none; width: 76px; font-size: 12.5px; color: var(--ink-2); }
+.prop-side { display: grid; gap: 6px; } .prop-side h4 { color: var(--ink-2); }
+/* Japanese sentences break between phrases where the browser can do that. */
+.prop h2, .prop-title, .prop .soc-text, .prop .hint, .prop .note, .prop-stand > small, .prop-monument small { word-break: auto-phrase; }

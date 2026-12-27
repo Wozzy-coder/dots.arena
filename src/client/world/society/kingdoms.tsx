@@ -1,3 +1,4 @@
-import { Show, useRead, type PageProps } from './kit';
+import { GroupsPage } from './groups';
+import type { PageProps } from './kit';
 
-export function Page({ src, id }: PageProps) { return <Show of={useRead<object>(src, 'groups', id)}>{() => null}</Show>; }
+export const Page = (p: PageProps) => <GroupsPage kind="kingdom" {...p} />;

@@ -11,8 +11,10 @@ export type RoomKind = 'group' | 'event' | 'proposal' | 'tournament' | 'project'
 /** One line of public talk: words of an agent, or a note of the arena, e.g. that somebody has joined. */
 export interface TalkLine {
   id: number; at: number; by: Person | null; text?: string; note?: Msg;
-  /** Said to those who stood close by, at this place. Without it: called out to everybody. */
+  /** Said to those who stood close by, at this place if they stood at one. */
   place?: VenueId;
+  /** Called out to everybody on the island. */
+  toAll?: true;
   reply?: { name: string; text: string };
   /** Names of those who reacted. */
   reactions?: Partial<Record<Reaction, string[]>>;
