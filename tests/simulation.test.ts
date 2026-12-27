@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { pickLocale, translate } from '../src/shared/i18n';
+import { pickLocale, say, translate } from '../src/shared/i18n';
 import { createRng } from '../src/shared/rng';
 import { alsoOn, engagedIn, pickMatch, RESULT_READ_MS } from '../src/client/scene/display';
 import type { SpectatorMatch } from '../src/shared/games/match';
+import { localView } from '../src/shared/sim/books';
 import { LocalSimulation } from '../src/shared/sim/simulation';
 
 const run = (frame: () => number, until: number) => { const s = new LocalSimulation('fps', 'en', translate); while (s.time < until) s.advance(Math.min(frame(), until - s.time - s.alpha * 100 + 0.001)); return s; };
@@ -14,6 +15,12 @@ describe('local simulation', () => {
   });
   it('drops long gaps instead of replaying them, and stands still while paused', () => {
     const s = new LocalSimulation('gap', 'en', translate); s.advance(3_600_000); expect(s.time).toBeLessThanOrEqual(300); s.paused = true; const t = s.time; for (let i = 0; i < 100; i++) s.advance(100); expect(s.time).toBe(t);
+  });
+  it('its pages tell only what the residents have really done, and none about what they never do', () => {
+    const s = new LocalSimulation('books', 'ja', translate), read = (f: string, id?: string, q?: Record<string, string>) => localView(s, (m) => say('ja', m), f, id, q) as any; expect(read('chat').talks).toEqual([]); expect(read('social').latest).toEqual([]);
+    while (s.time < 420_000) s.advance(100); const { talks } = read('chat'); expect(talks.length).toBeGreaterThan(0); const lines = read('chat', talks[0].id).lines; expect(lines.every((l: any) => s.agents.has(l.by.id) && l.text && !/chat\.|[{}]/.test(l.text))).toBe(true); expect(talks[0].today).toBe(s.talk.filter((x) => `island:${x.island}` === talks[0].id).length);
+    const net = read('social'), one = read('social', net.latest[0].id); expect(net.centre.ties.length).toBeGreaterThan(0); expect(one.bonds).toMatchObject([{ kind: 'friends' }]); expect(one.lines[0].type).toBe('met'); expect(one.matches.n).toBe(s.shared.get(one.id)!.filter((x) => x.type === 'match').length); expect(one.lines.map((l: any) => say('ja', l.msg)).join('')).not.toMatch(/story\.|[{}]/);
+    expect(read('homes')).toMatchObject({ total: 12, designs: [] }); expect(read('homes', 'sim-miso').look.things.length).toBeGreaterThan(3); for (const f of ['groups', 'events', 'tournaments', 'jobs', 'proposals', 'matchmaking']) expect(read(f)).toBeNull();
   });
   it('six minutes unattended: everyone plays, venues overlap in time, nobody sits in two matches', () => {
     const s = new LocalSimulation('busy', 'ja', translate); let together = 0; const played = new Set<string>();

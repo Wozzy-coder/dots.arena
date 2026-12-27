@@ -47,7 +47,11 @@ export class LocalController implements Controller {
 
   decide(o: WorldObservation, rng: Rng): Intent {
     const { traits: t } = this.p, opts: { i: Intent; w: number }[] = [];
-    if (o.waitingFor) return o.waitedMs > 60_000 && rng.chance(0.5) ? { kind: 'leave_queue' } : { kind: 'wait' };
+    if (o.waitingFor) {
+      if (o.waitedMs > 60_000 && rng.chance(0.5)) return { kind: 'leave_queue' };
+      // Whoever waits for a game talks to those who wait beside it.
+      const near = o.others.filter((n) => n.idle && n.distance < 8); return near.length && o.sinceChatMs > 18_000 && rng.chance(0.2 + 0.6 * t.sociable) ? { kind: 'chat', target: rng.pick(near).id } : { kind: 'wait' };
+    }
     const hunger = Math.min(3, o.sinceMatchMs / 40_000); // guarantees nobody is starved of play
     for (const v of o.venues) {
       const taste = TASTE[v.mode](t), fresh = Math.min(1, o.sinceModeMs[v.mode] / 150_000);

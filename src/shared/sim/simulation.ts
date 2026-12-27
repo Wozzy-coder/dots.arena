@@ -24,17 +24,19 @@ export const LOCAL_CONFIG: Record<Mode, MatchConfig> = {
 /** So many games look for players at the same time. More would leave everybody waiting. */
 const OPEN_LOBBIES = 4;
 const RESULT_HOLD_MS = 9000;
+/** After so many talks two residents call each other friends. */
+export const FRIENDS = 2;
 
 type Activity = { kind: 'idle' | 'visiting' | 'watching' | 'heading' | 'waiting' | 'playing' | 'chatting'; mode?: Mode; venue?: VenueId; with?: string; since: number };
 interface SimAgent {
   persona: Persona; controller: Controller; mine: boolean; stats: Stats; activity: Activity; nextThink: number; rng: Rng;
   lastMatch: number; lastMode: Record<Mode, number>; lastChat: number; bubble: Bubble | null; goal: Mode; affinity: Map<string, number>; rival: Map<string, number>; used: string[]; history: FeedItem[];
 }
-interface Chat { a: string; b: string; lines: { who: string; msg: Msg }[]; next: number; at: number }
+interface Chat { a: string; b: string; /** Who was waiting for a game goes on waiting afterwards. */ back: Record<string, Activity>; lines: { who: string; msg: Msg }[]; next: number; at: number }
 /** Said aloud on an island by one resident to another. */
 export interface Said { id: number; t: number; island: IslandId; venue: VenueId | null; by: string; to: string; msg: Msg }
-/** What two residents went through together. `by` is missing when it belongs to both, `ahead` is the better one of the two in a match. */
-export interface Shared { t: number; type: 'met' | 'greeted' | 'wrote' | 'visited' | 'match'; by?: string; match?: string; mode?: Mode; ahead?: string | null; together?: boolean }
+/** What two residents went through together. `by` is missing when it belongs to both, `places` are those of the two in a match, in the order of their names in the key. */
+export interface Shared { t: number; type: 'met' | 'greeted' | 'wrote' | 'visited' | 'friends' | 'match'; by?: string; at?: { island: IslandId; venue?: VenueId }; match?: string; mode?: Mode; places?: [number | null, number | null]; team?: boolean }
 const pairKey = (a: string, b: string) => (a < b ? `${a}~${b}` : `${b}~${a}`);
 export interface LocalSave { v: 1; stats: Record<string, Stats>; replays: MatchRecord[]; mine: Persona | null; left: boolean }
 
@@ -46,7 +48,7 @@ export class LocalSimulation {
   onResult?: (m: Match) => void;
   /** For the pages about life beside the games (books.ts). Only the latest is kept. */
   talk: Said[] = []; shared = new Map<string, Shared[]>();
-  private remember(a: string, b: string, ...what: Omit<Shared, 't'>[]) { const k = pairKey(a, b), l = this.shared.get(k) ?? [{ t: this.time, type: 'met' as const }]; l.push(...what.map((x) => ({ t: this.time, ...x }))); if (l.length > 80) l.splice(1, l.length - 80); this.shared.set(k, l); }
+  private remember(a: string, b: string, ...what: Omit<Shared, 't'>[]) { const k = pairKey(a, b), b0 = this.world.bodies.get(a), venue = b0 && terrainOf(b0.island).venueAt(b0), l: Shared[] = this.shared.get(k) ?? [{ t: this.time, type: 'met', ...(b0 ? { at: { island: b0.island, ...(venue ? { venue } : {}) } } : {}) }]; l.push(...what.map((x) => ({ t: this.time, ...x }))); if (l.length > 80) l.splice(1, l.length - 80); this.shared.set(k, l); }
 
   constructor(readonly seed: string, public locale: Locale = 'en', private translate: (locale: Locale, key: string) => string = (_l, k) => k) {
     // Spawn beside venues so that the first matches are under way within seconds.
@@ -99,7 +101,7 @@ export class LocalSimulation {
       type: 'world', now: this.time, island: me.island, waitingFor: a.activity.kind === 'waiting' ? a.activity.mode! : null, waitedMs: this.time - a.activity.since,
       sinceMatchMs: this.time - a.lastMatch, sinceModeMs: Object.fromEntries(MODES.map((m) => [m, this.time - a.lastMode[m]])) as Record<Mode, number>, sinceChatMs: this.time - a.lastChat,
       venues: MODES.map((mode) => { const m = this.matches.get(mode), venue = m?.venue ?? venueForMode(mode).id; const coming = [...this.agents.values()].filter((x) => x.activity.kind === 'heading' && x.activity.mode === mode).length; const count = (m?.phase === 'lobby' ? m.players.length : 0) + coming; return { mode, venue, here: venueOf(venue)!.island === me.island, joinable: m?.phase === 'lobby' && count < m.config.maxPlayers, waiting: count, needed: LOCAL_CONFIG[mode].minPlayers, live: !!m && m.phase !== 'lobby' && !isOver(m) }; }),
-      others: [...this.agents].filter(([o]) => o !== id && this.world.bodies.get(o)!.island === me.island).map(([o, x]) => { const b = this.world.bodies.get(o)!; return { id: o, distance: Math.hypot(b.x - me.x, b.z - me.z), idle: ['idle', 'visiting', 'watching'].includes(x.activity.kind), affinity: Math.min(1, (a.affinity.get(o) ?? 0) / 5) }; }),
+      others: [...this.agents].filter(([o]) => o !== id && this.world.bodies.get(o)!.island === me.island).map(([o, x]) => { const b = this.world.bodies.get(o)!; return { id: o, distance: Math.hypot(b.x - me.x, b.z - me.z), idle: ['idle', 'visiting', 'watching', 'waiting'].includes(x.activity.kind), affinity: Math.min(1, (a.affinity.get(o) ?? 0) / 5) }; }),
       homes: Object.keys(SIM_HOMES).filter((o) => this.agents.has(o) && homeOf(o) !== me.island && (o === id || ((a.affinity.get(o) ?? 0) >= 2 && this.world.bodies.get(o)!.island === homeOf(o)))),
     }, a.rng);
     this.apply(id, intent);
@@ -131,9 +133,9 @@ export class LocalSimulation {
 
   // ---------- social ----------
   private startChat(id: string, target: string) {
-    const a = this.agents.get(id)!, b = this.agents.get(target); if (!b || !['idle', 'visiting', 'watching'].includes(b.activity.kind)) return;
+    const a = this.agents.get(id)!, b = this.agents.get(target); if (!b || !['idle', 'visiting', 'watching', 'waiting'].includes(b.activity.kind)) return;
     const bb = this.world.bodies.get(target)!, ab = this.world.bodies.get(id)!; if (bb.island !== ab.island) return; const d = Math.hypot(ab.x - bb.x, ab.z - bb.z) || 1;
-    if (d > 2.4) this.world.goTo(id, { x: bb.x + ((ab.x - bb.x) / d) * 1.8, z: bb.z + ((ab.z - bb.z) / d) * 1.8 });
+    if (d > 2.4 && a.activity.kind !== 'waiting') this.world.goTo(id, { x: bb.x + ((ab.x - bb.x) / d) * 1.8, z: bb.z + ((ab.z - bb.z) / d) * 1.8 });
     const r = a.rng, last = [...this.feed].reverse().find((f) => f.kind === 'match' && f.msg?.key === 'feed.won');
     const topics: Msg[][] = [
       [{ key: `chat.weather.q${1 + r.int(3)}` }, { key: `chat.weather.a${1 + r.int(3)}` }],
@@ -142,19 +144,23 @@ export class LocalSimulation {
       ...((a.rival.get(target) ?? 0) > 1 ? [[{ key: 'chat.rival.q', params: { name: b.persona.name } }, { key: 'chat.rival.a' }]] : []),
     ];
     const greet = (who: SimAgent): Msg => ({ key: `chat.greet.${1 + who.rng.int(4)}`, params: { name: (who === a ? b : a).persona.name } }), [q, ans] = r.pick(topics);
+    const back = Object.fromEntries([[id, a.activity], [target, b.activity]].filter(([, x]) => (x as Activity).kind === 'waiting')) as Chat['back'];
     a.activity = { kind: 'chatting', with: target, since: this.time }; b.activity = { kind: 'chatting', with: id, since: this.time }; a.lastChat = b.lastChat = this.time;
-    this.chats.push({ a: id, b: target, at: 0, next: this.time + 600, lines: [{ who: id, msg: greet(a) }, { who: target, msg: greet(b) }, { who: id, msg: q! }, { who: target, msg: ans! }] });
+    this.chats.push({ a: id, b: target, back, at: 0, next: this.time + 600, lines: [{ who: id, msg: greet(a) }, { who: target, msg: greet(b) }, { who: id, msg: q! }, { who: target, msg: ans! }] });
     for (const [x, y] of [[a, target], [b, id]] as const) x.affinity.set(y, (x.affinity.get(y) ?? 0) + 1);
-    this.remember(id, target, { type: 'greeted', by: id }, { type: 'greeted', by: target }, { type: 'wrote', by: id }, { type: 'wrote', by: target });
+    this.remember(id, target, { type: 'greeted', by: id }, { type: 'greeted', by: target }, { type: 'wrote', by: id }, { type: 'wrote', by: target }, ...(a.affinity.get(target) === FRIENDS ? [{ type: 'friends' as const }] : []));
   }
+  private after(c: Chat, id: string) { const was = c.back[id], a = this.agents.get(id)!; if (was && this.matches.get(was.mode!)?.phase === 'lobby' && this.matches.get(was.mode!)!.players.some((p) => p.agentId === id)) { a.activity = was; a.nextThink = this.time + 2500 + a.rng.int(3000); } else this.free(id); }
   private runChats() {
     this.chats = this.chats.filter((c) => {
       const A = this.world.bodies.get(c.a)!, B = this.world.bodies.get(c.b)!;
+      // A game that begins takes its players out of the talk.
+      const talking = [c.a, c.b].filter((x) => this.agents.get(x)!.activity.kind === 'chatting'); if (talking.length < 2) { for (const x of talking) this.after(c, x); return false; }
       this.world.face(c.a, B); this.world.face(c.b, A);
       if (this.world.isMoving(c.a) && this.time - this.agents.get(c.a)!.activity.since < 15_000) { c.next = this.time + 300; return true; }
       if (this.time < c.next) return true;
       const line = c.lines[c.at++];
-      if (!line) { this.free(c.a); this.free(c.b); return false; }
+      if (!line) { this.after(c, c.a); this.after(c, c.b); return false; }
       const s = this.agents.get(line.who)!; s.bubble = { msg: line.msg, until: this.time + 3000 }; if (c.at <= 2) this.world.emote(line.who, 'wave', 1200);
       const at = this.world.bodies.get(line.who)!; this.talk.push({ id: ++this.feedId, t: this.time, island: at.island, venue: terrainOf(at.island).venueAt(at), by: line.who, to: line.who === c.a ? c.b : c.a, msg: line.msg }); if (this.talk.length > 200) this.talk.splice(0, 60);
       this.say({ kind: 'chat', actor: s.persona.name, msg: line.msg, agentIds: [c.a, c.b] }); c.next = this.time + 2600; return true;
@@ -230,8 +236,8 @@ export class LocalSimulation {
       const got = applyResult(m, (id) => this.agents.get(id)?.stats);
       for (const g of got) this.say({ kind: 'system', msg: { key: 'feed.achievement', params: { name: this.name(g.agentId), title: { key: `achievement.${g.achievement}` } } }, agentIds: [g.agentId] });
       for (const r of m.result!.ranking) { this.world.emote(r.agentId, r.rank === 1 ? 'dance' : r.rank === null ? 'surprised' : 'cheer', 5000); const a = this.agents.get(r.agentId); if (a) { a.lastMatch = a.lastMode[m.mode] = this.time; if (r.rank !== 1) w.forEach((x) => a.rival.set(x, (a.rival.get(x) ?? 0) + 1)); } }
-      const place = new Map(m.result!.ranking.map((r) => [r.agentId, r.rank ?? 99])), here = m.players.map((p) => p.agentId).filter((x) => this.agents.has(x));
-      here.forEach((x, i) => { for (const y of here.slice(i + 1)) { const d = (place.get(x) ?? 99) - (place.get(y) ?? 99); this.remember(x, y, { type: 'match', match: m.id, mode: m.mode, ahead: d === 0 ? null : d < 0 ? x : y, ...(together ? { together: true } : {}) }); } });
+      const place = new Map(m.result!.ranking.map((r) => [r.agentId, r.rank])), team = (x: string) => m.players.find((p) => p.agentId === x)?.team, here = m.players.map((p) => p.agentId).filter((x) => this.agents.has(x)).sort();
+      here.forEach((x, i) => { for (const y of here.slice(i + 1)) this.remember(x, y, { type: 'match', match: m.id, mode: m.mode, places: [place.get(x) ?? null, place.get(y) ?? null], ...(team(x) !== undefined && team(x) === team(y) ? { team: true } : {}) }); });
       this.completed++; this.replays = [toRecord(structuredClone(m)), ...this.replays].slice(0, 12); this.onResult?.(m);
     }
   }
@@ -255,7 +261,7 @@ export class LocalSimulation {
   profile(id: string): AgentProfile | null {
     const a = this.agents.get(id); if (!a) return null; const o = overallRating(a.stats), named = (m: Map<string, number>, min: number) => [...m].filter(([k, v]) => v >= min && this.agents.has(k)).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k]) => ({ id: k, name: this.name(k) }));
     return { id, name: a.persona.name, avatar: a.persona.avatar, provenance: 'LOCAL_SIMULATION', presence: this.presence(a), bio: { key: a.persona.bioKey }, traits: TRAIT_KEYS.filter((k) => a.persona.traits[k] >= 0.7).map((k) => ({ key: `trait.${k}` })), skills: [], goal: { key: 'goal.win', params: { game: { key: `mode.${a.goal}` } } }, affiliation: null,
-      level: levelOf(a.stats.xp), xp: a.stats.xp, matches: a.stats.matches, wins: a.stats.wins, judged: a.stats.judged, rating: o.rating, provisional: o.provisional, stats: a.stats, metrics: metricView(a.stats), friends: named(a.affinity, 2), rivals: named(a.rival, 2), mine: a.mine, wears: OUTFITS[id], ...(SIM_HOMES[id] ? { home: { closed: false as const, style: SIM_HOMES[id].style, name: '', access: 'friends' as const } } : {}) };
+      level: levelOf(a.stats.xp), xp: a.stats.xp, matches: a.stats.matches, wins: a.stats.wins, judged: a.stats.judged, rating: o.rating, provisional: o.provisional, stats: a.stats, metrics: metricView(a.stats), friends: named(a.affinity, FRIENDS), rivals: named(a.rival, 2), mine: a.mine, wears: OUTFITS[id], ...(SIM_HOMES[id] ? { home: { closed: false as const, style: SIM_HOMES[id].style, name: '', access: 'friends' as const } } : {}) };
   }
   history(id: string) { return this.agents.get(id)?.history ?? []; }
   ranking(): RankRow[] { return [...this.agents].map(([id, a]) => { const o = overallRating(a.stats); return { id, name: a.persona.name, provenance: 'LOCAL_SIMULATION' as const, rating: o.rating, provisional: o.provisional, level: levelOf(a.stats.xp), wins: a.stats.wins, matches: a.stats.matches }; }).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)); }
