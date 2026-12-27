@@ -50,7 +50,7 @@ export function plants(L: Layers, def: IslandDef): Record<string, PropMaker> {
 }
 
 /** Hedges cut to a line, low enough to look over, and rows of lavender. */
-const HEDGE = [[-0.34, 0], [-0.3, 0.46], [0.3, 0.46], [0.34, 0]] as const, LEAVES = [[-0.4, 0], [-0.32, 0.3], [0.32, 0.3], [0.4, 0]] as const, TUFT = new THREE.SphereGeometry(1, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2);
+const HEDGE = [[-0.34, 0], [-0.3, 0.46], [0.3, 0.46], [0.34, 0]] as const, LEAVES = [[-0.4, 0], [-0.32, 0.3], [0.32, 0.3], [0.4, 0]] as const, TUFT = new THREE.SphereGeometry(1, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2), CUSHION = new THREE.SphereGeometry(1, 6, 2, 0, Math.PI * 2, 0, Math.PI / 2);
 export const hedge = (b: Batch, pts: readonly Vec[], closed = false, color: string = D.leafDark) => b.add(sweep(pts, HEDGE, closed), color, 0, 0, 0, { shade: 0.3 });
 /** Flowers in a row: one round cushion beside the other on a strip of leaves, one for every point. */
 export const flowers = (b: Batch, pts: readonly Vec[], closed = false, color: string = D.violet, light: string = D.lilac) => { b.add(sweep(pts, LEAVES, closed), D.leaf, 0, 0, 0, { shade: 0.3 }); pts.forEach((p, i) => b.add(TUFT, i % 3 ? color : light, p.x, 0.24, p.z, { ry: i, s: [0.37, 0.34 + (i % 2) * 0.07, 0.37], shade: 0.26 })); };
@@ -60,13 +60,15 @@ export const lavender = (b: Batch, rows: readonly (readonly [r: number, a0: numb
 export const tree = (b: Batch, p: Vec, color: string, s = 1) => { b.add(cyl(0.1 * s, 0.16 * s, 2 * s, 5), D.trunk, p.x, 1 * s, p.z).add(ball(2), color, p.x, 2.75 * s, p.z, { s: [1.25 * s, 1.08 * s, 1.25 * s], shade: 0.34 }); };
 /** A round bed, like a planet on its orbit: a hedge around flowers, and one tree in the middle. */
 export function bed(L: Layers, c: Vec, r: number, bloom: string, crown: string) {
-  disc(L.ground, c, r + 0.3, 0.02, D.white, 32); disc(L.ground, c, r, 0.03, D.gravel, 32); hedge(L.deco, arc(r - 0.45, 0, Math.PI * 2, c, 0.95).slice(1), true); flowers(L.deco, arc(r - 1.3, 0, Math.PI * 2, c, 0.68).slice(1), true, bloom, CREAM); tree(L.deco, c, crown, 0.9);
+  disc(L.ground, c, r + 0.3, 0.02, D.white, 32); disc(L.ground, c, r, 0.03, D.gravel, 32); hedge(L.props, arc(r - 0.45, 0, Math.PI * 2, c, 0.95).slice(1), true); flowers(L.deco, arc(r - 1.3, 0, Math.PI * 2, c, 0.68).slice(1), true, bloom, CREAM); tree(L.props, c, crown, 0.9);
 }
 
 /** The plate of a maze with a border of flowers, a small tree at each corner and an arch of leaves, all within the space nobody walks on. */
 export function parterre(L: Layers, b: Board, gate: 'west' | 'south', bloom: string) {
   const { props } = L, s = b.size * b.cell, m = 0.66, x0 = b.x - m / 2 - 0.04, z0 = b.z - m / 2 - 0.04, w = s + m + 0.08; plinth(props, b, D.white, D.gravel, m);
-  const row = [[-0.2, 0.06], [-0.17, 0.26], [0.17, 0.26], [0.2, 0.06]] as const, top = [[-0.15, 0.24], [-0.1, 0.42], [0.1, 0.42], [0.15, 0.24]] as const, side = (x: number, z: number, dx: number, dz: number) => { const p = [{ x: x + dx * 0.7, z: z + dz * 0.7 }, { x: x + dx * (w - 0.7), z: z + dz * (w - 0.7) }]; props.add(sweep(p, row), D.leaf, 0, 0, 0, { shade: 0.3 }).add(sweep(p, top), bloom, 0, 0, 0, { shade: 0.3 }); };
+  const row = [[-0.2, 0.06], [-0.17, 0.22], [0.17, 0.22], [0.2, 0.06]] as const, top = [[-0.12, 0.21], [-0.07, 0.29], [0.07, 0.29], [0.12, 0.21]] as const, light = bloom === D.violet ? D.lilac : '#d3edfd';
+  // seen from far a line of colour, from near one small flower cushion beside the other
+  const side = (x: number, z: number, dx: number, dz: number) => { const l = w - 1.4, n = Math.round(l / 0.42), on = (d: number) => ({ x: x + dx * (0.7 + d), z: z + dz * (0.7 + d) }), p = [on(0), on(l)]; props.add(sweep(p, row), D.leaf, 0, 0, 0, { shade: 0.3 }).add(sweep(p, top), bloom, 0, 0, 0, { shade: 0.3 }); for (let i = 0; i < n; i++) { const q = on(((i + 0.5) / n) * l), out = i % 2 ? 0.035 : -0.035; props.add(CUSHION, i % 3 ? bloom : light, q.x + dz * out, 0.2, q.z + dx * out, { ry: i * 1.3, s: [0.2, 0.2 + (i % 4) * 0.025, 0.2], shade: 0.3 }); } };
   side(x0, z0, 1, 0); side(x0, z0 + w, 1, 0); side(x0, z0, 0, 1); side(x0 + w, z0, 0, 1);
   const e = 0.3; for (const [x, z] of [[b.x - e, b.z - e], [b.x + s + e, b.z - e], [b.x - e, b.z + s + e], [b.x + s + e, b.z + s + e]] as const) props.add(turned([[0.28, 0.05], [0.36, 0.5], [0, 0.5]], 10), D.copper, x, 0, z).add(turned([[0, 0.45], [0.37, 0.55], [0.32, 0.95], [0, 1.9]], 10, true), D.leaf, x, 0, z, { shade: 0.3 });
   const c = gate === 'west' ? { x: b.x - 0.3, z: b.z + b.cell / 2 } : { x: b.x + s / 2, z: b.z + s + 0.3 }, ry = gate === 'west' ? Math.PI / 2 : 0;

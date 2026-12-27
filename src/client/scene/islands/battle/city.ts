@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Batch } from '../../kit';
 import type { Shape } from '../../solid';
+import { Graded } from '../grade';
 import { Haze, type Bulb, type Flag, type Screen } from './light';
 
 /** Colours of the evening: dark ground, pale houses, and five colours of light. */
@@ -10,7 +11,7 @@ export const N = {
 };
 type V3 = [number, number, number];
 /** `to` = the mesh a part goes into: `props` and `extra` (left out on weak devices) are lit by the sky, `glow` shines and is seen again in the wet ground, `lamp` only shines, as does `spark` (left out on weak devices), `glass` is seen through, `flat` is painted on the ground. */
-export interface Put { rx?: number; ry?: number; rz?: number; s?: number | V3; shade?: number; to?: 'props' | 'extra' | 'glow' | 'lamp' | 'spark' | 'glass' | 'flat' }
+export interface Put { rx?: number; ry?: number; rz?: number; s?: number | V3; shade?: number; /** a small piece of something big, see Graded */ whole?: boolean; to?: 'props' | 'extra' | 'glow' | 'lamp' | 'spark' | 'glass' | 'flat' }
 const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3();
 
 /** One building with its own axes: `+z` is its front, `y` = 0 the ground. */
@@ -18,7 +19,7 @@ export class Site {
   constructor(readonly c: City, readonly m: THREE.Matrix4) {}
   add(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, o: Put = {}) {
     const k = o.s ?? 1, to = o.to ?? 'props'; M.compose(P.set(x, y, z), Q.setFromEuler(E.set(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0)), typeof k === 'number' ? S.set(k, k, k) : S.set(...k));
-    this.c[to].add(g.clone().applyMatrix4(M).applyMatrix4(this.m), color, 0, 0, 0, { shade: o.shade ?? (to === 'props' || to === 'extra' ? 0.12 : 0) }); return this;
+    const part = g.clone().applyMatrix4(M).applyMatrix4(this.m), look = { shade: o.shade ?? (to === 'props' || to === 'extra' ? 0.12 : 0) }; if (o.whole) this.c.props.whole(part, color, 0, 0, 0, look); else this.c[to].add(part, color, 0, 0, 0, look); return this;
   }
   /** Shines. */
   lit(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, o: Put = {}) { return this.add(g, color, x, y, z, { to: 'glow', ...o }); }
@@ -29,7 +30,7 @@ export class Site {
 }
 /** Everything that stands still, sorted by the way it is lit. */
 export class City {
-  readonly flat = new Batch(); readonly props = new Batch(); readonly extra = new Batch(); readonly glow = new Batch(); readonly lamp = new Batch(); readonly spark = new Batch(); readonly glass = new Batch(); readonly haze = new Haze();
+  readonly flat = new Batch(); /** small pieces of `props` */ readonly fine = new Batch(); readonly props = new Graded(this.fine, 2.2); readonly extra = new Batch(); readonly glow = new Batch(); readonly lamp = new Batch(); readonly spark = new Batch(); readonly glass = new Batch(); readonly haze = new Haze();
   readonly screens: Screen[] = []; readonly flags: Flag[] = []; readonly bulbs: Bulb[] = []; readonly shapes: Shape[] = [];
   site(x = 0, z = 0, a = 0, y = 0) { return new Site(this, new THREE.Matrix4().makeRotationY(a).setPosition(x, y, z)); }
   post(x: number, z: number, r: number, y1: number, y0 = 0) { this.shapes.push({ k: 'post', x, z, r, y0, y1 }); }

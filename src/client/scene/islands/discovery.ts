@@ -12,6 +12,7 @@ import { engine, lab } from './discovery/lab';
 import { band, D, deg, DIAL, disc, lit, polar, type Layers } from './discovery/parts';
 import { beach, clouds, dock, flow, hours, kites, raked, windmills } from './discovery/shore';
 import { starTable, tower } from './discovery/tower';
+import { Graded, nearby } from './grade';
 
 /** A circle around the sundial with twelve gentle waves, one for every hour. */
 const SHORE: Coast = { r: 61, waves: [[1, 2, Math.PI], [12, 0.55, 0]] };
@@ -23,7 +24,7 @@ const LAWN = 51.5, ORBITS = [19, 23.5, 28.5, 34, 40, 46, LAWN];
 
 /** Discovery Island: a research garden in clear morning light. Everything is round and exact and laid out around the sundial, like planets around a sun. */
 export const build: BuildIsland = (def) => {
-  const root = new THREE.Group(), L: Layers = { root, ground: new Batch(), props: new Batch(), deco: new Batch(), glass: new Batch(), glow: new Batch(), shapes: [], moves: [], extras: [] }, { ground: g, props, deco } = L, rng = createRng('discovery'), at = (id: string): Venue => venueFrom(def, id);
+  const root = new THREE.Group(), small = new Batch(), props = new Graded(small, 1.2), L: Layers = { root, ground: new Batch(), props, deco: new Batch(), glass: new Batch(), glow: new Batch(), shapes: [], moves: [], extras: [] }, { ground: g, deco } = L, rng = createRng('discovery'), at = (id: string): Venue => venueFrom(def, id);
   const soil = beach(SHORE); root.add(soil);
   // --- the lawn, mown in circles, with a kerb and a mark for every hour
   ORBITS.forEach((r, i) => band(g, DIAL, i ? ORBITS[i - 1]! : 0, r, 0.01, i % 2 ? D.lawnDark : D.lawn, 60)); band(g, DIAL, LAWN, LAWN + 0.6, 0.012, D.white, 72);
@@ -44,16 +45,16 @@ export const build: BuildIsland = (def) => {
   // --- the quiet corners, where no way leads: lavender, round beds, a hill, kites on the beach
   lavender(deco, [[44, 214, 226], [46, 213, 227], [48, 212, 228], [45, 312, 324], [47, 310, 325], [49, 308, 325]]);
   for (const [x, z, r, bloom, crown] of [[-17.2, -44.5, 2.6, D.violet, D.leafLight], [16.6, -45.4, 2.3, '#ff9db4', D.leafLight]] as const) bed(L, { x, z }, r, bloom, crown);
-  mount(L, { x: -35, z: 28 }, 5.4, 4.2); kites(L, polar(55.3, deg(184))); windmills(L, [[62, -44, 13, -0.5], [73, -30, 15, -0.35], [55, -61, 14.5, -0.6]]); hours(L, 66.5); raked(L, [[100, 2.4], [152, 2], [262, 2.3], [335, 2.2]]);
+  mount(L, { x: -35, z: 28 }, 5.4, 3.3); kites(L, polar(55.3, deg(230))); windmills(L, [[62, -44, 13, -0.5], [73, -30, 15, -0.35], [55, -61, 14.5, -0.6]]); hours(L, 66.5); raked(L, [[100, 2.4], [152, 2], [262, 2.3], [335, 2.2]]);
   scenery(props, def, rng, plants(L, def));
-  clouds(L, rng); L.extras.push(deco.mesh()); const paint = paintMesh(g), glass = L.glass.mesh({ cast: false, receive: false, roughness: 0.12 }), pane = glass.material as THREE.MeshStandardMaterial;
+  clouds(L, rng); const fine = small.mesh(), extra = deco.mesh(), grade = nearby(soil, fine, extra), paint = paintMesh(g), glass = L.glass.mesh({ cast: false, receive: false, roughness: 0.12 }), pane = glass.material as THREE.MeshStandardMaterial;
   // Painted one over the other without writing depth: nothing flickers, however far away the camera is.
   (paint.material as THREE.Material).depthWrite = false; soil.renderOrder = -2; paint.renderOrder = -1; Object.assign(pane, { transparent: true, depthWrite: false });
   // Glass is clear in front, shines at its edge, and mirrors the sun as one soft patch.
   pane.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
     float rim = 1. - abs(dot(normalize(normal), normalize(vViewPosition))), sun = dot(inverseTransformDirection(normal, viewMatrix), vec3(-.54, .67, .51)), shine = smoothstep(.93, .955, sun) * (1. - smoothstep(.984, .99, sun) * .75);
     diffuseColor.a = min(.9, mix(.17, .8, rim * rim) + shine * .5); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.), max(rim * .5, shine));`); };
-  root.add(paint, props.mesh(), ...L.extras, glass, lit(L.glow)); for (const m of L.moves) m(0);
+  fine.name = 'fine'; root.add(paint, props.mesh(), fine, extra, ...L.extras, glass, lit(L.glow)); for (const m of L.moves) m(0);
   return {
     root, air: MORNING, coast: SHORE, shapes: L.shapes, tint: { wall: ['#58b56f', '#9486e6'], floor: D.gravel, trim: D.copper, accent: D.gold, dark: D.ink, light: '#ffffff' },
     shots: {
@@ -61,7 +62,7 @@ export const build: BuildIsland = (def) => {
       lab: { x: 0, y: 3.2, z: -31.5, theta: 0.22, phi: 1.16, r: 30 }, tower: { x: 35.6, y: 6.1, z: 12, theta: -1.0, phi: 1.26, r: 39 }, d_port: { x: 39.6, y: 0.6, z: 40, theta: 0.42, phi: 1.08, r: 34 },
     },
     signs: { d_plaza: { y: 9.6 }, track: { y: 5.2 }, hedge: { z: -23, y: 3 }, twin: { x: -35.4, z: -14, y: 3 }, lab: { y: 14.6, z: -43 }, tower: { y: 18.6 }, d_port: { x: 41, z: 42, y: 4 } },
-    quality: (q) => { for (const o of L.extras) o.visible = q !== 'low'; },
+    quality: (q) => { grade(q); for (const o of L.extras) o.visible = q !== 'low'; },
     update: (t, _dt, still) => { if (!still) for (const m of L.moves) m(t); },
   };
 };

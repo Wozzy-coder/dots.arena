@@ -47,7 +47,7 @@ export function moot(w: Works, v: Venue, at: { x: number; z: number; r: number }
   // lanterns in its branches
   for (const [x, y, z] of [[7.4, 6.6, 2.6], [8.6, 6.1, -4.4], [10.6, 5.9, 4.6], [7.1, 7.1, -2.6], [13.4, 5.9, 2.6]] as const) s.add(tube(0.02, 0.02, 1.5, 3), K.ink, x, y + 0.95, z).add(ball(0), K.pane, x, y, z, { s: 0.24, to: 'glow' }).add(cone(0.26, 0.18, 7), K.iron, x, y + 0.24, z);
   // benches of the audience: one place, one piece of bench, an aisle in the middle
-  for (const p of v.spots) { const b = w.site(p.x, p.z, away); b.add(box(2.1, 0.09, 0.56), K.woodLight, 0, 0.24, -0.05, { shade: 0.05 }); for (const k of [-0.75, 0.75]) b.add(lump(0.36, 0.22, 0.46), K.slab, k, 0.1, -0.05); w.soft.spot(p.x, p.z, 1.15, { alpha: 0.26, sx: 0.7 }); }
+  for (const p of v.spots) { const b = w.site(p.x, p.z, away); b.add(box(2.1, 0.09, 0.56), K.woodLight, 0, 0.24, -0.05, { shade: 0.05, whole: true }); for (const k of [-0.75, 0.75]) b.add(lump(0.36, 0.22, 0.46), K.slab, k, 0.1, -0.05); w.soft.spot(p.x, p.z, 1.15, { alpha: 0.26, sx: 0.7 }); }
   for (const k of [-1, 1]) { const b = w.site(at.x - r + 0.2, at.z + k * 7.3, -away); b.add(cyl(0.07, 0.1, 4.6, 6), K.beam, 0, 2.3).add(box(1.5, 0.08, 0.08), K.beam, 0, 4.3, 0.06).add(ball(1), K.gold, 0, 4.7, 0, { s: 0.14 }); const p = b.out(0, 4.25, 0.12); w.cloth.add({ x: p.x, y: p.y, z: p.z, a: -away, w: 1.25, h: 2.4, color: k > 0 ? '#c9622f' : '#2f8f8a', trim: K.gold, sign: k > 0 ? 'sun' : 'moon', signColor: K.cream, hold: 'top', tail: 'swallow' }); }
 }
 

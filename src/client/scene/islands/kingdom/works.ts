@@ -71,7 +71,7 @@ class Soft {
 }
 
 type V3 = [number, number, number];
-export interface Put { rx?: number; ry?: number; rz?: number; s?: number | V3; shade?: number; /** which mesh it goes into, see Works */ to?: 'solid' | 'deco' | 'glow' | 'flat' }
+export interface Put { rx?: number; ry?: number; rz?: number; s?: number | V3; shade?: number; /** a small piece of something big, see Graded */ whole?: boolean; /** which mesh it goes into, see Works */ to?: 'solid' | 'deco' | 'glow' | 'flat' }
 type Bend = (p: THREE.Vector3) => void;
 /** What a Batch keeps of a shape: its corners, without index and uv. Much quicker than cloning it. */
 const corners = (g: THREE.BufferGeometry) => { const f = new THREE.BufferGeometry(), idx = g.index?.array; for (const k of ['position', 'normal']) { const a = g.attributes[k]!.array, n = idx?.length ?? a.length / 3, out = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const j = (idx ? idx[i]! : i) * 3; out[i * 3] = a[j]!; out[i * 3 + 1] = a[j + 1]!; out[i * 3 + 2] = a[j + 2]!; } f.setAttribute(k, new THREE.BufferAttribute(out, 3)); } return f; };
@@ -82,7 +82,7 @@ export class Site {
   add(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, o: Put = {}) {
     const k = o.s ?? 1, geo = corners(g), m = M.compose(P.set(x, y, z), Q.setFromEuler(E.set(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0)), typeof k === 'number' ? S.set(k, k, k) : S.set(...k)).premultiply(this.local);
     if (this.bend) { geo.applyMatrix4(m); const p = geo.attributes.position!; for (let i = 0; i < p.count; i++) { this.bend(P.fromBufferAttribute(p, i)); p.setXYZ(i, P.x, P.y, P.z); } m.copy(this.world); } else m.premultiply(this.world);
-    const to = o.to ?? 'solid'; this.w[to].add(geo.applyMatrix4(m), color, 0, 0, 0, { shade: o.shade ?? (to === 'glow' || to === 'flat' ? 0 : 0.12) }); return this;
+    const to = o.to ?? 'solid', b = this.w[to], look = { shade: o.shade ?? (to === 'glow' || to === 'flat' ? 0 : 0.12) }; geo.applyMatrix4(m); if (o.whole && b instanceof Graded) b.whole(geo, color, 0, 0, 0, look); else b.add(geo, color, 0, 0, 0, look); return this;
   }
   /** A part with its own axes, e.g. one wall: there `+z` points out of the wall. */
   sub(x: number, y: number, z: number, ry = 0) { return new Site(this.w, this.world, this.local.clone().multiply(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z)), this.bend); }
@@ -94,7 +94,7 @@ export class Site {
 export interface Vent { x: number; y: number; z: number; s: number }
 /** Everything that stands still ends up in a few meshes, sorted by light and by importance. */
 export class Works {
-  /** small pieces, see Graded */ readonly fine = new Batch(); readonly solid: Batch = new Graded(this.fine); /** left out on weak devices */ readonly deco = new Batch(); /** warm windows and lanterns, not lit by the sun */ readonly glow = new Batch(); /** painted on the ground */ readonly flat = new Batch(); readonly soft = new Soft(); /** the shade of things in `deco` */ readonly hint = new Soft(); /** worn earth and meadows */ readonly worn = new Soft(true); readonly cloth = new Cloth();
+  /** small pieces, see Graded */ readonly fine = new Batch(); readonly solid: Batch = new Graded(this.fine, 2.2); /** left out on weak devices */ readonly deco = new Batch(); /** warm windows and lanterns, not lit by the sun */ readonly glow = new Batch(); /** painted on the ground */ readonly flat = new Batch(); readonly soft = new Soft(); /** the shade of things in `deco` */ readonly hint = new Soft(); /** worn earth and meadows */ readonly worn = new Soft(true); readonly cloth = new Cloth();
   readonly shapes: Shape[] = []; readonly smoke: Vent[] = []; readonly fires: Vent[] = [];
   site(x: number, z: number, a = 0, y = 0, bend?: Bend) { return new Site(this, new THREE.Matrix4().makeRotationY(a).setPosition(x, y, z), new THREE.Matrix4(), bend); }
   post(x: number, z: number, r: number, y1: number, y0 = 0) { this.shapes.push({ k: 'post', x, z, r, y0, y1 }); }
