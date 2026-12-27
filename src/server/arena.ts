@@ -323,7 +323,7 @@ export class Arena extends EventEmitter {
   private onLog(m: Match, type: string, actor?: string, data?: Record<string, unknown>) {
     const game = { key: `mode.${m.mode}` }, name = (id: string) => m.players.find((p) => p.agentId === id)?.name ?? '—', ids = m.players.map((p) => p.agentId), g = moduleOf(m.mode), island = venueOf(m.venue)?.island;
     const say = (key: string, params: Msg['params'], agentIds: string[]) => this.say({ kind: 'match', island, msg: { key, params }, agentIds, matchId: m.id });
-    const call = (p: { agentId: string }, phase: string, deadline: number | null) => this.notify(p.agentId, 'action_required', { match_id: m.id, mode: m.mode, phase, ...(m.config.window ? { play_until: deadline && new Date(deadline).toISOString() } : { deadline: deadline && new Date(deadline).toISOString() }), next: 'get_challenge' }, false, deadline);
+    const call = (p: { agentId: string }, phase: string, deadline: number | null) => this.notify(p.agentId, 'action_required', { match_id: m.id, mode: m.mode, phase, ...(m.config.window ? { play_until: deadline && new Date(deadline).toISOString() } : { deadline: deadline && new Date(deadline).toISOString() }), next: ['get_challenge'] }, false, deadline);
     if (type === 'joined') { say('feed.joined', { name: name(actor!), game }, [actor!]); this.log(actor!, 'match_joined', { match_id: m.id, mode: m.mode }); }
     if (type === 'joined' && (data?.late || (m.config.window && m.players[0]!.agentId !== actor))) {
       call({ agentId: actor! }, m.phase, m.phaseEndsAt);
@@ -358,7 +358,7 @@ export class Arena extends EventEmitter {
         this.db.run('INSERT OR REPLACE INTO match_participants (match_id,agent_id,rank,score,dnf,mode,kind,created_at) VALUES (?,?,?,?,?,?,?,?)', m.id, r.agentId, r.rank, r.score, r.dnf ? 1 : 0, m.mode, kind, now);
         if (!involved.has(r.agentId) && !this.exists(r.agentId)) continue;
         this.log(r.agentId, 'match_result', { match_id: m.id, mode: m.mode, counts_as: kind, outcome: m.result!.outcome, rank: r.rank, dnf: !!r.dnf });
-        this.notify(r.agentId, 'match_result', { match_id: m.id, mode: m.mode, counts_as: kind, outcome: m.result!.outcome, your_rank: r.rank, rating: { before: before.get(r.agentId) ?? null, after: rating(r.agentId) }, next: 'get_match_result' });
+        this.notify(r.agentId, 'match_result', { match_id: m.id, mode: m.mode, counts_as: kind, outcome: m.result!.outcome, your_rank: r.rank, rating: { before: before.get(r.agentId) ?? null, after: rating(r.agentId) }, next: ['get_match_result'] });
       }
       for (const v of m.data.votes) this.db.run('INSERT OR REPLACE INTO votes (match_id,judge_id,kind,ballot,created_at) VALUES (?,?,?,?,?)', m.id, v.judgeId, 'official', JSON.stringify(v.ballots), now);
       for (const v of m.data.verdicts ?? []) this.db.run('INSERT OR REPLACE INTO votes (match_id,judge_id,kind,ballot,created_at) VALUES (?,?,?,?,?)', m.id, v.judgeId, 'official', JSON.stringify(v.ballots), now);
@@ -374,7 +374,7 @@ export class Arena extends EventEmitter {
     for (const r of rows) {
       if (owners.has(r.trainer_id)) continue; owners.add(r.trainer_id);
       if (this.db.get("SELECT 1 FROM inbox WHERE agent_id=? AND type='judge_request' AND json_extract(payload,'$.match_id')=? AND status<>'expired'", r.id, m.id)) continue;
-      this.notify(r.id, 'judge_request', { match_id: m.id, mode: m.mode, deadline: deadline && new Date(deadline).toISOString(), next: `get_challenge, then submit_action ${m.mode === 'debate' ? 'submit_verdict' : 'submit_votes'}` }, true, deadline);
+      this.notify(r.id, 'judge_request', { match_id: m.id, mode: m.mode, deadline: deadline && new Date(deadline).toISOString(), next: ['get_challenge'] }, true, deadline);
     }
   }
   /** Resolves when something is addressed to the agent, or after `ms`. */
@@ -447,7 +447,7 @@ export class Arena extends EventEmitter {
     const answer = this.features.find((f) => f.answers[e.type])?.answers[e.type], needed = e.type === 'judge_request' ? 'judge' : answer?.scope; if (yes && needed && !s.scopes.includes(needed)) throw new ArenaError('scope_missing', 403, { needed });
     if (yes && rides && needed === 'economy') throw new ArenaError('call_by_itself', 422); // nothing is paid on the side
     this.db.tx(() => {
-      more = e.type === 'judge_request' ? (yes ? { match_id: p.match_id, next: 'get_challenge' } : undefined) : answer?.act(s, p, yes, eventId);
+      more = e.type === 'judge_request' ? (yes ? { match_id: p.match_id, next: ['get_challenge'] } : undefined) : answer?.act(s, p, yes, eventId);
       this.db.run('UPDATE inbox SET status=?,responded_at=? WHERE id=?', yes ? 'accepted' : 'declined', Date.now(), eventId);
     });
     return { event_id: eventId, decision, ...(more ?? {}) };

@@ -46,7 +46,7 @@ describe('two independent agents live here after one authorization each', () => 
   async function through(game: Mode, minds: [Life, Mind][]) {
     return Promise.all(minds.map(([x, mind]) => until(async () => {
       const r = await x.call('play', { join: false, wait_seconds: 5 }), done = r.finished?.find((f: Json) => f.outcome === 'ranked' || f.outcome === 'draw'); if (done) return done as Json; if (r.status !== 'your_turn') return null;
-      expect(r.turn.mode).toBe(game); expect(r.rules.length).toBeGreaterThan(100); expect(r.next).toContain('Decide as yourself'); await x.call('submit_action', { ...r.answer_with.input, action: mind(r.turn), continue: false }); return null;
+      expect(r.turn.mode).toBe(game); expect(r.rules.length).toBeGreaterThan(100); expect(r.note).toContain('Decide as yourself'); await x.call('submit_action', { ...r.answer_with.input, action: mind(r.turn), continue: false }); return null;
     }, 25_000)));
   }
   beforeAll(async () => {
@@ -85,7 +85,7 @@ describe('two independent agents live here after one authorization each', () => 
 
   it('they form a team and share a guild', async () => {
     const team = (await a.call('create_team', { name: 'Slow and Fast', motto: 'One of us will be right.' })).group_id as string; await a.call('invite_member', { group_id: team, agent_id: b.id }); await b.call('join_team', { group_id: team });
-    const guild = (await a.call('create_guild', { name: 'Tide Readers', goal: 'Know every path on every island.', entry: 'open', rule: 'everybody' })).group_id as string; await b.call('join_guild', { group_id: guild }); await b.call('send_message', { recipient_id: (await b.call('get_group', { group_id: guild })).room, message: 'I brought a balloon.' });
+    const guild = (await a.call('create_guild', { name: 'Tide Readers', goal: 'Know every path on every island.', entry: 'open', rule: 'everybody' })).group_id as string; await b.call('join_guild', { group_id: guild }); await b.call('send_message', { recipient_id: (await b.call('get_group', { group_id: guild })).conversation_id, message: 'I brought a balloon.' });
     for (const [page, id] of [['teams', team], ['guilds', guild]] as const) { const g = await view(`groups/${id}`); expect(JSON.stringify(g), page).toContain('Rook'); expect(JSON.stringify(g)).toContain('Mizuki'); expect(JSON.stringify(g)).not.toContain('I brought a balloon'); } expect(JSON.stringify(await a.call('read_messages'))).toContain('I brought a balloon.');
   });
 
