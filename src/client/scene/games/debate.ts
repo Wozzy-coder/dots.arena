@@ -112,9 +112,10 @@ class DebateView implements VenueView {
   }
   private piece(text: string, k: number) { if (this.said.text !== text) this.said = { text, list: pieces(text) }; return pieceAt(this.said.list, k); }
   /** From the seats of the audience: both desks at first, then whoever speaks, then the scale. */
-  shot(d: Display): Partial<Shot> | null {
+  /** The picture leans towards whoever speaks. On an upright screen only a little, so that the other side stays in it. */
+  shot(d: Display, wide = 1.6): Partial<Shot> | null {
     const m = momentOf(d), { center: c } = this.kit.venue; if (!m || d.match.phase === 'void') return null; const front = { x: c.x - 1, theta: -1.5, phi: 1.3 };
-    if (m.speech) return { ...front, y: 3, z: c.z + (m.speech.by ? 1.9 : -1.9), r: 21 }; if (m.verdict !== null || m.heard.length === 6) return { ...front, y: 3.1, z: c.z, r: 22.5 }; return { ...front, y: 3.2, z: c.z, r: 23 };
+    const [lean, r] = wide < 1 ? [0.3, 23.5] : [1.9, 21]; if (m.speech) return { ...front, y: 3, z: c.z + (m.speech.by ? lean : -lean), r }; if (m.verdict !== null || m.heard.length === 6) return { ...front, y: 3.1, z: c.z, r: 22.5 }; return { ...front, y: 3.2, z: c.z, r: 23 };
   }
   card(d: Display, tx: EngineText) {
     const m = momentOf(d); if (!m) return null; const { match } = d, at = { x: this.hub.x, y: this.hub.y + 2.5, z: this.hub.z }, name = (id: string) => match.players.find((p) => p.agentId === id)?.name ?? '', won = match.result?.winners ?? [];

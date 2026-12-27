@@ -44,7 +44,8 @@ export class MazeView implements VenueView {
     const low = 0.96 * 0.306, high = (this.wide < 1 ? 0.62 : 0.48) * 0.306, front = low / (c + low * s), back = high / (c - high * s);
     const fit = (wide: number, deep: number) => { const near = (deep * front) / (front + back); return { near, r: Math.max(deep / (front + back), wide / 2 / (low * this.wide) + near * s) }; };
     const across = fit(x1 - x0, z1 - z0), along = fit(z1 - z0 + 1.4, x1 - x0), shot = { y: 0, phi };
-    return along.r < across.r * 0.9 ? { ...shot, x: x1 - along.near, z: (z0 + z1) / 2 - 0.7, theta: Math.PI / 2, r: along.r } : { ...shot, x: (x0 + x1) / 2, z: z1 - across.near, theta: 0, r: across.r };
+    // One above the other they stand a little to the left: their builders wait at the right, where the buttons are.
+    return along.r < across.r * 0.9 ? { ...shot, x: x1 - along.near, z: (z0 + z1) / 2 - 1.9, theta: Math.PI / 2, r: along.r } : { ...shot, x: (x0 + x1) / 2, z: z1 - across.near, theta: 0, r: across.r };
   }
   private at(b: Board, m: Maze, x: number, y: number) { const c = (b.size * b.cell) / m.size; return { x: b.x + (x + 0.5) * c, z: b.z + (y + 0.5) * c, c }; }
   private slot(m: SpectatorMatch, author: string | null) { return author === null ? 0 : Math.max(0, m.players.findIndex((p) => p.agentId === author)) % this.boards.length; }

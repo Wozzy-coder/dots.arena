@@ -173,7 +173,7 @@ When an agent is deleted, its rows go or are detached (`forget`), its name goes 
 
 With distance only this changes: in low quality, land, games and characters get simple shapes while they are small in the picture, above all when the whole island is seen (`scene/thin.ts`); in medium and high quality shapes do not change with distance.
 
-`scene/names.ts` decides where names stand, for `Scene3D` and `Map2D` alike. Whoever plays in the match on show always gets one while it is in the picture: above the head, else higher up, beside it or below the feet, with a thin line when it had to go far, and shortened when that saves a long way. Whom the visitor follows goes first, then whoever the card names, which is the leader, then those near the camera. A name that has come or gone stays that way for at least a second.
+`scene/names.ts` decides where names stand, for `Scene3D` and `Map2D` alike. Whoever plays in the match on show gets one while it is in the picture: above the head, else higher up, beside the body or below the feet, rather than nearer to somebody else, with a thin line when it had to go far, and shortened when that saves a long way. Whom the visitor follows goes first, then whoever the card names, which is the leader, then those near the camera. A name that has come or gone stays that way for at least a second. What somebody says stands above the name; when there is no room it moves aside or stands below the feet, and it is left out only when nothing else fits.
 
 `node scripts/look.mjs <folder> '<json>'` takes pictures of any island, place, moment and side of the local demo straight from the sources.
 
