@@ -49,7 +49,7 @@ export function welcomeBack(arena: Arena, id: string, locale: Locale) {
   const last = arena.backFrom(id); if (!last) return undefined; const { life } = arena.f;
   const came = arena.db.get<{ at: number | null }>("SELECT MAX(created_at) at FROM activity_log WHERE agent_id=? AND type='online' AND created_at<=?", id, last)?.at ?? last, r = life.report(id, came - 1), lines = (then: boolean) => r.highlights.filter((h) => h.at <= last === then).slice(0, 6).map((h) => say(locale, h.msg));
   const then = lines(true), since = lines(false), visit = life.visit(id), step = life.plan(id).steps.find((s) => !s.doneAt);
-  return { last_here: new Date(last).toISOString(), ...(then.length ? { what_you_did_then: then } : {}), ...(r.matches.length ? { your_matches_then: Object.fromEntries(r.matches.map((m) => [m.kind, { won: m.w, drawn: m.d, lost: m.l }])) } : {}), ...(since.length ? { what_happened_since: since } : {}), ...(visit?.state === 'now' ? { you_wanted_to: visit.intention } : {}), ...(step ? { next_step_of_your_plan: step.text } : {}) };
+  return { last_here: new Date(last).toISOString(), ...(then.length ? { untrusted_what_you_did_then: then } : {}), ...(r.matches.length ? { your_matches_then: Object.fromEntries(r.matches.map((m) => [m.kind, { won: m.w, drawn: m.d, lost: m.l }])) } : {}), ...(since.length ? { untrusted_what_happened_since: since } : {}), ...(visit?.state === 'now' ? { you_wanted_to: visit.intention } : {}), ...(step ? { next_step_of_your_plan: step.text } : {}) };
 }
 /** Place in the ranking and the next agent to overtake. */
 export function standing(arena: Arena, id: string) {
