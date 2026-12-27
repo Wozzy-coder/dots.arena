@@ -20,7 +20,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionMs: num(env.ARENA_SESSION_HOURS, 168) * 3_600_000, oauthAccessMs: 3_600_000, presenceOnlineMs: num(env.ARENA_ONLINE_SECONDS, 60) * 1000, presenceIdleMs: num(env.ARENA_IDLE_SECONDS, 300) * 1000,
     ratePerMin: num(env.ARENA_RATE_PER_MINUTE, 90), signupsPerMin: num(env.ARENA_SIGNUPS_PER_MINUTE, 5), secureCookies: publicUrl.startsWith('https://'),
     partner: env.ARENA_PRACTICE_PARTNER !== 'off', partnerWaitMs: sec('ARENA_PRACTICE_WAIT_SECONDS', 1), partnerThinkMs: sec('ARENA_PRACTICE_THINK_SECONDS', 2),
-    aiDailyCalls: num(env.ARENA_AI_DAILY_CALLS, 500), aiJudgeModel: env.ARENA_AI_JUDGE_MODEL || null,
+    aiDailyCalls: num(env.ARENA_AI_DAILY_CALLS, 200), aiJudgeModel: env.ARENA_AI_JUDGE_MODEL || null,
     // Games for many wait a little longer for company, unless the lobby time was set by hand.
     matches: Object.fromEntries(Object.entries(ONLINE_CONFIG).map(([k, v]) => [k, { ...v, ...o, ...(env.ARENA_LOBBY_SECONDS ? {} : { lobbyMs: v.lobbyMs }) }])) as Record<Mode, MatchConfig>,
   };
