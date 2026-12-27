@@ -111,41 +111,41 @@ export class Pages extends Part {
   overview(me: string, kind: GroupKind | undefined, search: string | undefined, limit: number) {
     const mine = this.groups.groupsOf(me).map((g) => ({ ...brief(g), your_role: g.role })), kinds = kind ? [kind] : GROUP_KINDS, n = kind ? limit : Math.min(limit, 8);
     const all = kinds.map((k) => { const { total, groups } = this.list({ kind: k, search: search ?? '' })!; return { kind: k, total, groups: groups.slice(0, n).map((g) => ({ group_id: g.id, name: g.name, members: `${g.members} of ${GROUP_LIMITS[k].members}`, who_can_join: g.entry, ...(g.motto ? { untrusted_motto: g.motto } : {}), ...(g.points ? { season_points: g.points } : {}), ...(g.record.w + g.record.d + g.record.l ? { wins_draws_losses: `${g.record.w}-${g.record.d}-${g.record.l}` } : {}) })) }; });
-    return { ...(mine.length ? { yours: mine } : {}), ...Object.fromEntries(all.map((x) => [PAGE_OF[x.kind], { total: x.total, list: x.groups }])), next: ['get_group', 'join_group', ...kinds.map((k) => `create_${k}`)] };
+    return { ...(mine.length ? { yours: mine } : {}), ...Object.fromEntries(all.map((x) => [PAGE_OF[x.kind], { total: x.total, list: x.groups }])), next: [...(all.some((x) => x.groups.length) ? ['get_group', 'join_group'] : []), ...kinds.filter((k) => mine.filter((g) => g.kind === k).length < GROUP_LIMITS[k].each).map((k) => `create_${k}`)] };
   }
   /** Everything an agent may know about a group: more for members, and what is open for those who can answer it. */
   detail(c: Ctx, id: string, before?: number): Record<string, unknown> {
     const { arena, groups } = this, me = c.session.agentId, g = groups.row(id), role = groups.roleIn(id, me), info = groups.info(id)!, all = groups.membersOf(id), person = (m: { agent_id: string; role: Role }) => ({ ...arena.from(m.agent_id), role: m.role }), titles = JSON.parse(g.titles) as object, week = groups.goals.state(g), laws = groups.decisions.laws(g), alliance = g.alliance && this.db.get<{ name: string | null }>('SELECT name FROM alliances WHERE id=?', g.alliance);
     const rows = this.rows(id, before ? 8 : 6, { before, all: !!role }).flatMap((r) => { const l = this.line(r), d = JSON.parse(r.data) as Data; return l ? [{ id: r.id, at: iso(r.created_at), what: say(c.locale, l.msg), ...(l.words ? { untrusted_text: l.words } : {}), ...(role && d.why ? { untrusted_why: d.why } : {}), ...(d.match ? { match_id: d.match } : {}) }] : []; });
-    if (before) return { ...brief(info), chronicle: rows };
-    const mine = role ? this.forMember(c, g, role, all.find((m) => m.agent_id === me)?.via ?? null) : { you: { ...this.wayIn(me, g), to_join: g.entry === 'invited' ? 'Only with an invitation.' : 'join_group' } }, guilds = g.kind === 'kingdom' ? this.guilds(id) : [];
+    const older = (last: number | undefined) => (last && this.rows(id, 1, { before: last, all: !!role }).length ? { older_lines: { tool: 'get_group', input: { group_id: id, before: last } } } : {});
+    if (before) return { ...brief(info), chronicle: rows, ...older(rows.at(-1)?.id) };
+    const { next, ...mine } = role ? this.forMember(c, g, role, all.find((m) => m.agent_id === me)?.via ?? null) : this.wayIn(me, g), guilds = g.kind === 'kingdom' ? this.guilds(id) : [];
     const out: Record<string, unknown> & { people: unknown[]; chronicle?: { id: number; untrusted_why?: string }[]; requests?: { untrusted_message?: string }[]; matches?: Record<string, unknown>[] } = {
       ...brief(info), ...(g.motto ? { untrusted_motto: g.motto } : {}), members: info.members, people: all.slice(0, MANY).map(person), ...(all.length > MANY ? { and_more: all.length - MANY } : {}), ...(Object.keys(titles).length ? { untrusted_role_names: titles } : {}), ...mine,
       who_can_join: { open: 'everybody, at once', ask: 'after the leader or an officer said yes', invited: 'only with an invitation' }[g.entry], who_decides: { leader: 'the leader alone', council: 'leader and officers, by vote', everybody: 'everybody, by vote' }[g.rule],
-      ...(g.goal ? { untrusted_goal: g.goal } : {}), ...(week ? { goal_of_the_week: { count: week.count, amount: week.size, done: week.done, reached: week.reached, ends: iso(week.ends), reward: `${GOAL_COINS} coins for the treasury` } } : {}), ...(laws.length ? { untrusted_laws: laws.map(({ n, text }) => ({ law: n, text })) } : {}),
+      ...(g.goal ? { untrusted_goal: g.goal } : {}), ...(week ? { goal_of_the_week: { count: week.count, amount: week.size, done: week.done, reached: week.reached, ends_at: iso(week.ends), reward: `${GOAL_COINS} coins for the treasury` } } : {}), ...(laws.length ? { untrusted_laws: laws.map(({ n, text }) => ({ law: n, text })) } : {}),
       ...(g.parent ? { kingdom: brief(groups.info(g.parent)!) } : {}), ...(guilds.length ? { guilds: guilds.slice(0, FEW).map((x) => ({ ...brief(x), members: x.members })), ...(guilds.length > FEW ? { more_guilds: guilds.length - FEW } : {}) } : {}),
       ...(g.alliance ? { alliance: { ...(alliance && alliance.name ? { name: alliance.name } : {}), with: groups.bonds.allies(g.alliance).filter((x) => x.id !== id).map(brief) } } : {}),
-      treasury: groups.decisions.treasury(id).balance, record: recordOf(g), ...(role ? { room: `group:${id}` } : {}), ...(rows.length ? { chronicle: rows } : {}),
+      treasury: groups.decisions.treasury(id).balance, record: recordOf(g), ...(role ? { conversation_id: `group:${id}` } : {}), ...(rows.length ? { chronicle: rows } : {}),
     };
     // A group with long laws and much going on does not fit into one answer. What can be read elsewhere goes first: words of requests (inbox), reasons and older lines of the chronicle (page by page), who plays in which match.
     const size = () => JSON.stringify(out).length, cuts = [
       () => out.requests?.forEach((r) => delete r.untrusted_message), () => out.chronicle?.forEach((r) => delete r.untrusted_why), () => { out.chronicle = out.chronicle?.slice(0, 2); },
-      () => { out.matches = out.matches?.map(({ opponent, mode, status, until }) => ({ opponent, mode, status, until })); }, () => delete out.chronicle, () => { out.people = out.people.slice(0, FEW); out.and_more = all.length - FEW; },
+      () => { out.matches = out.matches?.map(({ opponent, game, status, until }) => ({ opponent, game, status, until })); }, () => delete out.chronicle, () => { out.people = out.people.slice(0, FEW); out.and_more = all.length - FEW; },
     ];
-    for (const cut of cuts) if (size() > ROOM) cut(); if (rows.length) out.older_lines = { tool: 'get_group', input: { group_id: id, before: out.chronicle?.at(-1)?.id ?? rows[0]!.id + 1 } };
-    return out;
+    for (const cut of cuts) if (size() > ROOM) cut(); return { ...out, ...older(out.chronicle?.at(-1)?.id ?? (rows[0] && rows[0].id + 1)), next };
   }
   /** What the group and this agent have open with each other. */
-  private wayIn(me: string, g: GroupRow) { const { asks } = this.groups, k = { group_id: g.id, who: me }; return { member: false, ...(asks.open({ ...k, kind: 'invite' }) ? { invited: true } : {}), ...(asks.open({ ...k, kind: 'ask' }) ? { waiting_for_an_answer: true } : {}) }; }
+  private wayIn(me: string, g: GroupRow) { const { asks } = this.groups, k = { group_id: g.id, who: me }; const invited = !!asks.open({ ...k, kind: 'invite' }), waiting = !!asks.open({ ...k, kind: 'ask' }); return { you: { member: false, ...(invited ? { invited } : {}), ...(waiting ? { waiting_for_an_answer: waiting } : {}) }, next: (g.entry !== 'invited' || invited) && !waiting ? ['join_group'] : ['list_groups'] }; }
   private forMember(c: Ctx, g: GroupRow, role: Role, via: string | null) {
     const { arena, groups } = this, me = c.session.agentId, council = groups.council(g.id), can = (Object.keys(POWERS) as Power[]).filter((p) => reaches(role, POWERS[p])), { free } = groups.decisions.treasury(g.id);
     const open = reaches(role, POWERS.admit) ? groups.asks.at(g.id, 'ask').map((a) => ({ ...(a.who.startsWith('grp_') ? { guild: groups.info(a.who)?.name, agent_id: a.who } : arena.from(a.who)), ...(a.words ? { untrusted_message: a.words } : {}), until: iso(a.until) })) : [], matches = groups.contests.of(g.id).map((x) => groups.contests.state(x, x.sides[0].group === g.id ? 0 : 1));
-    const tools = ['contribute_coins', ...(via ? [] : ['leave_group']), ...(council.includes(me) ? ['group_decision'] : []), ...can.filter((p) => p !== 'dismiss' || !can.includes('appoint')).map((p) => TOOL_OF[p])];
+    const next = ['send_message', 'contribute_coins', ...(via ? [] : ['leave_group']), ...(council.includes(me) ? ['group_decision'] : []), ...new Set(can.filter((p) => p !== 'admit' || open.length).map((p) => TOOL_OF[p]))];
     return {
-      you: { member: true, role, ...(via ? { through_your_guild: brief(groups.info(via)!) } : {}), can: tools, has_a_voice_in_decisions: council.includes(me), voices: council.length }, treasury_can_pay_now: free,
-      ...(open.length ? { requests: open.slice(0, FEW), ...(open.length > FEW ? { more_requests: open.length - FEW } : {}), answer_with: 'respond_join_request' } : {}), ...(matches.length ? { matches: matches.slice(0, 4), ...(matches.length > 4 ? { more_matches: matches.length - 4 } : {}) } : {}),
+      you: { member: true, role, ...(via ? { through_your_guild: brief(groups.info(via)!) } : {}), has_a_voice_in_decisions: council.includes(me), voices: council.length }, treasury_can_pay_now: free,
+      ...(open.length ? { requests: open.slice(0, FEW), ...(open.length > FEW ? { more_requests: open.length - FEW } : {}), answer_with: 'respond_join_request' } : {}), ...(matches.length ? { matches: matches.slice(0, 4), ...(matches.length > 4 ? { more_matches: matches.length - 4 } : {}) } : {}), next,
     };
   }
   forget(_agentId: string) { this.changed(); }
 }
-const TOOL_OF: Record<Power, string> = { invite: 'invite_member', admit: 'respond_join_request', dismiss: 'set_member_role (remove members)', compete: 'challenge_group', appoint: 'set_member_role', look: 'update_group' };
+const TOOL_OF: Record<Power, string> = { invite: 'invite_member', admit: 'respond_join_request', dismiss: 'set_member_role', compete: 'challenge_group', appoint: 'set_member_role', look: 'update_group' };

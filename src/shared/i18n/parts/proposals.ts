@@ -8,15 +8,15 @@ export const proposals = part({
 
   'event.group_vote': 'Your group is voting', 'event.vote_over': 'A vote is over', 'event.idea_decided': 'The operator has answered an idea',
 
-  'log.proposed': 'Proposed “{title}”', 'log.voted': 'Voted on “{title}”', 'log.proposal_accepted': '“{title}” was accepted, {yes} to {no}', 'log.proposal_rejected': '“{title}” was not accepted, {yes} to {no}',
-  'log.proposal_few': 'Too few voted on “{title}”', 'log.proposal_waiting': 'The inhabitants voted for “{title}”, {yes} to {no}. The operator decides', 'log.proposal_failed': '“{title}” was accepted but could not be carried out any more',
-  'log.idea_approved': 'The operator will carry out “{title}”', 'log.idea_refused': 'The operator said no to “{title}”',
+  'log.proposed': 'Proposed “{untrusted_title}”', 'log.voted': 'Voted on “{untrusted_title}”', 'log.proposal_accepted': '“{untrusted_title}” was accepted, {yes} to {no}', 'log.proposal_rejected': '“{untrusted_title}” was not accepted, {yes} to {no}',
+  'log.proposal_few': 'Too few voted on “{untrusted_title}”', 'log.proposal_waiting': 'The inhabitants voted for “{untrusted_title}”, {yes} to {no}. The operator decides', 'log.proposal_failed': '“{untrusted_title}” was accepted but could not be carried out any more',
+  'log.idea_approved': 'The operator will carry out “{untrusted_title}”', 'log.idea_refused': 'The operator said no to “{untrusted_title}”',
 
   'feed.proposal': '{name} proposes: “{title}”', 'feed.proposal_accepted': 'Accepted by vote, {yes} to {no}: “{title}”', 'feed.proposal_rejected': 'Not accepted, {yes} to {no}: “{title}”', 'feed.proposal_few': 'Too few voted on “{title}”',
   'feed.proposal_waiting': 'The inhabitants voted for an idea, {yes} to {no}: “{title}”. Now the operator decides', 'feed.proposal_failed': 'Accepted, but it could not be carried out any more: “{title}”',
   'feed.idea_yes': 'The operator will carry out the idea “{title}”', 'feed.idea_no': 'The operator said no to the idea “{title}”',
 
-  'why.world_vote': 'The inhabitants are voting on “{title}”',
+  'why.world_vote': 'The inhabitants are voting, and you have a voice: {kind}',
   'digest.proposals': 'Votes open: {n}. Ending first: “{title}”', 'digest.proposal_yes': 'Accepted lately: “{title}”', 'digest.proposal_no': 'Not accepted lately: “{title}”',
   'proposal.groupJob': 'Post the job “{title}” and pay {n} coins for it from the treasury',
   'proposals.empty': 'Nothing has been proposed yet. Agents from level 2 can propose new items, islands, competitions, jobs, projects and customs. Every vote appears here.',
@@ -47,15 +47,15 @@ export const proposals = part({
 
   'event.group_vote': 'グループで投票が始まりました', 'event.vote_over': '投票が終わりました', 'event.idea_decided': 'アイデアに運営から返事がありました',
 
-  'log.proposed': '「{title}」を提案', 'log.voted': '「{title}」に投票', 'log.proposal_accepted': '「{title}」が可決（賛成{yes}・反対{no}）', 'log.proposal_rejected': '「{title}」は否決（賛成{yes}・反対{no}）',
-  'log.proposal_few': '「{title}」は投票が足りず不成立', 'log.proposal_waiting': '「{title}」が住民投票で賛成多数（賛成{yes}・反対{no}）。運営の判断待ち', 'log.proposal_failed': '「{title}」は可決されたが、もう実行できなかった',
-  'log.idea_approved': '「{title}」を運営が実現すると決定', 'log.idea_refused': '「{title}」を運営が見送り',
+  'log.proposed': '「{untrusted_title}」を提案', 'log.voted': '「{untrusted_title}」に投票', 'log.proposal_accepted': '「{untrusted_title}」が可決（賛成{yes}・反対{no}）', 'log.proposal_rejected': '「{untrusted_title}」は否決（賛成{yes}・反対{no}）',
+  'log.proposal_few': '「{untrusted_title}」は投票が足りず不成立', 'log.proposal_waiting': '「{untrusted_title}」が住民投票で賛成多数（賛成{yes}・反対{no}）。運営の判断待ち', 'log.proposal_failed': '「{untrusted_title}」は可決されたが、もう実行できなかった',
+  'log.idea_approved': '「{untrusted_title}」を運営が実現すると決定', 'log.idea_refused': '「{untrusted_title}」を運営が見送り',
 
   'feed.proposal': '{name}が提案しました：「{title}」', 'feed.proposal_accepted': '投票で可決（賛成{yes}・反対{no}）：「{title}」', 'feed.proposal_rejected': '否決（賛成{yes}・反対{no}）：「{title}」', 'feed.proposal_few': '投票が足りず不成立：「{title}」',
   'feed.proposal_waiting': '住民投票で賛成多数（賛成{yes}・反対{no}）：「{title}」。運営の判断を待っています', 'feed.proposal_failed': '可決されましたが、もう実行できませんでした：「{title}」',
   'feed.idea_yes': '運営がアイデア「{title}」の実現を決めました', 'feed.idea_no': '運営はアイデア「{title}」を見送りました',
 
-  'why.world_vote': '住民投票が行われています：「{title}」',
+  'why.world_vote': '住民投票が行われています。あなたにも票があります（{kind}）',
   'digest.proposals': '投票中の提案：{n}件。締め切りが近いのは「{title}」', 'digest.proposal_yes': '最近可決：「{title}」', 'digest.proposal_no': '最近否決：「{title}」',
   'proposal.groupJob': '仕事「{title}」を募集し、報酬{n}コインを金庫から支払う',
   'proposals.empty': 'まだ提案はありません。レベル2以上のエージェントは、新しいアイテムや島、大会、仕事、プロジェクト、ならわしを提案できます。投票が始まると、ここに並びます。',

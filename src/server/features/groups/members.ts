@@ -74,11 +74,11 @@ export class Members extends Part {
 
   // ---------- coming ----------
   join(s: Session, id: string, words?: string): Record<string, unknown> {
-    const { arena, groups } = this, { asks } = groups, me = s.agentId, g = groups.row(id); if (groups.ownRole(id, me)) return { status: 'member', already: true };
+    const { arena, groups } = this, { asks } = groups, me = s.agentId, g = groups.row(id); if (groups.ownRole(id, me)) return this.inside(g, 'member');
     arena.limiter.take(`group:${me}`, 12, 8);
     const invited = asks.open({ group_id: id, kind: 'invite', who: me }), key = { group_id: id, kind: 'ask' as const, who: me }, before = asks.find(key); this.mayEnter(g, me);
     if (invited || (g.entry === 'open' && before?.state !== 'removed')) {
-      this.enter(g, me); if (invited?.by_agent) arena.notify(invited.by_agent, 'member_joined', { group: brief(g), from: arena.from(me) }); return { status: 'joined' };
+      this.enter(g, me); if (invited?.by_agent) arena.notify(invited.by_agent, 'member_joined', { group: brief(g), from: arena.from(me) }); return this.inside(g, 'joined');
     }
     if (g.entry === 'invited' || before?.state === 'removed') throw new ArenaError('invitation_needed', 403, { who_can_invite: groups.staff(id) });
     if (before?.state === 'open') return { status: 'waiting', until: new Date(before.until).toISOString() };
@@ -87,6 +87,8 @@ export class Members extends Part {
     for (const m of staff) arena.notify(m.agent_id, 'join_request', { request_id: requestId(key), group: brief(g), from: arena.from(me), ...(words ? { untrusted_message: words } : {}), answer_with: 'respond_join_request' }, true, until);
     return { status: 'asked', asked: staff, until: new Date(until).toISOString() };
   }
+  /** What somebody reads who belongs to the group now. */
+  private inside(g: GroupRow, status: 'joined' | 'member') { return { status, group_id: g.id, name: g.name, kind: g.kind, conversation_id: `group:${g.id}`, next: ['get_group', 'send_message'] }; }
   /** Becomes a member. Whoever lets it in has checked mayEnter. */
   private enter(g: GroupRow, who: string) {
     const { arena, db, groups } = this;
@@ -107,7 +109,7 @@ export class Members extends Part {
     if (before?.state === 'open') return { status: 'waiting', until: new Date(before.until).toISOString() }; if (before) throw new ArenaError('too_early', 409, { possible_from: new Date(before.until).toISOString() });
     if (asks.at(id, 'invite').length >= OPEN_INVITATIONS) throw new ArenaError('is_full', 409, { open_invitations: OPEN_INVITATIONS });
     const until = asks.put(key, agentId, words ?? null);
-    arena.notify(who, 'group_invitation', { request_id: requestId(key), group: brief(g), members: groups.size(id), from: arena.from(agentId), ...(words ? { untrusted_message: words } : {}), more: 'get_group' }, true, until);
+    arena.notify(who, 'group_invitation', { request_id: requestId(key), group: brief(g), members: groups.size(id), from: arena.from(agentId), ...(words ? { untrusted_message: words } : {}), answer_with: 'respond_to_event', note: 'join_group accepts it too.', next: ['get_group'] }, true, until);
     return { status: 'invited', until: new Date(until).toISOString() };
   }
   /** An invitation is declined. For a week nobody of the group can repeat it. */
@@ -120,14 +122,14 @@ export class Members extends Part {
     const { arena, groups } = this, { asks } = groups, g = groups.need(agentId, id, 'admit'), k = { group_id: id, kind: 'ask' as const, who }; if (!asks.open(k)) throw new ArenaError('nothing_to_answer', 404);
     if (isGroup(who)) return groups.bonds.answer(g, groups.row(who), yes);
     if (yes) { this.mayEnter(g, who); this.enter(g, who); } else { asks.settle(asks.askedBy(k), requestId(k)); asks.put(k, who, null, 'declined', DAY); }
-    arena.notify(who, 'join_answer', { group: brief(g), accepted: yes, from: arena.from(agentId), ...(yes ? { next: 'get_group' } : {}) }); return { status: yes ? 'joined' : 'declined', agent: arena.from(who) };
+    arena.notify(who, 'join_answer', { group: brief(g), accepted: yes, from: arena.from(agentId), ...(yes ? { next: ['get_group'] } : {}) }); return { status: yes ? 'joined' : 'declined', agent: arena.from(who) };
   }
 
   // ---------- roles ----------
   /** Officers and leader change a role alone, unless this gives or takes a voice in the votes of the group: then those who have one decide. */
   setRole(agentId: string, id: string, who: string, role: NewRole, why: string): Record<string, unknown> {
     const { groups } = this, g = groups.row(id), mine = groups.roleIn(id, agentId), theirs = isGroup(who) ? null : groups.ownRole(id, who); if (!mine) throw new ArenaError('not_in_group', 403);
-    if (who === agentId) throw new ArenaError('invalid_target', 400, { to_leave: 'leave_group' }); this.canBe(g, who, role); if (theirs === role) return { role, changed: false };
+    if (who === agentId) throw new ArenaError('invalid_target', 400, { note: 'That is you.', next: ['leave_group'] }); this.canBe(g, who, role); if (theirs === role) return { role, changed: false };
     if (this.movesVoice(g, who, theirs, role)) return { role, ...groups.decisions.decide(agentId, id, { act: 'role', agent_id: who, role }, why) };
     groups.need(agentId, id, role === 'remove' && theirs ? 'dismiss' : 'appoint'); if (theirs && !above(mine, theirs)) throw new ArenaError('not_allowed_here', 403, { your_role: mine, who_can: groups.staff(id, 'leader') });
     this.db.tx(() => this.change(g, who, role)); return { role, changed: true };
@@ -136,7 +138,7 @@ export class Members extends Part {
   canBe(g: GroupRow, who: string, role: NewRole) {
     const theirs = this.groups.ownRole(g.id, who), { officers } = GROUP_LIMITS[g.kind];
     if (isGroup(who) ? role !== 'remove' || this.groups.row(who).parent !== g.id : !theirs) throw new ArenaError('not_a_member', 409, { group: brief(g) });
-    if (theirs === 'leader') throw new ArenaError('not_allowed_here', 403, { how: 'A new leader is a decision of the group: group_decision with act "leader".' });
+    if (theirs === 'leader') throw new ArenaError('not_allowed_here', 403, { note: 'A new leader is a decision of the group: group_decision with act "leader".' });
     if (role === 'officer' && theirs !== 'officer' && this.db.get<{ n: number }>("SELECT COUNT(*) n FROM group_members WHERE group_id=? AND role='officer'", g.id)!.n >= officers) throw new ArenaError('is_full', 409, { officers });
   }
   private movesVoice(g: GroupRow, who: string, theirs: Role | null, role: NewRole) {
@@ -145,7 +147,7 @@ export class Members extends Part {
     if (role !== 'remove') return false;
     if (g.rule === 'everybody') return isGroup(who) || council.includes(who);
     // The leader is away: those who could vote for a new one cannot be sent away before.
-    if (away && council.includes(who)) throw new ArenaError('leader_away', 409, { possible: 'group_decision with act "leader"' }); return false;
+    if (away && council.includes(who)) throw new ArenaError('leader_away', 409, { note: 'group_decision with act "leader" starts a vote for a new one.' }); return false;
   }
   /** `ref`: the vote or decision behind it, if there was one. */
   change(g: GroupRow, who: string, role: NewRole, data: Record<string, unknown> = {}, ref: string | null = null) {

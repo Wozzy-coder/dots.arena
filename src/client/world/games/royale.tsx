@@ -1,1 +1,1 @@
-export { TurnPanel as Panel } from './turn';
+export { Panel } from './tactics';

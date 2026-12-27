@@ -5,12 +5,12 @@ import { open, pillarNear, STEP, type Goods, type Item, type Pos } from '../../.
 import { createRng } from '../../../shared/rng';
 import { DIRS, type Dir } from '../../../shared/types';
 import type { Emote } from '../../../shared/world/world';
-import type { Display } from '../display';
+import { lingers, type Display } from '../display';
 import type { EngineText } from '../engine';
 import { ball, Batch, box } from '../kit';
 import type { Shot } from '../rig';
 import type { VenueView, ViewFrame, ViewKit } from '../view';
-import { BACK, endLines, FALL, FLY, linesOf, momentOf, orderText, SEAT_COLORS, showOf, standing, WALK, type Figure, type Flying, type Moment } from './tactics-moment';
+import { BACK, endLines, FALL, FLY, linesOf, momentOf, orderText, outcomeOf, popOf, SEAT_COLORS, showOf, standing, WALK, type Figure, type Flying, type Moment } from './tactics-moment';
 
 const FLOOR = 0.11, SEATS = 8, MARKS = 48, BALLS = 160, SHELLS = 24, PILLARS = 40, WHITE = '#ffffff';
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color();
@@ -129,20 +129,20 @@ class TacticsView implements VenueView {
     this.build(g?.pillars ?? this.idle.pillars, g ? this.match : 'idle'); const v4 = (k: 'centre' | 'zone' | 'next', q: readonly number[] | null | undefined) => (this.u[k]!.value as THREE.Vector4).set(q?.[0] ?? 0, q?.[1] ?? 0, q ? q[2]! + 1 : 0, q ? q[3]! + 1 : 0);
     this.u.now!.value = still ? 0 : time; this.u.still!.value = Number(still); v4('centre', g?.centre ?? this.look.rules.centre?.box); const z = v4('zone', m?.zone); v4('next', m?.next); this.wall.visible = !!m?.zone; if (m?.zone) { this.wall.position.set(this.x0 + z.x * this.cell, FLOOR, this.z0 + z.y * this.cell); this.wall.scale.set((z.z - z.x) * this.cell, 1.5, (z.w - z.y) * this.cell); }
     const holder = m && !m.figures.some((x) => x.walking) ? m.holds[0] : undefined, held = this.u.held!; held.value = (held.value as number) + (Number(holder !== undefined) - (held.value as number)) * (still ? 1 : 1 - Math.exp(-f.dt * 8)); if (holder !== undefined) (this.u.holder!.value as THREE.Color).set(SEAT_COLORS[holder]!);
-    this.things(m?.items ?? this.idle.items, time, still); if (d && g && m) { this.people(d, m, f); this.bolts(m, still); if (m.i >= 0 && !still) this.moments(m); } else (this.bars.geometry as THREE.InstancedBufferGeometry).instanceCount = 0;
+    this.things(m?.items ?? this.idle.items, time, still); if (d && g && m && (d.replay || lingers(d.match, d.now))) { this.people(d, m, f); this.bolts(m, still); if (m.i >= 0 && !still) this.moments(m); } else (this.bars.geometry as THREE.InstancedBufferGeometry).instanceCount = 0;
     const { marks, shells, balls } = this.n; this.marks.count = marks; this.shells.count = shells; this.balls.count = balls; for (const a of [this.marks.instanceMatrix, this.shells.instanceMatrix, this.balls.instanceMatrix, this.balls.instanceColor!, ...Object.values(this.set)]) a.needsUpdate = true;
   }
   private things(items: Item[], time: number, still: boolean) {
     KINDS.forEach((k, n) => { const mesh = this.goods[n]!, list = items.filter((x) => x.kind === k).slice(0, 8); mesh.count = list.length; list.forEach((q, i) => { const x = this.X(q.x), z = this.Z(q.y); M.compose(P.set(x, 0.86 + (still ? 0 : Math.sin(time * 2.2 + q.x + q.y) * 0.08), z), Q.setFromEuler(E.set(0, still ? 0.4 : Math.sin(time * 0.9 + q.x) * 0.7, 0)), S.setScalar(1.15)); mesh.setMatrixAt(i, M); this.mark(3, x, z, 0.85, 0.85, 0, GOODS[k].glow, { strong: 0.8 }); }); if (list.length) mesh.instanceMatrix.needsUpdate = true; });
   }
-  private people(d: Display, m: Moment, { time, still, place }: ViewFrame) {
-    const g = showOf(d.match)!, { players, phase, result } = d.match, seats = this.kit.venue.players, bars = this.bars.geometry as THREE.InstancedBufferGeometry; let n = 0;
+  private people(d: Display, m: Moment, { time, still, place, tx }: ViewFrame) {
+    const g = showOf(d.match)!, { players, phase } = d.match, winners = m.now === 'over' ? outcomeOf(g, m).won : [], seats = this.kit.venue.players, bars = this.bars.geometry as THREE.InstancedBufferGeometry; let n = 0;
     m.figures.slice(0, SEATS).forEach((f, i) => {
-      const p = players[i]; if (!p || f.gone) return; const color = SEAT_COLORS[i]!, won = m.now === 'over' && !!result?.winners.includes(p.agentId), did = f.did && !f.did.no ? f.did.do : null, k = m.k;
-      if (f.out) { const s = seats[i % seats.length]!; place(p.agentId, { x: s.x, y: 0, z: s.z, heading: Math.atan2(this.X((this.size - 1) / 2) - s.x, this.Z((this.size - 1) / 2) - s.z), scale: 0.92, stage: true, pose: { moving: false, emote: null, mood: won ? 'win' : null, seated: true } }); if (m.frame?.fell.includes(i) && k < 1) { const t = share(k, FALL - 0.1, 1); this.shell(3, this.X(f.x), 1.4, this.Z(f.y), 0.8 * (1 - t * 0.7), 3.4, color, 1 - t); } return; }
+      const p = players[i]; if (!p || f.gone) return; const says = popOf(tx.t as Parameters<typeof popOf>[0], g, m, i, this.look.rules.centre?.points ?? 0); const color = SEAT_COLORS[i]!, won = winners.includes(i), did = f.did && !f.did.no ? f.did.do : null, k = m.k;
+      if (f.out) { const s = seats[i % seats.length]!; place(p.agentId, { x: s.x, y: 0, z: s.z, heading: Math.atan2(this.X((this.size - 1) / 2) - s.x, this.Z((this.size - 1) / 2) - s.z), scale: 0.92, stage: true, says, pose: { moving: false, emote: null, mood: won ? 'win' : null, seated: true } }); if (m.frame?.fell.includes(i) && k < 1) { const t = share(k, FALL - 0.1, 1); this.shell(3, this.X(f.x), 1.4, this.Z(f.y), 0.8 * (1 - t * 0.7), 3.4, color, 1 - t); } return; }
       const [hx, hy] = f.cover ? this.lean(f) : [0, 0], act = share(k, 0.1, 0.3), hop = did === 'dodge' && !still ? Math.sin(Math.PI * share(k, WALK[0], FLY[1])) : 0, dodge = did === 'dodge' && !f.did!.dir && !still ? Math.sin(2 * Math.PI * share(k, WALK[0], BACK[0])) * 0.32 : 0, [dx, dy] = f.face ? STEP[f.face] : [0, 1], kick = did === 'shoot' && !still ? Math.sin(Math.PI * share(k, FLY[0] - 0.02, FLY[0] + 0.16)) * 0.18 : 0, x = this.X(f.x) + hx * 0.34 - dy * dodge - dx * kick, z = this.Z(f.y) + hy * 0.34 + dx * dodge - dy * kick;
       const hurt = f.lost > 0 && k > FLY[1] - 0.02 && k < 0.95, emote: Emote | null = won ? 'dance' : m.now === 'over' ? null : m.now === 'plan' && !d.replay && phase === 'playing' && !p.submitted ? 'think' : hurt ? 'surprised' : did === 'charge' && m.now === 'beat' ? 'cheer' : null;
-      place(p.agentId, { x, y: FLOOR + hop * 0.55, z, heading: Math.atan2(dx, dy), scale: f.cover ? 0.84 : 0.94, stage: true, glide: true, pose: { moving: f.walking && !hop, emote } });
+      place(p.agentId, { x, y: FLOOR + hop * 0.55, z, heading: Math.atan2(dx, dy), scale: f.cover ? 0.84 : 0.94, stage: true, glide: true, says, pose: { moving: f.walking && !hop, emote } });
       const team = g.seats[i]!.team, tints = this.kit.tint.wall; this.mark(0, this.X(f.x), this.Z(f.y), 0.86, 0.86, 0, color, { rim: team === null ? WHITE : tints[team % 2]! });
       if (did === 'guard' && k < 1) this.shell(0, x, 1.02, z, 1.12, 1.18, '#39d6ff', act * (1 - share(k, 0.86, 1)) + (k > FLY[1] && k < FLY[1] + 0.1 ? 0.5 : 0)); if (f.shield) this.shell(1, x, 1.02, z, 1.04, 1.1, '#2ea8ff', 0.95); if (f.cover) this.shell(2, x, 0.95, z, 1.06, 0.95, '#ffb52e', 0.9);
       if (did === 'charge' && k < FLY[1] + 0.1) { this.mark(2, x, z, 1.25, 1.25, 0, '#ffd22e', { far: 1 - share(k % 0.3, 0, 0.3), strong: 0.95 }); if (!still) for (let q = 0; q < 3; q++) if (Math.sin(time * 40 + q * 2 + i) > 0.9) this.kit.fx.emit(x + dx * 0.3, 0.3, z + dy * 0.3, { color: '#ffd22e', v: 0.7, up: 2.6, life: 0.6, size: 0.07, g: 0.5 }); }
@@ -173,15 +173,19 @@ class TacticsView implements VenueView {
     if (m.frame?.fell.length && near(FALL)) this.once(`${m.i}/f`, () => { for (const n of m.frame!.fell) { const b = m.frame!.now[n]!; fx.puff(this.X(b.x), 0.2, this.Z(b.y)); } });
     if (near(0.2) && !m.frame?.beat) this.once(`${m.i}/c`, () => { for (const h of m.frame?.burnt ?? []) { const [a, b] = at(h.who); fx.sparks(a, 1, b, this.kit.tint.trim, 12); } for (const n of m.frame?.centre ?? []) { const [a, b] = at(n); for (let q = 0; q < 12; q++) fx.emit(a, 0.5, b, { color: '#ffd22e', v: 0.9, up: 3, life: 0.9, size: 0.1, g: 2 }); } });
   }
-  /** As close as this round allows: everybody who is still in it and the zone stay in the picture. */
+  /** As close as this round allows: everybody who is still in it and the zone stay in the picture. At the end it is about whoever won, also when they sit beside the board already. */
   shot(d: Display): Partial<Shot> | null {
-    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m) return null; const round = m.now === 'plan' ? null : m.frame?.round, spots: Pos[] = [], tight = this.wide < 1, theta = tight ? 0 : this.look.rules.zone ? 0.1 : 0.45, phi = tight ? 0.62 : 0.74;
-    const add = (us: { x: number; y: number; out?: boolean }[]) => { for (const u of us) if (!u.out) spots.push([u.x, u.y]); }; if (round) g.beats.forEach((b, i) => { if (b.round === round) { add(i ? g.beats[i - 1]!.now : g.seats.map((s) => s.start)); add(b.now); } }); else add(m.figures); if (m.zone) spots.push([m.zone[0], m.zone[1]], [m.zone[2], m.zone[3]]); if (g.centre) spots.push([g.centre[0], g.centre[1]], [g.centre[2], g.centre[3]]); if (!spots.length) return null;
-    const c = Math.cos(theta), s = Math.sin(theta), u = spots.map(([x, y]) => this.X(x) * c - this.Z(y) * s), v = spots.map(([x, y]) => this.X(x) * s + this.Z(y) * c), [u0, u1, v0, v1] = [Math.min(...u), Math.max(...u), Math.min(...v), Math.max(...v)], mu = (u0 + u1) / 2, mv = (v0 + v1) / 2;
-    const r = Math.max(tight ? 34 : 27, (u1 - u0 + 5) / (0.611 * Math.min(2.2, this.wide)), ((v1 - v0) * Math.cos(phi) + (tight ? 6 : 7.5)) / 0.611); return { x: mu * c + mv * s, y: 0.6, z: -mu * s + mv * c, theta, phi, r };
+    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m) return null; const round = m.now === 'plan' ? null : m.frame?.round, spots: Pos[] = [], tight = this.wide < 1, theta = tight ? 0 : this.look.rules.zone ? 0.1 : 0.45, phi = tight ? 0.62 : 0.74, seats = this.kit.venue.players, square = (x: number, y: number) => { spots.push([this.X(x), this.Z(y)]); }, box = (b: readonly number[]) => { square(b[0]!, b[1]!); square(b[2]!, b[3]!); };
+    const all = (us: { x: number; y: number; out?: boolean }[]) => { for (const u of us) if (!u.out) square(u.x, u.y); }, { won } = m.now === 'over' ? outcomeOf(g, m) : { won: [] };
+    if (won.length) for (const n of won) { const f = m.figures[n]!, s = seats[n % seats.length]!; if (f.out) spots.push([s.x, s.z]); else square(f.x, f.y); }
+    else { if (round) g.beats.forEach((b, i) => { if (b.round === round) { all(i ? g.beats[i - 1]!.now : g.seats.map((s) => s.start)); all(b.now); } }); else all(m.figures); if (m.zone) box(m.zone); if (g.centre) box(g.centre); } if (!spots.length) return null;
+    const c = Math.cos(theta), s = Math.sin(theta), u = spots.map(([x, z]) => x * c - z * s), v = spots.map(([x, z]) => x * s + z * c), [u0, u1, v0, v1] = [Math.min(...u), Math.max(...u), Math.min(...v), Math.max(...v)], mu = (u0 + u1) / 2;
+    // On a wide screen the upper fifth belongs to the card.
+    const room = tight ? 1 : 0.8, r = Math.max(tight ? 34 : 29, (u1 - u0 + 5) / (0.611 * Math.min(2.2, this.wide)), ((v1 - v0) * Math.cos(phi) + (tight ? 6 : 7.5)) / (0.611 * room)), mv = (v0 + v1) / 2 - ((1 - room) * 0.35 * 0.611 * r) / Math.cos(phi);
+    return { x: mu * c + mv * s, y: 0.6, z: -mu * s + mv * c, theta, phi, r };
   }
   card(d: Display, tx: EngineText) {
-    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m) return null; const name = (n: number) => d.match.players[n]?.name ?? '', t = tx.t as Parameters<typeof standing>[0], at = { x: this.X((this.size - 1) / 2), y: 5, z: this.z0 - 1 }, state = standing(t, name, g, m, d.match);
+    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m) return null; const name = (n: number) => d.match.players[n]?.name ?? '', t = tx.t as Parameters<typeof standing>[0], { x = 0, z = 0, r = 30, theta = 0 } = this.shot(d) ?? {}, at = { x: x - Math.sin(theta) * r * 0.4, y: 2, z: z - Math.cos(theta) * r * 0.4 }, state = standing(t, name, g, m);
     if (m.now === 'over') return { text: `${t('tactics.now.over')}\n${state}`, at }; if (m.now === 'plan') return { text: `${t('tactics.now.plan', { round: m.round })}\n${state}`, at };
     const f = m.frame!, head = t(f.beat ? 'tactics.now.beat' : 'tactics.now.end', { round: f.round, beat: f.beat }), points = this.look.rules.centre?.points ?? 0;
     const said = [...linesOf(t, name, f), ...(m.k >= FALL || !f.beat ? endLines(t, name, g, m.i, points) : [])].sort((a, b) => b.weight - a.weight).slice(0, 2).map((l) => l.text), first = f.did.flatMap((x, n) => (x && (f.did.length < 5 || x.do === 'shoot') ? [`${name(n)}: ${orderText(t, x)}`] : [])).slice(0, 4);

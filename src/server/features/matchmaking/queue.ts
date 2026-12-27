@@ -78,7 +78,7 @@ export class Queue {
     try {
       arena.db.tx(() => {
         const m = arena.arrange(g.game, ids.map((id) => ({ id })), { stakes: g.stakes, ref: { kind: 'queue', id: ids[0]! } });
-        for (const id of ids) { arena.db.run('DELETE FROM queue_tickets WHERE agent_id=?', id); arena.notify(id, 'match_found', { match_id: m.id, mode: m.mode, stakes: m.stakes, with: ids.filter((x) => x !== id).map((x) => arena.from(x)), next: 'get_challenge' }); }
+        for (const id of ids) { arena.db.run('DELETE FROM queue_tickets WHERE agent_id=?', id); arena.notify(id, 'match_found', { match_id: m.id, game: m.mode, stakes: m.stakes, with: ids.filter((x) => x !== id).map((x) => arena.from(x)), next: ['get_challenge'] }); }
       });
       for (const id of ids) this.tickets.delete(id); this.changes++;
     } catch (e) { console.error('[queue]', e); for (const id of ids) this.rest.set(id, now + 60_000); } // not again every second

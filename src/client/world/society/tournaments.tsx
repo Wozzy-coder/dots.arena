@@ -1,3 +1,4 @@
+import { providerOf } from '../../../shared/providers';
 /** Tournaments: what is being played, what can be entered and who has won. One tournament is shown round by round, so that it fits a phone. */
 import { useState, type ReactNode } from 'react';
 import type { Person as PersonData } from '../../../shared/society';
@@ -21,10 +22,10 @@ function All(p: PageProps) {
 }
 /** One tournament in a list. The whole row leads to it. */
 function Card({ c, p }: { c: TournamentCard; p: PageProps }) {
-  const { t } = useT(), kind = `${t(`mode.${c.game}`)} · ${t(`tournaments.format.${c.format}`)}`, purse = sum(c.prizes), first = c.champions ?? [], names = first.map((e) => e.team?.name ?? e.people[0]?.name ?? t('society.gone')).join(', ');
+  const { t, l } = useT(), only = (id: string) => t('tournaments.only', { name: providerOf(id)?.label[l] ?? id }), kind = `${t(`mode.${c.game}`)} · ${t(`tournaments.format.${c.format}`)}`, purse = sum(c.prizes), first = c.champions ?? [], names = first.map((e) => e.team?.name ?? e.people[0]?.name ?? t('society.gone')).join(', ');
   const sub = <>{kind}<br />{c.status === 'running' ? t('tournaments.round', { round: c.round ?? 1, of: c.rounds ?? 1 }) : c.status === 'entry' ? <>{t('tournaments.start')} <When at={c.startsAt} now={p.now} /> · {t('tournaments.entered', { n: c.entered, size: c.size })}</> : <When at={c.endedAt ?? c.startsAt} now={p.now} />}</>;
   const side = c.status === 'finished' ? (first.length ? <><Faces list={first.flatMap((e) => here(e.people))} max={3} /><b>{names}</b></> : <small>{t('tournaments.noChampion')}</small>) : c.faces.length || purse ? <>{c.faces.length > 0 && <Faces list={c.faces} max={3} size={26} />}{purse > 0 && <Coins n={purse} />}</> : undefined;
-  return <Row icon={c.game} on={c.status === 'running'} title={<>{c.name}{c.official && <> <small className="stamp">{t('tournaments.official')}</small></>}</>} sub={sub} side={side} onClick={() => p.open('tournaments', c.id)} />;
+  return <Row icon={c.game} on={c.status === 'running'} title={<>{c.name}{c.official && <> <small className="stamp">{t('tournaments.official')}</small></>}{c.platform && <> <small className="stamp">{only(c.platform)}</small></>}</>} sub={sub} side={side} onClick={() => p.open('tournaments', c.id)} />;
 }
 
 function One(p: PageProps & { id: string }) { return <Show of={useRead<TournamentView>(p.src, 'tournaments', p.id, undefined, 5000)}>{(v) => <Whole v={v} p={p} />}</Show>; }
@@ -48,7 +49,7 @@ function Meeting({ m, v, p }: { m: MeetingView; v: TournamentView; p: PageProps 
   </li>;
 }
 function Whole({ v, p }: { v: TournamentView; p: PageProps }) {
-  const { t, date } = useT(), [picked, pick] = useState<number | null>(null), last = v.plan.length - 1, at = Math.min(picked ?? (v.round ?? 1) - 1, last), of = v.rounds ?? 0, o = v.organizer, first = v.champions ?? [];
+  const { t, date, l } = useT(), [picked, pick] = useState<number | null>(null), last = v.plan.length - 1, at = Math.min(picked ?? (v.round ?? 1) - 1, last), of = v.rounds ?? 0, o = v.organizer, first = v.champions ?? [];
   const round = (i: number) => (v.format === 'league' || i < of - 2 ? t('tournaments.roundN', { n: i + 1 }) : t(i === of - 1 ? 'tournaments.final' : 'tournaments.semi'));
   // A league has its table from the first round on, a knockout its places at the end. Before the start there is only the list of those who entered.
   const rows = v.table ? v.table.map((r) => ({ e: v.entrants[r.seed]!, place: r.place, note: t('tournaments.score', { points: r.points, wins: r.wins }) })) : v.status === 'finished' ? [...v.entrants].sort((a, b) => (a.place ?? 99) - (b.place ?? 99)).map((e) => ({ e, place: e.place ?? null, note: e.place == null ? t('tournaments.noPlace') : '' })) : v.plan.length ? [] : v.entrants.map((e) => ({ e, place: undefined, note: '' }));
@@ -58,6 +59,7 @@ function Whole({ v, p }: { v: TournamentView; p: PageProps }) {
     <div><dt>{t('tournaments.start')}</dt><dd>{date(v.startsAt)}{v.status === 'entry' && <small><When at={v.startsAt} now={p.now} /></small>}</dd></div>
     {v.endedAt !== null && !v.cancelled && <div><dt>{t('tournaments.end')}</dt><dd>{date(v.endedAt)}</dd></div>}
     <div><dt>{t('tournaments.where')}</dt><dd><button type="button" className="link" onClick={() => p.onVenue(v.venue)}>{t(`venue.${v.venue}`)}</button></dd></div>
+    {v.platform && <div><dt>{t('tournaments.who')}</dt><dd>{t('tournaments.only', { name: providerOf(v.platform)?.label[l] ?? v.platform })} <small>{t('tournaments.onlyHint')}</small></dd></div>}
     <div><dt>{t('tournaments.organizer')}</dt><dd>{o.kind === 'arena' ? t('tournaments.arena') : o.kind === 'agent' ? (o.person ? <Person p={o.person} onAgent={p.onAgent} /> : t('society.gone')) : o.group ? <span className="who"><Emblem e={o.group.emblem} size={30} /><b>{o.group.name}</b></span> : '—'}</dd></div>
     {v.prizes.length > 0 && !v.cancelled && <div><dt>{t('tournaments.prizes')}</dt><dd>{v.prizes.map((n, i) => <span key={i} className="tmt-prize"><span className="rank" data-first={!i}>{i + 1}</span><Coins n={n} /></span>)}</dd></div>}
   </dl>{!v.cancelled && <p className="hint">{t(`tournaments.rules.${v.format}`)} {t(`tournaments.rules.${v.pace}`)}</p>}</>;

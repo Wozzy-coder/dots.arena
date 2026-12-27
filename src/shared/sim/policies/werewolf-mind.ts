@@ -16,7 +16,7 @@ export interface Mind {
 // ---------- reading ----------
 const AWAY = /\b(?:was|were|is) (?:out|away|gone|not (?:in|at home|home))\b|\bnobody (?:was )?(?:in|home|there|at home)\b|\bhouse was (?:empty|dark)\b|\bnot at home\b|\bwasn[’']t (?:in|home|at home)\b|\bleft (?:the|his|her|their|my) house\b|留守|出かけ|外出|不在|家にいな|家にいませ/i;
 const HOME = /\bat home\b|\bstayed (?:in|home)\b|\bhome all night\b|\blight was on\b|家にい(?:た|ま|る|て)|在宅/i, SELF = /\bI\b|\bme\b|私|わたし|僕|ぼく|俺|おれ|自分|こっち/;
-const CLAIM: [role: number, en: RegExp, ja: RegExp][] = [[STAR, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\bstar ?gazer\b/i, /星読み(?:だ|です|なん|は(?:こっち|私|わたし)|！|$)/], [KEEPER, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\blantern keeper\b/i, /灯り番(?:だ|です|なん|は(?:こっち|私|わたし)|！|。|$)/], [VILLAGER, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\bvillager\b/i, /村人(?:だ|です|なん|で、|！|。|$)/]];
+const CLAIM: [role: number, en: RegExp, ja: RegExp][] = [[STAR, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\bstar ?gazer\b/i, /星読み(?:だ|です|なん|は(?:こっち|私|わたし)|！|。|$)/], [KEEPER, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\blantern keeper\b/i, /灯り番(?:だ|です|なん|は(?:こっち|私|わたし)|！|。|$)/], [VILLAGER, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\bvillager\b/i, /村人(?:だ|です|なん|で、|！|。|$)/]];
 const CLEAR = /\bnot a wolf\b|\bno wolf\b|\bisn[’']t a wolf\b|狼(?:では|じゃ)(?:な|あり)/i, WOLFISH = /\bis (?:a|the) wolf\b|\bare (?:a|the) wolf\b|狼(?:だ(?!った)|です|！|に違い|$)/i, HELD = /\bsent (?:them|it|the wol(?:f|ves)) away\b|\bturned (?:them|the wol(?:f|ves)) away\b|帰ってい|追い返|追い払/i;
 const plain = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** One pattern per player: the seat, or the name as a word of its own. */

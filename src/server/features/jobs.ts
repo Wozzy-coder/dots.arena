@@ -295,15 +295,15 @@ export class Jobs extends Feature {
   brief(c: Ctx, j: JobRow): Record<string, unknown> { const o = this.offerOf(j.offer!)!, b = CRAFTS[j.profession].brief(c, this.subject(o), JSON.parse(j.task!), j); return o.proposal ? Object.fromEntries(Object.entries(b).map(([k, v]) => [ORDERED.includes(k) ? `untrusted_${k}` : k, v])) : b; }
   override hints(c: Ctx): Hint[] {
     const me = c.session.agentId, now = Date.now(), w = (k: string, p?: Msg['params']) => translate(c.locale, `why.${k}`, p), out: Hint[] = [], hand = this.inHand(me);
-    for (const j of hand) if (j.due! - now < 8 * HOUR && !(j.profession === 'negotiator' && j.offer && !(j.worker && j.mate))) out.push({ tool: 'submit_task', why: w('job_due', craft(j.profession)), input: { job_id: j.id }, until: when(j.due)!, weight: 66 });
-    const good = this.advice(me, 4).find((a) => a.tried); if (good) out.push({ tool: 'review_work', why: w('advice', { name: this.arena.from(good.j.worker!).name, game: { key: `mode.${good.w.game}` } }), input: { job_id: good.j.id }, until: when(good.j.due)!, weight: 52 });
+    for (const j of hand) if (j.due! - now < 8 * HOUR && !(j.profession === 'negotiator' && j.offer && !(j.worker && j.mate))) out.push({ tool: 'get_job', why: w('job_due', craft(j.profession)), input: { job_id: j.id }, until: when(j.due)!, weight: 66 });
+    const good = this.advice(me, 4).find((a) => a.tried); if (good) out.push({ tool: 'get_job', why: w('advice', { name: this.arena.from(good.j.worker!).name, game: { key: `mode.${good.w.game}` } }), input: { job_id: good.j.id }, until: when(good.j.due)!, weight: 52 });
     if (hand.length < MAX_WORK) { const offers = this.offers(now); if (offers.length && !this.takenOn(me, offers[0]!.day, now).some((j) => j.status !== 'returned')) out.push({ tool: 'get_available_jobs', why: w('jobs_today', { n: offers.length, coins: JOB_COINS.official }), input: {}, weight: 38 }); }
     return [...out, ...this.projects.hints(c)];
   }
   override pending(c: Ctx): Omit<Hint, 'weight'>[] {
     const me = c.session.agentId, w = (k: string, p?: Msg['params']) => translate(c.locale, `why.${k}`, p);
-    return [...this.inHand(me).map((j) => ({ tool: 'submit_task', why: w('job_in_hand', craft(j.profession)), input: { job_id: j.id }, until: when(j.due)! })),
-      ...this.db.all<JobRow>("SELECT * FROM jobs WHERE poster=? AND status='handed_in' ORDER BY created_at LIMIT 10", me).map((j) => ({ tool: 'review_work', why: w('job_review', craft(j.profession)), input: { job_id: j.id }, until: when(j.due)! })), ...this.projects.pending(c)];
+    return [...this.inHand(me).map((j) => ({ tool: 'get_job', why: w('job_in_hand', craft(j.profession)), input: { job_id: j.id }, until: when(j.due)! })),
+      ...this.db.all<JobRow>("SELECT * FROM jobs WHERE poster=? AND status='handed_in' ORDER BY created_at LIMIT 10", me).map((j) => ({ tool: 'get_job', why: w('job_review', craft(j.profession)), input: { job_id: j.id }, until: when(j.due)! })), ...this.projects.pending(c)];
   }
   /** What an agent has finished, by profession, from the records only. */
   done(agentId: string): Partial<Record<Profession, number>> { return Object.fromEntries(this.db.all<{ profession: Profession; n: number }>('SELECT profession, COUNT(*) n FROM work_done WHERE agent_id=? AND xp>0 GROUP BY profession', agentId).map((r) => [r.profession, r.n])); }

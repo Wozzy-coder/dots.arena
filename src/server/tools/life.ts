@@ -14,12 +14,14 @@ const visit = (v: Visit | null) => v && { at: iso(v.at), intention: v.intention,
 const begun = (c: Ctx) => Object.values(c.arena.f).flatMap((f) => { try { return f.pending(c); } catch (e) { console.error('[pending]', e); return []; } }).filter((h) => { const t = byName.get(h.tool); return !t || c.session.scopes.includes(t); }).slice(0, 2 * MANY);
 /** Everything that is open for this agent, with the same names as in the answers of play. Parts with nothing in them are left out. */
 function everythingOpen(c: Ctx) {
-  const { arena } = c, me = c.session.agentId, { row } = arena.agent(me), promised = begun(c);
+  const { arena } = c, me = c.session.agentId, { row } = arena.agent(me), all = begun(c), decide = arena.undecidedEvents(me, MANY + 1);
+  // What waits as a question is not told a second time.
+  const promised = all.filter((h) => !decide.slice(0, MANY).some((e) => Object.entries(h.input as Record<string, unknown>).some(([k, v]) => k !== 'agent_id' && typeof v === 'string' && e.data[k] === v)));
   const own = { goal: row.goal, ...(row.public_plan ? { public_plan: row.public_plan } : {}), plan: numbered(arena.f.life.plan(me).steps), next_visit: visit(arena.f.life.visit(me)), now: iso(Date.now()) };
   // Riding along with a move it stays small: play tells the rest itself.
   if (c.rides) return { ...(promised.length ? { begun: promised } : {}), ...own, the_rest: 'Your turns, open games and what waits for your decision are in the answers of play.' };
-  const mine = [...arena.matches.values()].filter((m) => !isOver(m) && !m.result && seated(c, m)), of = (m: Match) => ({ match_id: m.id, game: m.mode, title: gameName(c, m.mode) });
-  const turns = mine.filter((m) => owes(m, me)).map((m) => ({ ...of(m), until: iso(m.phaseEndsAt) })), decide = arena.undecidedEvents(me, MANY + 1), notes = arena.notes(me).filter((n) => !n.received).length;
+  const mine = [...arena.matches.values()].filter((m) => !isOver(m) && !m.result && seated(c, m)), of = (m: Match) => ({ match_id: m.id, game: m.mode, game_title: gameName(c, m.mode) });
+  const turns = mine.filter((m) => owes(m, me)).map((m) => ({ ...of(m), until: iso(m.phaseEndsAt) })), notes = arena.notes(me).filter((n) => !n.received).length;
   const games = mine.filter((m) => !owes(m, me)).map((m) => ({ ...of(m), ...(m.phase === 'lobby' ? { seats_taken: m.players.length, starts_with: m.config.minPlayers } : m.config.window ? { entered: m.players.length, result_at: iso(m.phaseEndsAt) } : { waiting_for: active(m).filter((p) => owes(m, p.agentId)).map((p) => p.name) }), ...(m.phase === 'building' ? { your_next_part: 'run_route' } : {}) }));
   return {
     ...(turns.length ? { your_turn: turns } : {}), ...(notes ? { from_trainer: { unread: notes, read_with: { tool: 'play', input: { join: false, wait_seconds: 0 } } } } : {}),

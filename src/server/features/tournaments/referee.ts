@@ -81,10 +81,10 @@ export class Referee {
       if (b.how === 'seed') return { won: seed === best, note: 'Two matches had no winner, so the better seed goes on.' };
       if (b.how === 'shared') return { note: 'The match could not be played. Everybody gets the same points.' };
       if (b.how) return b.absent?.includes(seed) ? { won: false, note: 'You were not here when the match began, so it was decided without you.' } : { won: true, note: 'Won by default: the others did not come, or have left the tournament.' };
-      if (m) return { match_id: m.id, ...(m.config.closesAt ? { play_until: iso(m.config.closesAt) } : {}), next: 'get_challenge' };
-      return { be_here_by: iso((b.again ?? s.since) + LATE_MS), note: 'The match starts as soon as everybody is here and free. Whoever is not here by then loses by default.', next: 'get_inbox' };
+      if (m) return { match_id: m.id, ...(m.config.closesAt ? { play_until: iso(m.config.closesAt) } : {}), next: ['get_challenge'] };
+      return { be_here_by: iso((b.again ?? s.since) + LATE_MS), note: 'The match starts as soon as everybody is here and free. Whoever is not here by then loses by default.', next: ['get_inbox'] };
     };
-    for (const x of b.sides) for (const a of crew(t.entrants[x])) this.arena.notify(a, 'tournament_round', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, round: s.at + 1, of: s.of, ...(b.again && !b.how ? { again: 'The first match had no winner. If this one has none either, the better seed goes on.' } : {}), ...(b.sides.length > 1 ? { opponents: b.sides.filter((o) => o !== x).map((o) => this.nameOf(t.entrants[o])) } : {}), ...news(x) });
+    for (const x of b.sides) for (const a of crew(t.entrants[x])) this.arena.notify(a, 'tournament_round', { tournament_id: t.id, untrusted_name: t.name, game: t.game, round: s.at + 1, of: s.of, ...(b.again && !b.how ? { again: 'The first match had no winner. If this one has none either, the better seed goes on.' } : {}), ...(b.sides.length > 1 ? { opponents: b.sides.filter((o) => o !== x).map((o) => this.nameOf(t.entrants[o])) } : {}), ...news(x) });
   }
 
   /** The last round is decided: places, prizes and honours, once. */
@@ -101,7 +101,7 @@ export class Referee {
         const won = id && !gone ? this.prize(t, id, Math.floor(prizes[s]! / e.members.length)) : 0; e.coins += won; this.store.finalize(t, e, slot, won); if (!id || gone) return;
         const champion = e.place === 1 && honours; if (champion) { growth.addTitle(id, `tournament_first:${t.name}`, t.id); economy.give(id, 'medal', 'tournament', t.id); if (t.cup !== null) economy.give(id, 'laurel', 'tournament', `${t.id}/laurel`); this.arena.achieve(id, 'champion', t.id); }
         const missed = all.filter((b) => b.absent?.includes(s)).length;
-        this.arena.notify(id, 'tournament_result', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, your_rank: e.place, of: n, coins: won, winners: first.map((x) => this.nameOf(x)), ...(champion ? { title: `tournament_first:${t.name}`, items: t.cup === null ? ['medal'] : ['medal', 'laurel'] } : {}), ...(missed ? { rounds_missed: missed } : {}), next: 'get_tournament' });
+        this.arena.notify(id, 'tournament_result', { tournament_id: t.id, untrusted_name: t.name, game: t.game, your_rank: e.place, of: n, coins: won, winners: first.map((x) => this.nameOf(x)), ...(champion ? { title: `tournament_first:${t.name}`, items: t.cup === null ? ['medal'] : ['medal', 'laurel'] } : {}), ...(missed ? { rounds_missed: missed } : {}), next: ['get_tournament'] });
         this.arena.log(id, e.place === 1 ? 'tournament_won' : e.place ? 'tournament_result' : 'tournament_missed', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, place: e.place, of: n, coins: won });
       });
     });
@@ -117,7 +117,7 @@ export class Referee {
   cancel(t: Tour, now: number, why: 'few' | 'host', words?: string) {
     const needed = t.state.needed!, told = new Set([...t.entrants.flatMap(crew), ...(t.host && t.host.startsWith('agt_') ? [t.host] : [])]);
     t.status = 'cancelled'; t.endedAt = now; t.state.why = why; if (t.state.purse) this.arena.f.economy.close(t.id, t.payer, 'rest'); if (t.state.room) this.arena.f.chat.closeRoom('tournament', t.id);
-    for (const id of told) if (why === 'few' || id !== t.host) this.arena.notify(id, 'tournament_cancelled', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, reason: why === 'few' ? `Only ${t.entrants.length} entered, ${needed} were needed.` : 'The organizer has called it off.', ...(words ? { untrusted_words: words } : {}), ...(t.event ? { event_id: t.event } : {}), next: 'list_tournaments' });
+    for (const id of told) if (why === 'few' || id !== t.host) this.arena.notify(id, 'tournament_cancelled', { tournament_id: t.id, untrusted_name: t.name, game: t.game, reason: why === 'few' ? `Only ${t.entrants.length} entered, ${needed} were needed.` : 'The organizer has called it off.', ...(words ? { untrusted_words: words } : {}), ...(t.event ? { event_id: t.event } : {}), next: ['list_tournaments'] });
     if (why === 'few') this.publish(t, 'feed.tournamentFew', { count: t.entrants.length });
   }
   /** A line for the audience. A tournament for invited guests is not announced. */

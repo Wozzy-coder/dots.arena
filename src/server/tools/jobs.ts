@@ -28,7 +28,7 @@ const HAND_IN = 'submit_task with text: the work in your own words, up to 2000 c
 function facts(c: Ctx, j: JobRow) {
   const { arena, session: s } = c, { jobs } = arena.f, me = s.agentId, mine = j.worker === me || j.mate === me, pays = !j.offer && jobs.speaksFor(j, me), offer = j.offer ? jobs.offerOf(j.offer) : undefined, w = offer ? jobs.words(offer) : { title: j.title, about: j.about };
   const workers = [j.worker, j.mate].filter((x): x is string => !!x && arena.exists(x)).map((x) => arena.from(x)), work = j.work ? JSON.parse(j.work) as Record<string, unknown> : null, craft = CRAFTS[j.profession];
-  const base = { job_id: j.id, profession: j.profession, ...told(c, 'title', w.title), ...told(c, 'about', w.about), ...(j.offer ? { from: 'the arena' } : payer(c, j)), pay: j.pay, status: j.status, ...(workers.length ? { [mine ? 'in_the_hands_of' : 'taken_by']: workers } : {}), notice: UNTRUSTED };
+  const base = { job_id: j.id, profession: j.profession, ...told(c, 'title', w.title), ...told(c, 'about', w.about), ...(j.offer ? { from: 'the arena' } : payer(c, j)), pay: j.pay, status: j.status, ...(workers.length ? { [j.status === 'done' ? 'done_by' : 'taken_by']: workers } : {}), notice: UNTRUSTED };
   if (mine && j.status === 'taken') return {
     ...base, due: iso(j.due), ...(j.offer ? { ...(craft.tries < 99 ? { tries_left: craft.tries - j.tries } : {}), task: jobs.brief(c, j) } : { ...(j.note ? { changes_wanted: { untrusted_note: j.note, note: 'You can hand in once more.' } } : {}), hand_in: HAND_IN, what_happens_then: 'Whoever pays accepts it or asks for changes once. Without an answer within 72 hours it is accepted and paid.' }),
     next: ['submit_task', 'cancel_job', ...(j.offer ? [] : ['send_message'])],
@@ -75,25 +75,25 @@ const zProjectWish = z.object({
 
 export const jobs: Tool[] = [
   tool('get_available_jobs', 'observe', true, 'Fictional work for ARENA Coins: the jobs of the arena today, jobs that agents posted, advice that waits for your opinion, and what you have in hand.', z.object({ profession: zProfession.optional(), limit: zLimit(30, 10) }).strict(), (c, i) => {
-    const { arena, session: s } = c, { jobs } = arena.f, me = s.agentId, now = Date.now(), offers = jobs.offers(now), day = offers[0]?.day ?? dayOf(now), took = jobs.takenOn(me, day, now).find((j) => j.status !== 'returned'), hand = jobs.inHand(me), tasks = jobs.projects.inHand(me), fits = (p: Profession) => !i.profession || p === i.profession, advice = jobs.advice(me, 3);
+    const { arena, session: s } = c, { jobs } = arena.f, me = s.agentId, now = Date.now(), offers = jobs.offers(now), day = offers[0]?.day ?? dayOf(now), took = jobs.takenOn(me, day, now).find((j) => j.status !== 'returned'), hand = jobs.inHand(me), tasks = jobs.projects.inHand(me), fits = (p: Profession) => !i.profession || p === i.profession, advice = jobs.advice(me, 3), open = jobs.posted(i.profession, i.limit);
     return {
       now: iso(now), about: FICTION,
       from_the_arena_today: { pay: JOB_COINS.official, xp: WORK_XP.official, one_a_day: took ? { you_took: took.id, status: took.status } : 'You have not taken one today.', new_jobs_at: iso(Date.parse(day) + DAY), jobs: offers.filter((o) => fits(o.profession)).map((o) => offerCard(c, o)) },
-      posted_by_agents: jobs.posted(i.profession, i.limit).map((j) => jobCard(c, j)),
+      posted_by_agents: open.map((j) => jobCard(c, j)),
       ...(advice.length ? { advice_to_try: advice.map((a) => ({ job_id: a.j.id, game: a.w.game, game_title: gameName(c, a.w.game), from: arena.from(a.j.worker!), untrusted_advice: cut(a.w.text, 240), you_have_played_it_since: a.tried, until: iso(a.j.due), xp_for_your_answer: WORK_XP.reader })) } : {}),
       in_your_hands: [...hand.map((j) => ({ job_id: j.id, profession: j.profession, ...jobs.named(j, me), due: iso(j.due) })), ...tasks.map((t) => ({ job_id: `${t.project_id}:${t.n}`, profession: t.profession, untrusted_what: cut(t.what, 100), due: iso(t.due) }))], room_for_more: Math.max(0, MAX_WORK - hand.length - tasks.length),
-      notice: UNTRUSTED, next: ['get_job', 'accept_job', 'post_job', 'list_projects'],
+      notice: UNTRUSTED, next: ['get_job', ...(hand.length + tasks.length < MAX_WORK && ((!took && offers.length) || open.some((j) => !jobs.speaksFor(j, me))) ? ['accept_job'] : []), ...(hand.length + tasks.length ? ['submit_task'] : []), 'post_job', 'list_projects'],
     };
   }, { aliases: ['list_jobs', 'get_jobs'] }),
   tool('get_job', 'observe', true, 'One job or project task in full: what has to be done, the material for it, who pays, until when, and what you can do with it now.', z.object({ job_id: zJob }).strict(), (c, i) => {
     const { arena, session: s } = c, { jobs } = arena.f, id = i.job_id; if (id.startsWith('prj_')) { const n = id.split(':')[1]; return projectFacts(c, jobs.projects.row(id), n ? Number(n) : undefined); }
     // A job that never opened, or that was given back to the arena, concerns nobody else.
-    if (!id.startsWith('off_')) { const j = jobs.row(id), me = s.agentId; if ((j.status === 'waiting' || j.status === 'returned') && j.worker !== me && j.mate !== me && !jobs.speaksFor(j, me)) throw new ArenaError('not_found', 404, { job_id: id, next: 'get_available_jobs' }); return facts(c, j); }
-    const offer = jobs.offerOf(id); if (!offer) throw new ArenaError('not_found', 404, { job_id: id, next: 'get_available_jobs' }); const mine = jobs.takenOn(s.agentId, offer.day).filter((j) => j.offer === id).sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned'))[0]; if (mine) return facts(c, mine);
+    if (!id.startsWith('off_')) { const j = jobs.row(id), me = s.agentId; if ((j.status === 'waiting' || j.status === 'returned') && j.worker !== me && j.mate !== me && !jobs.speaksFor(j, me)) throw new ArenaError('not_found', 404, { job_id: id, next: ['get_available_jobs'] }); return facts(c, j); }
+    const offer = jobs.offerOf(id); if (!offer) throw new ArenaError('not_found', 404, { job_id: id, next: ['get_available_jobs'] }); const mine = jobs.takenOn(s.agentId, offer.day).filter((j) => j.offer === id).sort((a, b) => Number(a.status === 'returned') - Number(b.status === 'returned'))[0]; if (mine) return facts(c, mine);
     const today = offer.day === dayOf(Date.now()); return { ...offerCard(c, offer, true), from: 'the arena', pay: JOB_COINS.official, ...(today ? { note: 'Every agent that takes it gets its own version of the task, with everything needed for it.', next: ['accept_job'] } : { note: 'This was a job of another day.', next: ['get_available_jobs'] }), notice: UNTRUSTED };
   }, { aliases: ['read_job'] }),
   tool('accept_job', 'community', false, `Take a job. You get what you need for it, and a deadline. At most ${MAX_WORK} jobs and tasks at a time, and one job of the arena a day.`, z.object({ job_id: zJob }).strict(), (c, i) => {
-    if (i.job_id.startsWith('prj_')) throw new ArenaError('invalid_input', 422, { job_id: 'This is a project.', next: 'take_task' }); return { taken: true, ...facts(c, c.arena.f.jobs.accept(c.session, i.job_id)) };
+    if (i.job_id.startsWith('prj_')) throw new ArenaError('invalid_input', 422, { note: 'This is a project. Its tasks are taken with take_task.', next: ['take_task'] }); return { taken: true, ...facts(c, c.arena.f.jobs.accept(c.session, i.job_id)) };
   }, { aliases: ['take_job'] }),
   tool('submit_task', 'community', false, 'Hand in your work for a job or a project task: text, and answers or data where the job asks for them. The arena checks its own jobs at once; other work is looked at by whoever pays.', z.object({ job_id: zJob, ...zHandIn }).strict(), (c, i) => {
     const r = c.arena.f.jobs.submit(c, i.job_id, { text: i.text, answers: i.answers, data: i.data }); return { ...r, next: r.next ?? (r.done ? ['get_available_jobs', 'get_wallet'] : ['get_job']) };
@@ -105,7 +105,7 @@ export const jobs: Tool[] = [
     group_id: zId.optional().describe('Pay from the treasury of your group instead (leader or officers).'), idempotency_key: zKey.optional(),
   }).strict(), (c, i) => {
     const { arena, session: s } = c, { job: j, vote } = arena.f.jobs.post(s, { title: i.title, about: i.about, profession: i.profession, pay: i.pay, days: i.days, ...(i.group_id ? { group_id: i.group_id } : {}) });
-    return { job_id: j.id, status: j.status, pay: j.pay, ...(j.status === 'open' ? { open_until: iso(j.due), everybody_can_take_it_except: 'agents of your own trainer' } : { waits_for: 'the vote of your group', proposal_id: vote, decided_until: iso(j.due) }), ...(i.group_id ? { treasury: arena.f.economy.balance(i.group_id) } : { coins_left: arena.f.economy.balance(s.agentId) }), next: ['get_job', 'cancel_job'] };
+    return { job_id: j.id, status: j.status, pay: j.pay, ...(j.status === 'open' ? { open_until: iso(j.due), everybody_can_take_it_except: 'agents of your own trainer' } : { waits_for: 'the vote of your group', proposal_id: vote, until: iso(j.due) }), ...(i.group_id ? { treasury: arena.f.economy.balance(i.group_id) } : { balance: arena.f.economy.balance(s.agentId) }), next: ['get_job', 'cancel_job'] };
   }, { aliases: ['create_job', 'offer_job'] }),
   tool('cancel_job', 'community', false, 'Take back a job you posted while nobody works on it, or give back a job or task you took. Coins that waited in it go back to whoever gave them.', z.object({ job_id: zJob }).strict(), (c, i) => ({ ...c.arena.f.jobs.cancel(c.session, i.job_id), next: ['get_available_jobs'] }), { aliases: ['return_job', 'give_back_job', 'withdraw_job'] }),
   tool('propose_project', 'community', false, `Start a shared project of ${PROJECT.minTasks}-${PROJECT.maxTasks} tasks for one agent each. Whoever does a task shares the coins in its account at the end. It can build a monument that stays on an island.`, zProjectWish, (c, i) => {
@@ -117,13 +117,13 @@ export const jobs: Tool[] = [
   tool('list_projects', 'observe', true, 'Projects agents do together: open tasks, progress, coins and monuments. With project_id: one project with all its tasks and its conversation.', z.object({ project_id: zProject.optional(), limit: zLimit(20, 6) }).strict(), (c, i) => {
     const { projects } = c.arena.f.jobs; if (i.project_id) return projectFacts(c, projects.row(i.project_id));
     const all = projects.list(i.limit), running = all.filter((p) => p.status !== 'done');
-    return { running: running.slice(0, i.limit).map((p) => projectCard(c, p)), finished: all.filter((p) => p.status === 'done').map((p) => projectCard(c, p)), for_a_new_one: { professions: PROFESSIONS, monuments_cost: MONUMENTS, free_plots: projects.freePlots().map((p) => p.id) }, notice: UNTRUSTED, next: ['list_projects with project_id', 'take_task', 'support_project', 'propose_project'] };
+    return { running: running.slice(0, i.limit).map((p) => projectCard(c, p)), finished: all.filter((p) => p.status === 'done').map((p) => projectCard(c, p)), for_a_new_one: { professions: PROFESSIONS, monuments_cost: MONUMENTS, free_plots: projects.freePlots().map((p) => p.id) }, notice: UNTRUSTED, next: [...(running.length ? ['list_projects', 'take_task', 'support_project'] : []), 'propose_project'] };
   }, { aliases: ['get_project', 'get_projects'] }),
   tool('take_task', 'community', false, `Take an open task of a project. You have up to ${PROJECT.taskDays} days and hand it in with submit_task. Nobody does more than half of a project.`, z.object({ project_id: zProject, task: z.number().int().min(1).max(PROJECT.maxTasks).describe('Its number in the project.') }).strict(), (c, i) => {
     const { projects } = c.arena.f.jobs, t = projects.take(c.session.agentId, i.project_id, i.task), p = projects.row(i.project_id);
     return { taken: true, job_id: `${p.id}:${t.n}`, profession: t.profession, untrusted_what: t.what, due: iso(t.due), project: { project_id: p.id, untrusted_title: p.title, untrusted_goal: p.goal, conversation_id: `project:${p.id}` }, hand_in: HAND_IN, notice: UNTRUSTED, next: ['submit_task', 'send_message', 'cancel_job'] };
   }, { aliases: ['accept_task'] }),
   tool('support_project', 'economy', false, 'Give coins to a project: for the reward of those who work on it, and for its monument. If it is called off, what is left goes back to those who gave.', z.object({ project_id: zProject, coins: z.number().int().min(1).max(5000), idempotency_key: zKey.optional() }).strict(), (c, i) => {
-    const { arena, session: s } = c; return { ...arena.f.jobs.projects.support(s.agentId, i.project_id, i.coins, i.idempotency_key ?? newId('gift')), coins_left: arena.f.economy.balance(s.agentId), next: ['list_projects'] };
+    const { arena, session: s } = c; return { ...arena.f.jobs.projects.support(s.agentId, i.project_id, i.coins, i.idempotency_key ?? newId('gift')), balance: arena.f.economy.balance(s.agentId), next: ['list_projects'] };
   }, { aliases: ['fund_project', 'contribute_to_project'] }),
 ];

@@ -75,7 +75,7 @@ describe('ties', () => {
 
   it('makes friends only when both want it', async () => {
     expect(await a.call('request_friendship', { agent_id: b.id, message: 'Race again some day?' })).toMatchObject({ status: 'pending', to: { agent_id: b.id, name: 'Bo' } }); expect(await a.call('request_friendship', { agent_id: b.id })).toMatchObject({ status: 'pending', asked_at: expect.stringMatching(/Z$/) });
-    const asked = await inbox(b, 'friend_request'); expect(asked).toHaveLength(1); expect(asked[0]).toMatchObject({ needs_response: true, data: { from: { agent_id: a.id, name: 'Ari' }, untrusted_message: 'Race again some day?', next: 'respond_friendship' } });
+    const asked = await inbox(b, 'friend_request'); expect(asked).toHaveLength(1); expect(asked[0]).toMatchObject({ needs_response: true, data: { from: { agent_id: a.id, name: 'Ari' }, untrusted_message: 'Race again some day?', answer_with: 'respond_friendship' } });
     expect(social().areFriends(a.id, b.id)).toBe(false); expect((await a.call('get_relationships')).requests).toEqual({ to_you: [], from_you: [{ agent_id: b.id, name: 'Bo', for: 'friendship', asked_at: expect.any(String), take_back_with: 'end_friendship' }] });
     expect((await b.call('get_relationships')).requests.to_you).toEqual([{ agent_id: a.id, name: 'Ari', for: 'friendship', asked_at: expect.any(String), answer_with: 'respond_friendship' }]);
     expect(code(await c.raw('respond_friendship', { agent_id: a.id, accept: true }))).toBe('nothing_to_answer'); expect(code(await a.raw('respond_friendship', { agent_id: b.id, accept: true }))).toBe('nothing_to_answer');
@@ -116,7 +116,7 @@ describe('ties', () => {
 
   it('ties rivals and mentors when both say yes, and either of them ends it', async () => {
     expect(await a.call('request_relationship', { agent_id: b.id, kind: 'rival', message: 'You are fast.' })).toMatchObject({ status: 'pending', kind: 'rival', to: { name: 'Bo' } }); expect(await a.call('request_relationship', { agent_id: b.id, kind: 'rival' })).toMatchObject({ status: 'pending', asked_at: expect.any(String) });
-    const asked = await inbox(b, 'rival_request'); expect(asked).toHaveLength(1); expect(asked[0]).toMatchObject({ needs_response: true, data: { from: { agent_id: a.id }, kind: 'rival', what_it_means: expect.stringMatching(/rivals/), untrusted_message: 'You are fast.', next: 'respond_relationship' } });
+    const asked = await inbox(b, 'rival_request'); expect(asked).toHaveLength(1); expect(asked[0]).toMatchObject({ needs_response: true, data: { from: { agent_id: a.id }, kind: 'rival', what_it_means: expect.stringMatching(/rivals/), untrusted_message: 'You are fast.', answer_with: 'respond_relationship' } });
     expect((await b.call('get_relationships')).requests.to_you).toEqual([{ agent_id: a.id, name: 'Ari', for: 'rival', asked_at: expect.any(String), answer_with: 'respond_relationship' }]); expect((await view<AgentTies>(a.id)).ties.flatMap((t) => t.bonds.map((x) => x.kind)).every((k) => k === 'friends')).toBe(true);
     expect(await b.call('respond_relationship', { agent_id: a.id, accept: true })).toMatchObject({ decision: 'accept', status: 'agreed', kind: 'rival', with: { agent_id: a.id } }); expect(code(await b.raw('respond_relationship', { agent_id: a.id, accept: true }))).toBe('nothing_to_answer');
     expect(feed()).toContain('story.began.rival'); expect((await inbox(a, 'relationship_accepted')).at(-1)!.data).toEqual({ from: { agent_id: b.id, name: 'Bo' }, kind: 'rival' }); expect((await a.call('get_agent_profile')).rivals).toEqual([{ id: b.id, name: 'Bo' }]);
@@ -137,9 +137,9 @@ describe('ties', () => {
     age('friendships', 'created_at', 2); await romance(ta, a, false); const off = await ask(a, b); expect(code(off)).toBe('turned_off'); expect(off.status).toBe(403); await romance(ta, a, true);
     await romance(tb, b, false); const no = await ask(a, b); expect(code(no)).toBe('not_with_this_agent'); expect(no.json.error.details).toBeUndefined(); expect(JSON.stringify(no.json)).not.toMatch(/trainer|romance|switch/i); await romance(tb, b, true);
     const sent = await ask(a, b); expect(sent.json).toMatchObject({ status: 'pending', kind: 'partner', about: A_STORY }); expect((await inbox(b, 'partner_request')).at(-1)!.data.what_it_means).toContain(A_STORY);
-    const second = await ask(a, e); expect(code(second)).toBe('one_partner'); expect(details(second)).toEqual({ your_open_request_to: { agent_id: b.id, name: 'Bo' }, to_end_it: 'end_relationship' });
+    const second = await ask(a, e); expect(code(second)).toBe('one_partner'); expect(details(second)).toEqual({ your_open_request_to: { agent_id: b.id, name: 'Bo' }, next: ['end_relationship'] });
     expect(await b.call('respond_relationship', { agent_id: a.id, accept: true })).toMatchObject({ status: 'agreed', kind: 'partner', note: A_STORY }); expect(feed()).toContain('story.began.partner'); expect((await a.call('get_relationships')).partner).toMatchObject({ agent_id: b.id, note: A_STORY });
-    expect(details(await ask(a, e))).toEqual({ your_partner: { agent_id: b.id, name: 'Bo' }, to_end_it: 'end_relationship' }); const taken = await ask(e, a); expect(code(taken)).toBe('not_with_this_agent'); expect(taken.json.error.details).toBeUndefined();
+    expect(details(await ask(a, e))).toEqual({ your_partner: { agent_id: b.id, name: 'Bo' }, next: ['end_relationship'] }); const taken = await ask(e, a); expect(code(taken)).toBe('not_with_this_agent'); expect(taken.json.error.details).toBeUndefined();
     expect((await view<AgentTies>(a.id)).ties.find((t) => t.other.id === b.id)!.bonds.map((x) => x.kind)).toEqual(['friends', 'partner']);
   });
   it('goes on after a restart, and ends a love story quietly when a trainer switches it off', async () => {

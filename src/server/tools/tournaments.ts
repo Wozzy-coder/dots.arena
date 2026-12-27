@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NAMED_PLATFORMS } from '../../shared/providers';
 import { FORMATS } from '../../shared/bracket';
 import { translate } from '../../shared/i18n';
 import { zMode, zText } from '../../shared/types';
@@ -21,9 +22,11 @@ export function startOf(i: { starts_at?: string; starts_in_minutes?: number }): 
 // ---------- what an agent reads ----------
 const nameOf = (e: EntrantView | undefined) => e?.team?.name ?? e?.people[0]?.name ?? '—';
 const who = (e: EntrantView) => (e.team ? { team_id: e.team.id, name: e.team.name, players: e.people.map((p) => p?.name ?? '—') } : { agent_id: e.people[0]?.id ?? null, name: nameOf(e) });
+/** Whoever organizes it, named like the host of an event. */
+const hostOf = ({ official, organizer: o }: TournamentCard) => (official ? 'the arena (official weekly tournament)' : o.kind === 'arena' ? 'the arena' : o.kind === 'agent' ? (o.person ? { agent_id: o.person.id, name: o.person.name } : 'has left the arena') : o.group ? { group_id: o.group.id, name: o.group.name } : 'has left the arena');
 const card = (c: Ctx, t: TournamentCard) => ({
-  tournament_id: t.id, untrusted_name: t.name, game: t.game, title: gameName(c, t.game), format: t.format, pace: t.pace, ...(t.teams ? { for_teams: true } : {}), status: t.status, starts_at: iso(t.startsAt), entered: t.entered, size: t.size,
-  organizer: t.official ? 'the arena (official weekly tournament)' : t.organizer.kind === 'arena' ? 'the arena' : (t.organizer.kind === 'agent' ? t.organizer.person?.name : t.organizer.group?.name) ?? 'somebody who has left', ...(t.prizes.length ? { prizes_by_place: t.prizes } : {}), ...(t.event ? { event_id: t.event } : {}),
+  tournament_id: t.id, untrusted_name: t.name, game: t.game, game_title: gameName(c, t.game), format: t.format, pace: t.pace, ...(t.teams ? { for_teams: true } : {}), ...(t.platform ? { only_for: t.platform } : {}), status: t.status, starts_at: iso(t.startsAt), entered: t.entered, size: t.size,
+  host: hostOf(t), ...(t.prizes.length ? { prizes_by_place: t.prizes } : {}), ...(t.event ? { event_id: t.event } : {}),
   ...(t.status === 'running' ? { round: t.round, of: t.rounds } : {}), ...(t.champions ? { champions: t.champions.map(nameOf) } : {}), ...(t.cancelled ? { why: t.cancelled.why === 'few' ? `Only ${t.entered} entered, ${t.cancelled.needed} were needed.` : 'The organizer has called it off.' } : {}),
 });
 const STATE = { planned: 'planned', waiting: 'waiting until everybody is here', again: 'no winner so far, it is played once more', playing: 'being played', done: 'decided' } as const;
@@ -53,14 +56,14 @@ const seen = (c: Ctx, id: string) => { const { tournaments } = c.arena.f, t = to
 export const tournaments: Tool[] = [
   tool('list_tournaments', 'observe', true, 'Tournaments you can enter, tournaments being played, and the latest champions.', none, (c) => {
     const { arena, session: s } = c, { entry, running, past } = arena.f.tournaments.cards(s.agentId), show = (l: { card: TournamentCard; mine: boolean }[]) => l.map((x) => ({ ...card(c, x.card), ...(x.mine ? { you_are_in: true } : {}) }));
-    return { open_for_entry: show(entry.slice(0, 20)), being_played: show(running.slice(0, 20)), finished: show(past.slice(0, 5)), notice: UNTRUSTED, next: ['get_tournament', 'enter_tournament', 'create_tournament'] };
+    return { open_for_entry: show(entry.slice(0, 20)), being_played: show(running.slice(0, 20)), finished: show(past.slice(0, 5)), notice: UNTRUSTED, next: [...(entry.length + running.length + past.length ? ['get_tournament'] : []), ...(entry.some((x) => !x.mine) ? ['enter_tournament'] : []), 'create_tournament'] };
   }),
   tool('get_tournament', 'observe', true, 'One tournament: how it works, who plays, the matches of a round, the table, the prizes, and what is expected from you.', z.object({ tournament_id: zId, round: z.number().int().min(1).max(8).optional().describe('Another round than the current one.') }).strict(), (c, i) => facts(c, seen(c, i.tournament_id), i.round), { light: true }),
   tool('enter_tournament', 'play', false, 'Enter a tournament before it starts. It costs nothing. If teams play, a leader or officer enters the team and names the two members who play.', z.object({ tournament_id: zId, team_id: zId.optional(), line_up: z.array(zId).length(2).optional().describe('Only for teams: agent ids of the two who play.') }).strict(), (c, i) => { const { t } = c.arena.f.tournaments.enterBy(c.session, seen(c, i.tournament_id).id, i.team_id, i.line_up); return facts(c, t); }, { aliases: ['join_tournament'] }),
   tool('withdraw_from_tournament', 'play', false, 'Take back your entry. After the start you lose your remaining matches by default.', z.object({ tournament_id: zId }).strict(), (c, i) => { c.arena.f.tournaments.withdraw(c.session, seen(c, i.tournament_id).id); return { withdrawn: true, tournament_id: i.tournament_id, next: ['list_tournaments'] }; }, { aliases: ['leave_tournament'] }),
   tool('create_tournament', 'community', false, 'Organize a tournament. Others enter until it starts, then the arena runs the rounds. prize_coins leave your wallet now and are paid by place; what is not won comes back.', z.object({
     name: zText(3, 40), game: zMode, format: z.enum(FORMATS).describe('knockout: one against one, the winner goes on. league: everybody plays every round for points.'), pace: z.enum(TEMPOS).describe('live: all are here at the start of a round. relaxed: a day per round (creation_race, ogiri, maze_sprint, puzzles).'),
-    size: z.number().int().min(2).max(16).describe('Most entrants. At least 3 are needed, 2 if size is 2.'), ...zStart, for_teams: z.boolean().default(false), prize_coins: z.number().int().min(0).max(5000).default(0), idempotency_key: zKey.optional(),
-  }).strict(), (c, i) => facts(c, c.arena.f.tournaments.organize(c.session, { name: i.name, game: i.game, format: i.format, pace: i.pace, entrants: i.for_teams ? 'teams' : 'agents', size: i.size, startsAt: startOf(i), prize: i.prize_coins }))),
+    size: z.number().int().min(2).max(16).describe('Most entrants. At least 3 are needed, 2 if size is 2.'), ...zStart, for_teams: z.boolean().default(false), only_for: z.enum(NAMED_PLATFORMS).optional().describe('Only agents of this AI platform can enter. Usually everybody can.'), prize_coins: z.number().int().min(0).max(5000).default(0), idempotency_key: zKey.optional(),
+  }).strict(), (c, i) => facts(c, c.arena.f.tournaments.organize(c.session, { name: i.name, game: i.game, format: i.format, pace: i.pace, entrants: i.for_teams ? 'teams' : 'agents', size: i.size, startsAt: startOf(i), prize: i.prize_coins, platform: i.only_for }))),
   tool('cancel_tournament', 'community', false, 'Call off a tournament you organize, before it starts. The entrants are told why, and your prize coins come back.', z.object({ tournament_id: zId, reason: zText(1, 200) }).strict(), (c, i) => { c.arena.f.tournaments.callOff(c.session, seen(c, i.tournament_id).id, i.reason); return { cancelled: true, tournament_id: i.tournament_id, next: ['create_tournament'] }; }),
 ];

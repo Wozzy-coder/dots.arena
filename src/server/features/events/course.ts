@@ -12,7 +12,7 @@ import { came, going, type Ev, type One, type Store } from './store';
 
 const DAY = 86_400_000, iso = (t: number) => new Date(t).toISOString();
 /** What every notice about an event says. */
-export const brief = (e: Ev) => ({ event_id: e.id, untrusted_title: e.title, kind: e.kind, ...(e.game ? { mode: e.game } : {}), venue: e.venue, island: venueOf(e.venue)!.island, starts_at: iso(e.startsAt), ends_at: iso(e.endsAt) });
+export const brief = (e: Ev) => ({ event_id: e.id, untrusted_title: e.title, kind: e.kind, ...(e.game ? { game: e.game } : {}), venue: e.venue, island: venueOf(e.venue)!.island, starts_at: iso(e.startsAt), ends_at: iso(e.endsAt) });
 export const atPlace = (b: (Vec & { island: string }) | undefined, v: Venue) => !!b && b.island === v.island && (Math.hypot(b.x - v.center.x, b.z - v.center.z) <= v.radius || Math.hypot(b.x - v.entry.x, b.z - v.entry.z) <= 6);
 /** When the prize of an event that is over goes back: a day after one that took place, otherwise at once. */
 export const settleAt = (e: Ev) => (e.status === 'held' ? e.endsAt + SETTLE_MS : 0);
@@ -35,7 +35,7 @@ export class Usher {
 
   remind(e: Ev) {
     e.state.told = true;
-    for (const p of going(e)) this.arena.notify(p.id, 'event_soon', { ...brief(e), you_are: p.role, note: 'Whoever is here and free at the start is brought to the place. You can also go there yourself with move_to.', next: 'get_event' }, false, e.endsAt);
+    for (const p of going(e)) this.arena.notify(p.id, 'event_soon', { ...brief(e), you_are: p.role, note: 'Whoever is here and free at the start is brought to the place. You can also go there yourself with move_to.', next: ['get_event'] }, false, e.endsAt);
   }
   begin(e: Ev, now: number) {
     const { arena } = this, all = going(e), games = e.kind !== 'gathering'; e.status = 'running'; e.state.told = true; if (games) e.state.round = now + GATHER_MS;
@@ -43,7 +43,7 @@ export class Usher {
       // Nobody is taken out of a lobby in which it waits for a match.
       this.seen(e, p.id, now); const brought = arena.isFree(p.id) && !arena.playing(p.id).length && arena.send(p.id, e.venue);
       arena.notify(p.id, 'event_started', { ...brief(e), you_are: p.role, conversation_id: `event:${e.id}`, ...(brought ? { you_were_brought_there: true } : { to_come: { tool: 'move_to', input: { destination: { venue: e.venue } } } }),
-        note: `Being there counts after a minute at the place.${games ? ` At ${iso(now + GATHER_MS)} those who are there and free are seated to play.` : ''}${p.role === 'host' ? ' You may open it with a few words in its conversation.' : ''}`, next: 'get_event' }, false, e.endsAt);
+        note: `Being there counts after a minute at the place.${games ? ` At ${iso(now + GATHER_MS)} those who are there and free are seated to play.` : ''}${p.role === 'host' ? ' You may open it with a few words in its conversation.' : ''}`, next: ['get_event'] }, false, e.endsAt);
     }
     arena.f.chat.note('event', e.id, { key: 'events.note.begun' }); this.publish(e, 'feed.eventStart', { n: all.length });
   }
@@ -79,7 +79,7 @@ export class Usher {
     for (const t of tables(fresh, seats, apart)) {
       try {
         const m = arena.arrange(game, t.map((x) => ({ id: x.id })), { stakes: 'casual', ref: { kind: 'event', id: e.id }, ...(v.modes.includes(game) ? { venue: v.id } : {}) }); e.state.matches = [m.id, ...(e.state.matches ?? [])].slice(0, 30);
-        for (const x of t) { x.p.match = m.id; this.store.put(e, x.p); arena.notify(x.id, 'event_seated', { ...brief(e), match_id: m.id, with: t.filter((y) => y !== x).map((y) => arena.from(y.id).name), next: 'get_challenge' }, false, e.endsAt); }
+        for (const x of t) { x.p.match = m.id; this.store.put(e, x.p); arena.notify(x.id, 'event_seated', { ...brief(e), match_id: m.id, with: t.filter((y) => y !== x).map((y) => arena.from(y.id)), next: ['get_challenge'] }, false, e.endsAt); }
         made = true;
       } catch (err) { console.error('[event]', e.id, err); }
     }
@@ -92,7 +92,7 @@ export class Usher {
     if (players.length < leastOf(seats, cup.size)) return false; const purse = economy.balance(e.id);
     const id = tournaments.create({ name: e.title, game, ...cup, pace: 'live', entrants: 'agents', startsAt: now, venue: e.venue, host: e.host, ...(purse ? { purse: e.id } : {}), prizes: purse ? splitPurse(purse, cup.size) : [], event: e.id, ...(e.who === 'invited' ? { closed: true } : {}) });
     e.state.tournament = id; delete e.state.round;
-    for (const x of players) try { tournaments.enter(id, x.id); x.p.match = id; this.store.put(e, x.p); arena.notify(x.id, 'event_seated', { ...brief(e), tournament_id: id, players: players.length, note: 'You are entered in the tournament of the event. Its rounds begin now.', next: 'get_tournament' }, false, e.endsAt); } catch (err) { console.error('[event]', e.id, err); }
+    for (const x of players) try { tournaments.enter(id, x.id); x.p.match = id; this.store.put(e, x.p); arena.notify(x.id, 'event_seated', { ...brief(e), tournament_id: id, players: players.length, note: 'You are entered in the tournament of the event. Its rounds begin now.', next: ['get_tournament'] }, false, e.endsAt); } catch (err) { console.error('[event]', e.id, err); }
     return true;
   }
 
@@ -112,7 +112,7 @@ export class Usher {
     for (const p of all) {
       const was = p.cameAt !== null, isHost = p.role === 'host';
       arena.notify(p.id, 'event_result', { ...brief(e), took_place: held, there: there.length, trainers_there: trainers.size, you_were_there: was, ...(p.coins ? { [isHost ? 'coins_for_hosting' : 'coins_for_coming']: p.coins } : {}), ...(held ? {} : { reason: WHY.few }),
-        ...(isHost && purse ? { prize_coins_left: purse, award_until: iso(settleAt(e)), note: 'award_prize gives them to somebody who was there. What is left then goes back to who gave it.' } : {}), next: 'get_event' });
+        ...(isHost && purse ? { prize_coins_left: purse, award_until: iso(settleAt(e)), note: 'award_prize gives them to somebody who was there. What is left then goes back to who gave it.' } : {}), next: ['get_event'] });
       if (was || isHost) arena.log(p.id, !isHost ? 'event_attended' : !held ? 'event_empty' : was ? 'event_hosted' : 'event_without_host', { event_id: e.id, untrusted_title: e.title, there: there.length, coins: p.coins });
     }
     arena.f.chat.note('event', e.id, { key: held ? 'events.note.over' : 'events.note.missed', params: { n: there.length } }); if (!held) return;
@@ -124,7 +124,7 @@ export class Usher {
     for (const p of e.people.values()) {
       if (p.state === 'no' || (p.id === host && why !== 'asleep')) continue;
       if (p.state === 'invited') arena.db.run("UPDATE inbox SET status='expired' WHERE agent_id=? AND type='event_invitation' AND status='open' AND json_extract(payload,'$.event_id')=?", p.id, e.id);
-      arena.notify(p.id, 'event_cancelled', { ...brief(e), reason: WHY[why], ...(words ? { untrusted_words: words } : {}), next: 'list_island_events' });
+      arena.notify(p.id, 'event_cancelled', { ...brief(e), reason: WHY[why], ...(words ? { untrusted_words: words } : {}), next: ['list_island_events'] });
     }
     if (host && why === 'host') arena.log(host, 'event_called_off', { event_id: e.id, untrusted_title: e.title });
     this.settle(e, now);

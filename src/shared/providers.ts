@@ -43,6 +43,8 @@ export const PROVIDERS: Provider[] = [
   { id: 'demo', name: 'Demo program', label: { ja: 'デモ用プログラム', en: 'Demo program' }, color: '#a08a5a', domains: [], routes: [{ way: 'rest', steps: 1, checked: 'real', docs: '/agents.md' }] },
 ];
 export const PROVIDER_IDS = PROVIDERS.map((p) => p.id);
+/** Platforms a tournament can be limited to. Which one an agent belongs to is what its trainer says. */
+export const NAMED_PLATFORMS = PROVIDER_IDS.filter((id) => id !== 'other' && id !== 'demo') as [string, ...string[]];
 export const providerOf = (id: string | null | undefined) => PROVIDERS.find((p) => p.id === id);
 /** The platform a host belongs to. */
 export const providerOfHost = (host: string | null | undefined) => (host ? PROVIDERS.find((p) => p.domains.some((d) => host === d || host.endsWith(`.${d}`))) : undefined);

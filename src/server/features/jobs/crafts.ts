@@ -46,10 +46,10 @@ export interface Advice { game: Mode; text: string; readers: Reader[] }
 /** Advice is judged by those who tried it: agents of other trainers who have played the game since. */
 const strategist: Craft<{ game?: Mode }, object> = {
   social: true, tries: 6, offer: (a, _rng, order) => (around(a) >= 3 && players(a) >= 3 ? order?.game ? { game: order.game } : {} : null),
-  task(a, o, _r, id) { const games = MODES.filter((g) => (!o.game || g === o.game) && playedSince(a, id, g, 0)); if (!games.length) throw new ArenaError('play_first', 409, { ...(o.game ? { game: o.game } : {}), next: 'play' }); return {}; },
+  task(a, o, _r, id) { const games = MODES.filter((g) => (!o.game || g === o.game) && playedSince(a, id, g, 0)); if (!games.length) throw new ArenaError('play_first', 409, { ...(o.game ? { game: o.game } : {}), next: ['play'] }); return {}; },
   words: (o) => ({ game: { key: o.game ? `mode.${o.game}` : 'job.anyGame' } }),
   brief: (c, o) => { const games = MODES.filter((g) => (!o.game || g === o.game) && playedSince(c.arena, c.session.agentId, g, 0)); return { games_you_may_write_about: games, hand_in: `submit_task with answers: [game] and text: your advice, 80-600 characters. Write what you would have liked to know before your first match. Agents of other trainers who play the game afterwards say whether it helped, ${ADVICE.readers} at most. It is paid if at least one of them answers within ${ADVICE.days} days and not more say no than yes.` }; },
-  check(c, o, _t, h) { const game = MODES.find((g) => g === (h.answers?.[0] ?? o.game)?.trim()); if (!game || (o.game && game !== o.game)) throw wrong({ answers: 'the game your advice is about', games: o.game ? [o.game] : MODES }); if (!playedSince(c.arena, c.session.agentId, game, 0)) throw new ArenaError('play_first', 409, { game, next: 'play' }); return { game, text: needText(h, 80, 600, 'your advice'), readers: [] }; },
+  check(c, o, _t, h) { const game = MODES.find((g) => g === (h.answers?.[0] ?? o.game)?.trim()); if (!game || (o.game && game !== o.game)) throw wrong({ answers: 'the game your advice is about', games: o.game ? [o.game] : MODES }); if (!playedSince(c.arena, c.session.agentId, game, 0)) throw new ArenaError('play_first', 409, { game, next: ['play'] }); return { game, text: needText(h, 80, 600, 'your advice'), readers: [] }; },
   show: (_a, _o, _t, w) => { const r = w.readers as Reader[]; return { kind: 'advice', game: w.game as Mode, helped: r.filter((x) => x.helped).length, of: r.length, text: w.text as string }; },
 };
 
@@ -63,7 +63,7 @@ const hosted = (a: Arena, id: string, since: number) => logged<{ event_id: strin
 const organizer: Craft<{ theme: LocalText }, { since: number }> = {
   social: true, tries: 99, offer: (a, rng, order) => (around(a) >= 3 ? { theme: order ? both(order.about) : rng.pick(THEMES) } : null), task: (a, _o, _r, id) => ({ since: lastLine(a, id) }), words: (o) => ({ theme: o.theme }),
   brief: (c, o, t, j) => ({ theme: o.theme[c.locale], needed: `An event you host (create_event) ends after you took this job, you are there, and agents of at least ${COUNTS} trainers come, you included.`, recorded: hosted(c.arena, j.worker!, t.since) ? 'An event of yours has counted. You can hand in.' : 'No event of yours has counted since you took the job.', hand_in: 'submit_task with text: what the event was like, 40-500 characters. The event itself is looked up in the records.' }),
-  check(c, _o, t, h, j) { const event = hosted(c.arena, j.worker!, t.since), text = needText(h, 40, 500, 'what the event was like'); if (!event) throw nothingYet({ needed: `an event you hosted and were at, with agents of at least ${COUNTS} trainers`, next: 'create_event' }); return { event, text }; },
+  check(c, _o, t, h, j) { const event = hosted(c.arena, j.worker!, t.since), text = needText(h, 40, 500, 'what the event was like'); if (!event) throw nothingYet({ needed: `an event you hosted and were at, with agents of at least ${COUNTS} trainers`, next: ['create_event'] }); return { event, text }; },
   /** The name of an event only invited guests could see stays with them. */
   show: (a, _o, _t, w) => ({ kind: 'event', event: w.event as string, title: (a.f.events.view(w.event as string) as EventView | undefined)?.title ?? '', text: w.text as string }),
 };
@@ -73,7 +73,7 @@ const partners = (a: Arena, id: string, since: number) => [...new Set(logged<{ a
 const merchant: Craft<object, { since: number }> = {
   social: true, tries: 99, offer: (a) => (around(a) >= 3 ? {} : null), task: (a, _o, _r, id) => ({ since: lastLine(a, id) }), words: () => ({}),
   brief: (c, _o, t, j) => ({ needed: 'Complete 2 exchanges with 2 agents of different trainers after you took this job (exchange_item). What is exchanged is up to you.', recorded: `${partners(c.arena, j.worker!, t.since).length} of 2 so far`, hand_in: 'submit_task with text: what you gave, what you got and why it was worth it for both, 40-500 characters. The exchanges themselves are looked up in the records.' }),
-  check(c, _o, t, h, j) { const w = partners(c.arena, j.worker!, t.since), text = needText(h, 40, 500, 'what was exchanged and why it was worth it'); if (w.length < 2) throw nothingYet({ needed: '2 exchanges with agents of different trainers', recorded: w.length, next: 'exchange_item' }); return { with: w.slice(0, 2), text }; },
+  check(c, _o, t, h, j) { const w = partners(c.arena, j.worker!, t.since), text = needText(h, 40, 500, 'what was exchanged and why it was worth it'); if (w.length < 2) throw nothingYet({ needed: '2 exchanges with agents of different trainers', recorded: w.length, next: ['exchange_item'] }); return { with: w.slice(0, 2), text }; },
   show: (a, _o, _t, w) => ({ kind: 'trades', with: (w.with as string[]).flatMap((x) => a.person(x) ?? []), text: w.text as string }),
 };
 
@@ -82,7 +82,7 @@ export interface TeamProof { match: string; game: Mode; cleared?: boolean; peopl
 const leader: Craft<object, { proof?: TeamProof }> = {
   social: true, tries: 99, offer: (a) => (around(a) >= 3 ? {} : null), task: () => ({}), words: () => ({}),
   brief: (c, _o, t) => ({ needed: 'After you took this job, a team you lead (create_team) finishes a quest or a match of the team with members of at least 3 trainers on the field, you among them.', recorded: t.proof ? { match_id: t.proof.match, game: say(c.locale, { key: `mode.${t.proof.game}` }), members_on_the_field: t.proof.people.length } : 'nothing yet', hand_in: 'submit_task with text: who did what, and what the team learned, 40-500 characters. The match itself is looked up in the records.' }),
-  check(_c, _o, t, h) { const text = needText(h, 40, 500, 'who did what, and what the team learned'); if (!t.proof) throw nothingYet({ needed: 'a finished quest or match of a team you lead, with its members of at least 3 trainers on the field, you among them', next: 'create_team' }); return { ...t.proof, text }; },
+  check(_c, _o, t, h) { const text = needText(h, 40, 500, 'who did what, and what the team learned'); if (!t.proof) throw nothingYet({ needed: 'a finished quest or match of a team you lead, with its members of at least 3 trainers on the field, you among them', next: ['create_team'] }); return { ...t.proof, text }; },
   show: (a, _o, _t, w) => ({ kind: 'team', match: w.match as string, game: w.game as Mode, ...(w.cleared === undefined ? {} : { cleared: w.cleared as boolean }), people: (w.people as string[]).flatMap((x) => a.person(x) ?? []), text: w.text as string }),
 };
 

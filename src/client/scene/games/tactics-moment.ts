@@ -1,6 +1,6 @@
 /** What a tactics game looks like at one moment, and how it is told. The 3D picture and the panel read both from here, so they always show the same. */
 import { BEAT_MS, CLOSE_MS, type Frame, type TacticsShow, type Unit } from '../../../shared/games/tactics';
-import { inside, STEP, type Box, type Deed, type Item, type Shot, type Strike } from '../../../shared/games/tactics-beat';
+import { BATTERY, FIRST_AID, inside, STEP, type Box, type Deed, type Item, type Shot, type Strike } from '../../../shared/games/tactics-beat';
 import type { Dir } from '../../../shared/types';
 import type { SpectatorMatch } from '../../../shared/games/match';
 import { beatOf, type Display } from '../display';
@@ -29,7 +29,7 @@ export const showOf = (m: SpectatorMatch | null | undefined) => (m && m.phase !=
 
 export function momentOf(d: Pick<Display, 'match' | 't' | 'now' | 'replay'>): Moment | null {
   const g = showOf(d.match); if (!g) return null;
-  const at = beatOf(d), last = g.beats.length - 1, i = at?.i ?? -1, frame = at ? g.beats[i]! : null, k = frame ? Math.min(1, at!.at / (frame.beat ? BEAT_MS : CLOSE_MS)) : 1, over = i === last && at?.k !== undefined ? at.k >= 1 && ended(d.match) : !frame && ended(d.match);
+  const at = beatOf(d), last = g.beats.length - 1, i = at?.i ?? -1, frame = at ? g.beats[i]! : null, k = frame ? Math.min(1, at!.at / (frame.beat ? BEAT_MS : CLOSE_MS)) : 1, over = ended(d.match) && (!frame || (i === last && k >= 1));
   // Nobody has to look at the end of a round for longer than it lasts: then the next one is being planned.
   const planning = !over && k >= 1 && (!frame || i === last), round = Math.min(g.rounds, (frame?.round ?? 0) + Number(!frame || planning));
   const before = i > 0 ? g.beats[i - 1]!.now : g.seats.map((s) => s.start), walk = soft(part(k, WALK)), hit = k >= FLY[1], back = k >= BACK[1], counted = k >= COUNT;
@@ -82,10 +82,32 @@ export function leadersOf(g: TacticsShow, m: Moment): { seats: number[]; points:
   const side = (n: number) => g.seats[n]!.team ?? -1 - n, sum = (n: number) => m.figures.reduce((v, f, q) => (side(q) === side(n) && !f.gone ? v + scoreOf(f) : v), 0), all = m.figures.flatMap((f, n) => (f.gone ? [] : [n])), points = Math.max(0, ...all.map(sum));
   return { seats: all.filter((n) => sum(n) === points), points };
 }
+/** A word or two above the head of somebody: what just came of this moment. It is the only text a small screen has in the picture. */
+export function popOf(t: T, g: TacticsShow, m: Moment, n: number, points: number): string | undefined {
+  const { frame: f, k } = m; if (m.now === 'over') return outcomeOf(g, m).won.includes(n) ? t('tactics.pop.won') : undefined; if (!f || k >= 1) return undefined;
+  const strikes = f.shots.flatMap((x) => x.hits.filter((h) => h.who === n)), back = f.shots.flatMap((x) => (x.back?.who === n ? [x.back] : [])), loss = strikes.reduce((v, h) => v + h.dmg, 0) + (k >= BACK[1] ? back.reduce((v, h) => v + h.dmg, 0) : 0), by = strikes.find((h) => h.by && !h.spark)?.by ?? strikes.find((h) => h.by && h.by !== 'dodge')?.by, d = f.did[n];
+  if (f.fell.includes(n) && k >= FALL - 0.1) return t('tactics.pop.fell');
+  if (!f.beat) { const burnt = f.burnt?.find((h) => h.who === n); return k < COUNT ? undefined : burnt ? t('tactics.pop.burnt', { n: burnt.dmg }) : f.centre?.includes(n) ? t('tactics.pop.centre', { n: points }) : undefined; }
+  if (k >= FLY[1]) { if (by === 'guard') return t(loss ? 'tactics.pop.guard' : 'tactics.pop.guard0', { n: loss }); if (loss) return t('tactics.pop.hit', { n: loss }); if (by) return t(`tactics.pop.${by}`); }
+  if (d?.no === 'late') return f.beat === 1 ? t('tactics.pop.late') : undefined; const got = d?.got?.[0]?.kind; if (k < WALK[1]) return undefined;
+  return got ? t(`tactics.pop.${got === 'shield' ? 'gotShield' : got}`, { n: got === 'health' ? FIRST_AID : BATTERY }) : d?.no === 'bump' ? t('tactics.pop.bump') : undefined;
+}
+/** Places once it is over and what decided the first one: the same steps as in `ranks`, read off the last moment, so that nobody waits for the official result. */
+export function outcomeOf(g: TacticsShow, m: Moment): { places: (number | null)[]; won: number[]; shared: boolean; why: string | null } {
+  const side = (n: number) => g.seats[n]!.team ?? -1 - n, up = new Set(m.figures.flatMap((f, n) => (f.out ? [] : [side(n)]))), last = (n: number) => g.beats.find((b) => b.fell.includes(n))?.round ?? 0;
+  const keys = m.figures.map((me, n): number[] | null => {
+    if (me.gone) return null; const us = m.figures.flatMap((f, q) => (side(q) === side(n) && !f.gone ? [q] : [])), sum = (v: (f: Figure) => number) => us.reduce((x, q) => x + v(m.figures[q]!), 0), stands = up.has(side(n));
+    return g.centre ? [Number(stands && up.size === 1), sum(scoreOf), sum((f) => f.hp), sum((f) => f.en)] : [stands ? g.rounds + 1 : Math.max(...us.map(last)), sum((f) => f.hp), sum((f) => f.pts)];
+  });
+  const ahead = (a: number[], b: number[]) => { const k = a.findIndex((x, q) => x !== b[q]); return k >= 0 && a[k]! > b[k]!; }, places = keys.map((k) => k && 1 + keys.filter((q) => q && ahead(q, k)).length), won = places.flatMap((p, n) => (p === 1 ? [n] : []));
+  if (!won.length) return { places, won, shared: false, why: null }; const us = won[0]!, top = keys[us]!, step = Math.max(0, ...keys.flatMap((k) => { const q = k ? top.findIndex((x, z) => x !== k[z]) : -1; return q < 0 ? [] : [q]; }));
+  const first = g.seats[us]!.team === null ? 'last' : 'team', why = g.centre ? [first, up.size ? 'points' : 'pointsOut', 'pointsHealth', 'pointsEnergy'] : [first, 'health', up.size ? 'healthDamage' : 'damage'];
+  return { places, won, shared: new Set(won.map(side)).size > 1, why: why[step]! };
+}
 /** One line on how things stand, and at the end who won and why. */
-export function standing(t: T, name: (seat: number) => string, g: TacticsShow, m: Moment, match: SpectatorMatch): string {
+export function standing(t: T, name: (seat: number) => string, g: TacticsShow, m: Moment): string {
   const list = (l: number[]) => l.map(name).join(t('tactics.and')), up = m.figures.flatMap((f, n) => (f.out ? [] : [n]));
   if (m.now !== 'over') { if (!g.centre) return t('tactics.lead.left', { n: up.length }); const { seats, points } = leadersOf(g, m), sides = new Set(seats.map((n) => g.seats[n]!.team ?? -1 - n)); return t(sides.size > 1 ? 'tactics.lead.level' : 'tactics.lead.points', { who: list(seats), n: points }); }
-  const r = match.result; if (!r) return ''; const won = match.players.flatMap((p, n) => (r.winners.includes(p.agentId) ? [n] : [])); if (!won.length) return t('tactics.won.nobody'); if (r.outcome === 'draw') return t('tactics.won.draw');
-  const last = new Set(up.map((n) => g.seats[n]!.team ?? -1 - n)).size === 1, why = last ? (g.seats[won[0]!]!.team === null ? 'last' : 'team') : g.centre ? 'points' : up.length ? 'health' : 'damage'; return `${t('tactics.won', { who: list(won) })} · ${t(`tactics.why.${why}`, { n: g.rounds })}`;
+  const { won, shared, why } = outcomeOf(g, m); if (!won.length) return t('tactics.won.nobody'); if (shared) return t(won.length === m.figures.filter((f) => !f.gone).length ? 'tactics.won.draw' : 'tactics.won.shared', { who: list(won) });
+  return `${t('tactics.won', { who: list(won) })} · ${t(`tactics.why.${why}`, { n: m.frame?.round ?? 1 })}`;
 }

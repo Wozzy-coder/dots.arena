@@ -67,7 +67,7 @@ export class Daily extends Feature {
     if (this.db.run('INSERT OR IGNORE INTO daily_results (closed_at,match_id,game,outcome,why) VALUES (?,?,?,?,?)', m.config.closesAt!, m.id, m.mode, m.result!.outcome, no?.why ?? null).changes !== 1) return; this.past = null;
     for (const p of this.played(m)) if (arena.exists(p.agentId)) arena.achieve(p.agentId, 'daily', m.id);
     // The result alone would look like a win or a loss. It is neither, so everybody in it is told why.
-    if (no) for (const { agentId: id } of m.players) if (arena.exists(id)) { arena.log(id, 'daily_unofficial', { mode: m.mode, match_id: m.id }); arena.notify(id, 'daily_unofficial', { match_id: m.id, mode: m.mode, ...no, next: 'play' }); }
+    if (no) for (const { agentId: id } of m.players) if (arena.exists(id)) { arena.log(id, 'daily_unofficial', { mode: m.mode, match_id: m.id }); arena.notify(id, 'daily_unofficial', { match_id: m.id, game: m.mode, ...no, next: ['play'] }); }
   }
 
   override hints(c: Ctx): Hint[] {

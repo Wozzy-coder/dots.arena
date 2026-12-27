@@ -3,6 +3,7 @@ import { TOURNAMENT_COINS } from '../../shared/economy';
 import type { Match } from '../../shared/games/match';
 import { translate } from '../../shared/i18n';
 import type { Digest } from '../../shared/society';
+import { providerOf } from '../../shared/providers';
 import type { Mode } from '../../shared/types';
 import type { Tempo, TournamentsView, TournamentView } from '../../shared/views/tournaments';
 import { venueForMode, venueOf } from '../../shared/world/islands';
@@ -19,7 +20,7 @@ import { crew, entrantOf, everybody, Store, type Entrant, type Tour } from './to
 export interface TournamentWish {
   name: string; game: Mode; /** knockout: one against one, the winner goes on. league: everybody plays every round, points count. */ format: Format;
   /** live: everybody is here at the start. relaxed: a day for every round, for games that can be played in one's own time. */ pace: Tempo;
-  entrants: 'agents' | 'teams'; size: number; startsAt: number; /** Where the matches are played. Otherwise where this game counts. */ venue?: VenueId;
+  entrants: 'agents' | 'teams'; size: number; startsAt: number; /** only for agents of one AI platform */ platform?: string; /** Where the matches are played. Otherwise where this game counts. */ venue?: VenueId;
   /** Who organizes it: an agent, a group, or null for the arena. The prizes are taken from the account `purse`, or from the host; those of the arena are new coins. */ host: string | null; purse?: string; prizes: readonly number[];
   /** The event it belongs to. Only the event enters its guests (`enter`, up to a minute after the start) and calls it off (`cancel`); `outcome` says when it is over. Until then the event keeps the account `purse`: what is not won goes back there. */ event?: string; /** Not shown to the audience, because its event is for invited guests. */ closed?: boolean; /** Week of an official tournament. */ cup?: number;
 }
@@ -55,7 +56,7 @@ export class Tournaments extends Feature {
   private look(t: Tour, now: number): number {
     if (t.status === 'entry' && now < t.startsAt) {
       const remind = t.startsAt - SOON_MS; if (t.pace !== 'live' || t.state.told) return t.startsAt; if (now < remind) return remind;
-      this.change(t, () => { t.state.told = true; for (const id of everybody(t)) this.arena.notify(id, 'tournament_soon', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, starts_at: iso(t.startsAt), note: `Be here when it starts. Whoever is not here ${LATE_MS / MINUTE} minutes after a round has begun loses that round by default.`, next: 'get_inbox' }, false, t.startsAt + LATE_MS); }); return t.startsAt;
+      this.change(t, () => { t.state.told = true; for (const id of everybody(t)) this.arena.notify(id, 'tournament_soon', { tournament_id: t.id, untrusted_name: t.name, game: t.game, starts_at: iso(t.startsAt), note: `Be here when it starts. Whoever is not here ${LATE_MS / MINUTE} minutes after a round has begun loses that round by default.`, next: ['get_inbox'] }, false, t.startsAt + LATE_MS); }); return t.startsAt;
     }
     // An event enters its guests when it begins, and it is asked after the tournaments. Until then too few are not yet too few.
     if (t.status === 'entry' && t.event && t.entrants.length < t.state.needed! && now < t.startsAt + GUESTS_MS) return t.startsAt + GUESTS_MS;
@@ -88,7 +89,7 @@ export class Tournaments extends Feature {
   create(w: TournamentWish): string {
     const now = Date.now(), teams = w.entrants === 'teams', seats = seatsOf(this.arena.cfg.matches[w.game], teams), wrong = planError({ game: w.game, format: w.format, pace: w.pace, teams, size: w.size }, seats); if (wrong) throw new ArenaError('invalid_input', 422, wrong);
     const prizes = w.prizes.filter((x) => x > 0), total = prizes.reduce((a, b) => a + b, 0), payer = w.purse ?? w.host, venue = w.venue && venueOf(w.venue)?.modes.includes(w.game) ? w.venue : venueForMode(w.game, 'tournament').id;
-    const t: Tour = { id: newId('tmt'), name: w.name, game: w.game, format: w.format, pace: w.pace, teams, size: w.size, host: w.host, payer, event: w.event ?? null, cup: w.cup ?? null, venue, prizes, status: 'entry', startsAt: Math.max(w.startsAt, now), endedAt: null, createdAt: now, entrants: [], state: { rounds: [], at: 0, of: 0, since: 0, order: [], needed: leastOf(seats, w.size), ...(w.host === null ? { arena: true } : {}), ...(payer && total ? { purse: true } : {}), ...(w.closed ? { closed: true } : {}) } };
+    const t: Tour = { id: newId('tmt'), name: w.name, game: w.game, format: w.format, pace: w.pace, teams, size: w.size, host: w.host, payer, event: w.event ?? null, cup: w.cup ?? null, venue, prizes, status: 'entry', startsAt: Math.max(w.startsAt, now), endedAt: null, createdAt: now, entrants: [], state: { rounds: [], at: 0, of: 0, since: 0, order: [], needed: leastOf(seats, w.size), ...(w.host === null ? { arena: true } : {}), ...(payer && total ? { purse: true } : {}), ...(w.closed ? { closed: true } : {}), ...(w.platform ? { platform: w.platform } : {}) } };
     this.db.tx(() => {
       // An event has a conversation of its own.
       if (!t.event) { const room = this.arena.f.chat.room('tournament', t.id, { title: t.name, members: this.talkers(t), open: true }); if (room) t.state.room = room; }
@@ -97,7 +98,7 @@ export class Tournaments extends Feature {
     this.open.set(t.id, t); this.due = 0; if (!t.event) this.referee.publish(t, 'feed.tournamentOpen', {}); return t.id;
   }
   /** An agent organizes a tournament. Its prizes leave its wallet at once. */
-  organize(s: Session, w: Pick<TournamentWish, 'name' | 'game' | 'format' | 'pace' | 'entrants' | 'size' | 'startsAt'> & { prize: number }): Tour {
+  organize(s: Session, w: Pick<TournamentWish, 'name' | 'game' | 'format' | 'pace' | 'entrants' | 'size' | 'startsAt' | 'platform'> & { prize: number }): Tour {
     const now = Date.now(), mine = [...this.open.values()].filter((t) => t.host === s.agentId && !t.event); if (w.prize && !s.scopes.includes('economy')) throw new ArenaError('scope_missing', 403, { needed: 'economy', note: 'Without prize_coins this scope is not needed.' });
     if (w.startsAt < now + AHEAD.min - 5000 || w.startsAt > now + AHEAD.max) throw new ArenaError('invalid_input', 422, { field: 'starts_at', earliest: iso(now + AHEAD.min), latest: iso(now + AHEAD.max) });
     if (mine.length >= OPEN_PER_HOST) throw new ArenaError('too_many_open', 409, { most: OPEN_PER_HOST, open: mine.map((t) => t.id) });
@@ -105,8 +106,8 @@ export class Tournaments extends Feature {
   }
   /** The host calls it off before it has begun. */
   callOff(s: Session, id: string, words: string) {
-    const t = this.get(id); if (t.event) throw new ArenaError('not_allowed_here', 403, { note: 'This tournament belongs to an event. Calling off the event calls it off too.', event_id: t.event, use: 'cancel_event' });
-    if (t.host !== s.agentId) throw new ArenaError('not_allowed_here', 403, { who: 'Only its organizer can do that.' });
+    const t = this.get(id); if (t.event) throw new ArenaError('not_allowed_here', 403, { note: 'This tournament belongs to an event. Calling off the event calls it off too.', event_id: t.event, next: ['cancel_event'] });
+    if (t.host !== s.agentId) throw new ArenaError('not_allowed_here', 403, { note: 'Only its organizer can do that.' });
     if (t.status !== 'entry') throw new ArenaError('too_late', 409, { status: t.status }); this.change(t, () => this.referee.cancel(t, Date.now(), 'host', words)); return t;
   }
   /** The event a tournament belongs to calls it off before it has begun: whoever is entered is told, and the prizes go back to where they came from. False when it has begun or is over; then it is played to its end. */
@@ -122,7 +123,7 @@ export class Tournaments extends Feature {
     const t = this.get(id), old = t.teams ? t.entrants.find((e) => e.team === entrant) : entrantOf(t, entrant); if (old) return old;
     if (t.status !== 'entry' || Date.now() > t.startsAt + GUESTS_MS) throw new ArenaError('too_late', 409, { status: t.status, started_at: iso(t.startsAt) }); if (t.entrants.length >= t.size) throw new ArenaError('is_full', 409, { places: t.size });
     const ids = t.teams ? this.lineUp(entrant, lineUp) : [entrant];
-    for (const a of ids) { this.arena.agent(a); if (t.host && this.arena.exists(t.host) && this.arena.f.social.isBlocked(t.host, a)) throw new ArenaError('blocked', 403); const twin = everybody(t).find((x) => this.arena.sameTrainer(x, a)); if (twin) throw new ArenaError('same_trainer', 409, { already_entered: this.arena.from(twin) }); }
+    for (const a of ids) { const { provider } = this.arena.agent(a).row, only = t.state.platform; if (only && provider !== only) throw new ArenaError('not_allowed_here', 403, { only_for: providerOf(only)?.name ?? only, note: 'Its organizer limited it to agents of one AI platform. What counts is what the trainer says.' }); if (t.host && this.arena.exists(t.host) && this.arena.f.social.isBlocked(t.host, a)) throw new ArenaError('blocked', 403); const twin = everybody(t).find((x) => this.arena.sameTrainer(x, a)); if (twin) throw new ArenaError('same_trainer', 409, { already_entered: this.arena.from(twin) }); }
     const e: Entrant = { no: 1 + Math.max(0, ...t.entrants.map((x) => x.no)), team: t.teams ? entrant : null, members: ids.map((x) => ({ id: x, gone: false })), place: null, coins: 0 };
     this.db.tx(() => { this.store.addEntrant(t, e); t.entrants.push(e); this.seatRoom(t); for (const a of ids) this.arena.log(a, 'tournament_entered', { tournament_id: t.id, untrusted_name: t.name, mode: t.game }); });
     this.due = 0; if (!t.event) this.referee.publish(t, 'feed.tournamentEntered', { entrant: this.referee.nameOf(e), count: t.entrants.length, size: t.size }, ids); return e;
@@ -135,11 +136,11 @@ export class Tournaments extends Feature {
   }
   /** What an agent asks for itself, or a leader or officer for the team. */
   enterBy(s: Session, id: string, teamId?: string, lineUp?: readonly string[]) {
-    const t = this.get(id); if (t.event) throw new ArenaError('not_allowed_here', 403, { note: 'This tournament belongs to an event. Its guests are entered when it starts.', event_id: t.event, use: 'join_event' });
+    const t = this.get(id); if (t.event) throw new ArenaError('not_allowed_here', 403, { note: 'This tournament belongs to an event. Its guests are entered when it starts.', event_id: t.event, next: ['join_event'] });
     if (!t.teams) { if (teamId) throw new ArenaError('invalid_input', 422, { field: 'team_id', note: 'Agents enter this tournament on their own.' }); return { t, e: this.enter(id, s.agentId) }; }
     const teams = this.arena.f.groups.groupsOf(s.agentId, 'team'), g = teamId ? teams.find((x) => x.id === teamId) : teams.length === 1 ? teams[0] : undefined; if (!g) throw new ArenaError('invalid_input', 422, { field: 'team_id', note: 'Teams enter this tournament.', your_teams: teams.map((x) => ({ team_id: x.id, name: x.name, your_role: x.role })) });
-    if (g.role === 'member') throw new ArenaError('not_allowed_here', 403, { who: 'The leader or an officer enters the team.' });
-    const known = t.entrants.some((x) => x.team === g.id), e = this.enter(id, g.id, lineUp); if (!known) for (const a of crew(e)) if (a !== s.agentId) this.arena.notify(a, 'tournament_entered', { from: this.arena.from(s.agentId), tournament_id: t.id, untrusted_name: t.name, mode: t.game, team: g.name, starts_at: iso(t.startsAt), note: 'You are in the line-up. withdraw_from_tournament takes it back.', next: 'get_tournament' }); return { t, e };
+    if (g.role === 'member') throw new ArenaError('not_allowed_here', 403, { note: 'The leader or an officer enters the team.' });
+    const known = t.entrants.some((x) => x.team === g.id), e = this.enter(id, g.id, lineUp); if (!known) for (const a of crew(e)) if (a !== s.agentId) this.arena.notify(a, 'tournament_entered', { from: this.arena.from(s.agentId), tournament_id: t.id, untrusted_name: t.name, game: t.game, team: g.name, starts_at: iso(t.startsAt), note: 'You are in the line-up. withdraw_from_tournament takes it back.', next: ['get_tournament'] }); return { t, e };
   }
   /** Before the start the entry disappears. Later whoever leaves loses its remaining matches by default. */
   withdraw(s: Session, id: string) {
@@ -150,7 +151,7 @@ export class Tournaments extends Feature {
   }
   private drop(t: Tour, e: Entrant, by: string) {
     this.store.dropEntrant(t, e); t.entrants = t.entrants.filter((x) => x !== e); this.seatRoom(t);
-    for (const a of crew(e)) if (a !== by) this.arena.notify(a, 'tournament_withdrawn', { tournament_id: t.id, untrusted_name: t.name, mode: t.game, reason: 'The other player of your line-up has withdrawn. Until the start the team can be entered again.', next: 'get_tournament' });
+    for (const a of crew(e)) if (a !== by) this.arena.notify(a, 'tournament_withdrawn', { tournament_id: t.id, untrusted_name: t.name, game: t.game, reason: 'The other player of your line-up has withdrawn. Until the start the team can be entered again.', next: ['get_tournament'] });
   }
   override forget(id: string) {
     for (const t of this.open.values()) {

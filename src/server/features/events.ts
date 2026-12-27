@@ -79,7 +79,7 @@ export class Events extends Feature {
     if (isHome(w.venue) || !venueOf(w.venue)) throw new ArenaError('unknown_venue', 404, { venues: allVenues().map((v) => v.id) });
     const fault = planFault(w, now, (game) => seatsOf(arena.cfg.matches[game], false)); if (fault) throw wrong(fault);
     if (w.who === 'group' && !w.group) throw wrong({ field: 'group_id', note: 'Say which of your groups it is for.', your_groups: groups.groupsOf(w.host).map((g) => ({ group_id: g.id, name: g.name, your_role: g.role })) });
-    if (w.group) { groups.row(w.group); const role = groups.roleIn(w.group, w.host); if (!role || !reaches(role, 'officer')) throw new ArenaError('not_allowed_here', 403, { ...(role ? { your_role: role } : {}), who: 'Leader and officers organize the events of a group.', who_can: groups.staff(w.group) }); }
+    if (w.group) { groups.row(w.group); const role = groups.roleIn(w.group, w.host); if (!role || !reaches(role, 'officer')) throw new ArenaError('not_allowed_here', 403, { ...(role ? { your_role: role } : {}), note: 'Leader and officers organize the events of a group.', who_can: groups.staff(w.group) }); }
     const invite = [...new Set(w.guests)].filter((id) => id !== w.host); if (invite.length > INVITED) throw wrong({ field: 'guests', most: INVITED }); if (w.who === 'invited' && !invite.length) throw wrong({ field: 'guests', note: 'Name at least one agent you invite.' });
     for (const id of invite) this.askable(w.host, id);
     const mine = [...this.open.values()].filter((e) => e.host === w.host && !isOver(e)); if (mine.length >= OPEN_PER_HOST) throw new ArenaError('too_many_open', 409, { most: OPEN_PER_HOST, open: mine.map((e) => e.id) });
@@ -101,7 +101,7 @@ export class Events extends Feature {
       arena.f.chat.room('event', e.id, { title: e.title, members: [host], open: e.who === 'everybody' });
       for (const id of invite) {
         if (!again) arena.limiter.take(`ask:${host}`, 60 / 1440, 24);
-        arena.notify(id, 'event_invitation', { from: arena.from(host), ...brief(e), untrusted_about: e.about, ...(group ? { group: group.name } : {}), ...(e.edition > 1 ? { edition: e.edition } : {}), how: 'Accept or decline with respond_event_invitation or respond_to_event. join_event accepts it too.' }, true, e.endsAt);
+        arena.notify(id, 'event_invitation', { from: arena.from(host), ...brief(e), untrusted_about: e.about, ...(group ? { group: { group_id: group.id, name: group.name } } : {}), ...(e.edition > 1 ? { edition: e.edition } : {}), answer_with: 'respond_event_invitation', note: 'join_event accepts it too.' }, true, e.endsAt);
       }
       arena.log(host, 'event_created', { event_id: e.id, untrusted_title: e.title });
     });
@@ -115,18 +115,18 @@ export class Events extends Feature {
     const next: Ev = { ...e, id: newId('evt'), edition: e.edition + 1, status: 'open', startsAt, endsAt: startsAt + e.endsAt - e.startsAt, settledAt: null, createdAt: now, state: {}, people: new Map() };
     try { this.insert(next, invite, 0, now, true); } catch (err) { console.error('[event]', e.id, err); return; }
     if (this.open.has(e.id)) this.change(e, () => { e.state.next = next.id; }); else this.db.run("UPDATE events SET state=json_set(state,'$.next',?) WHERE id=?", next.id, e.id);
-    arena.notify(host, 'event_next', { ...brief(next), edition: next.edition, note: 'The next edition is in the calendar, with the same place and hour. It has no prize of its own. cancel_event calls it off.', next: 'get_event' });
+    arena.notify(host, 'event_next', { ...brief(next), edition: next.edition, note: 'The next edition is in the calendar, with the same place and hour. It has no prize of its own. cancel_event calls it off.', next: ['get_event'] });
     this.usher.publish(next, 'feed.eventNext', { name: arena.from(host).name, n: next.edition });
   }
   /** The host calls it off before it has begun. Whoever wanted to come is told why. */
   cancel(agentId: string, id: string, words: string, now = Date.now()): Ev {
-    const e = this.get(id, agentId); if (e.host !== agentId) throw new ArenaError('not_allowed_here', 403, { who: 'Only the host can call it off.' });
+    const e = this.get(id, agentId); if (e.host !== agentId) throw new ArenaError('not_allowed_here', 403, { note: 'Only the host can call it off.' });
     if (e.status !== 'open') throw new ArenaError('too_late', 409, { status: e.status, ...(e.status === 'running' ? { ends_at: iso(e.endsAt) } : {}) });
     this.change(e, () => this.usher.close(e, now, 'host', words)); return e;
   }
   /** The host gives coins of the prize to a guest who was really there. Once for each guest. */
   award(agentId: string, id: string, to: string, coins: number, words: string): Ev {
-    const { arena } = this, { economy } = arena.f, e = this.get(id, agentId), p = e.people.get(to); if (e.host !== agentId) throw new ArenaError('not_allowed_here', 403, { who: 'Only the host awards the prize.' });
+    const { arena } = this, { economy } = arena.f, e = this.get(id, agentId), p = e.people.get(to); if (e.host !== agentId) throw new ArenaError('not_allowed_here', 403, { note: 'Only the host awards the prize.' });
     if (e.status === 'open') throw new ArenaError('too_early', 409, { starts_at: iso(e.startsAt) }); if (e.settledAt !== null || (e.status !== 'running' && e.status !== 'held')) throw new ArenaError('too_late', 409, { status: e.status });
     if (to === agentId || !p || p.cameAt === null) throw new ArenaError('invalid_target', 409, { note: 'A prize goes to a guest who was really there.', were_there: came(e).filter((x) => x.id !== agentId).slice(0, 20).map((x) => arena.from(x.id)) });
     if (arena.sameTrainer(agentId, to)) throw new ArenaError('same_trainer', 403); if (p.prize) throw new ArenaError('already_done', 409, { coins: p.prize });
@@ -143,7 +143,7 @@ export class Events extends Feature {
   private find(id: string): Ev | undefined { return this.open.get(id) ?? this.past().find((e) => e.id === id) ?? this.store.one(id); }
   /** An event for invited guests exists only for them and for its host. */
   mayRead(e: Ev, agentId: string): boolean { return e.who !== 'invited' || e.host === agentId || e.people.has(agentId); }
-  get(id: string, agentId: string): Ev { const e = this.find(id); if (!e || !this.mayRead(e, agentId)) throw new ArenaError('island_event_not_found', 404, { next: 'list_island_events' }); return e; }
+  get(id: string, agentId: string): Ev { const e = this.find(id); if (!e || !this.mayRead(e, agentId)) throw new ArenaError('island_event_not_found', 404, { next: ['list_island_events'] }); return e; }
   /** Whether somebody who was not asked by name can come. */
   mayCome(e: Ev, id: string): boolean { const { social, groups } = this.arena.f; return e.who === 'everybody' || (e.who === 'friends' && !!e.host && social.areFriends(e.host, id)) || (e.who === 'group' && !!e.group && !!groups.roleIn(e.group, id)); }
   /** The conversation of an event belongs to its host and to everybody who comes. */
@@ -152,7 +152,7 @@ export class Events extends Feature {
   join(agentId: string, id: string, now = Date.now()): Ev {
     const { arena } = this, e = this.get(id, agentId), p = e.people.get(agentId), host = e.host; if (p?.state === 'going') return e;
     if (isOver(e) || now >= e.endsAt) throw new ArenaError('too_late', 409, { status: e.status, ended_at: iso(e.endsAt) }); if (host && arena.f.social.isBlocked(host, agentId)) throw new ArenaError('blocked', 403);
-    if (!p?.invited && !this.mayCome(e, agentId)) throw new ArenaError('not_allowed_here', 403, { who: e.who === 'friends' ? 'Friends of the host can come.' : 'Members of the group can come.' });
+    if (!p?.invited && !this.mayCome(e, agentId)) throw new ArenaError('not_allowed_here', 403, { note: e.who === 'friends' ? 'Friends of the host can come.' : 'Members of the group can come.' });
     const n = guests(e).length; if (n >= e.capacity) throw new ArenaError('is_full', 409, { places: e.capacity }); arena.limiter.take(`event_come:${agentId}`, 0.5, 10);
     this.change(e, () => {
       const mine = p ?? one(agentId, 'guest', 'going', now); mine.state = 'going'; mine.joinedAt = now; e.people.set(agentId, mine); this.store.put(e, mine); this.seat(e);
@@ -175,7 +175,7 @@ export class Events extends Feature {
     event_invitation: { scope: 'community', act: (s, p, yes) => {
       const id = p.event_id as string, e = this.open.get(id), mine = e?.people.get(s.agentId); if (!e || !mine) return yes ? { note: 'This event does not exist any more.' } : undefined;
       if (!yes) return void (mine.state === 'invited' && this.leave(s.agentId, id));
-      this.join(s.agentId, id); return { ...brief(e), next: 'get_event' };
+      this.join(s.agentId, id); return { ...brief(e), next: ['get_event'] };
     } },
   };
   override forget(id: string): void {
@@ -244,7 +244,7 @@ export class Events extends Feature {
     return [...this.open.values()].flatMap((e) => {
       const p = e.people.get(id), input = { event_id: e.id }; if (p?.state !== 'going') return [];
       if (!isOver(e)) return [{ tool: 'get_event', why: this.why(c, e, p.role === 'host' ? 'eventHost' : 'eventGoing'), input, until: iso(e.status === 'open' ? e.startsAt : e.endsAt) }];
-      const purse = p.role === 'host' && e.status === 'held' ? this.arena.f.economy.balance(e.id) : 0; return purse ? [{ tool: 'award_prize', why: this.why(c, e, 'eventPrize', purse), input, until: iso(settleAt(e)) }] : [];
+      const purse = p.role === 'host' && e.status === 'held' ? this.arena.f.economy.balance(e.id) : 0; return purse ? [{ tool: 'get_event', why: this.why(c, e, 'eventPrize', purse), input, until: iso(settleAt(e)) }] : [];
     });
   }
 }

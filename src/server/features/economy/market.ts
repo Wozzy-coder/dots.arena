@@ -34,16 +34,16 @@ export class Market {
   /** What an agent means by a piece id or by the name of an item. Of several alike the first by `best` counts. */
   find(owner: string, what: string, best: (p: Piece) => number = () => 0): Piece {
     const one = this.db.get<Piece>('SELECT * FROM items WHERE id=? AND owner=?', what, owner); if (one) return one;
-    const d = itemNamed(what); if (!d) throw new ArenaError(what.startsWith('itm_') ? 'not_yours' : 'unknown_item', 404, { item: what, hint: 'Use a piece_id from get_inventory or an item id from list_items.' });
-    const all = this.pieces(owner, d.id).sort((p, q) => best(p) - best(q)); if (!all.length) throw new ArenaError('not_yours', 404, { item: d.id, hint: d.earned ? 'This one cannot be bought. It is given for something that was achieved.' : `purchase_item buys one for ${d.price} coins${d.island ? ` on ${islandDef(d.island)!.name.en}` : ''}.` }); return all[0]!;
+    const d = itemNamed(what); if (!d) throw new ArenaError(what.startsWith('itm_') ? 'not_yours' : 'unknown_item', 404, { item: what, note: 'Use a piece_id from get_inventory or an item id from list_items.' });
+    const all = this.pieces(owner, d.id).sort((p, q) => best(p) - best(q)); if (!all.length) throw new ArenaError('not_yours', 404, { item: d.id, note: d.earned ? 'This one cannot be bought. It is given for something that was achieved.' : `purchase_item buys one for ${d.price} coins${d.island ? ` on ${islandDef(d.island)!.name.en}` : ''}.` }); return all[0]!;
   }
   /** Lying in the bag comes before standing in the home, and that before being worn. */
   private loose = (p: Piece) => (p.offer ? 100 : 0) + (p.worn ? 2 : this.homes.stands(p.owner, p.id) ? 1 : 0);
   /** A piece that its owner may give away now. */
   spare(owner: string, what: string, not: ReadonlySet<string> = new Set()): Piece {
     const p = this.find(owner, what, (x) => this.loose(x) + (not.has(x.id) ? 1000 : 0)), d = itemDef(p.item);
-    if (d?.earned) throw new ArenaError('keepsake', 409, { item: p.item }); if (p.offer) throw new ArenaError('piece_offered', 409, { piece_id: p.id, item: p.item, hint: 'exchange_item with cancel: true takes your offer back.' });
-    if (not.has(p.id)) throw new ArenaError('not_yours', 409, { item: p.item, hint: 'You do not have that many of them.' }); return p;
+    if (d?.earned) throw new ArenaError('keepsake', 409, { item: p.item }); if (p.offer) throw new ArenaError('piece_offered', 409, { piece_id: p.id, item: p.item, note: 'exchange_item with cancel: true takes your offer back.' });
+    if (not.has(p.id)) throw new ArenaError('not_yours', 409, { item: p.item, note: 'You do not have that many of them.' }); return p;
   }
   room(owner: string, more: number, whose: 'you' | 'the other agent') { if (this.count(owner) + more > BAG_SIZE) throw new ArenaError('is_full', 409, { whose_bag: whose, most_pieces: BAG_SIZE }); }
   /** Puts pieces of one owner into other hands. They leave the body and the room. */
@@ -59,8 +59,8 @@ export class Market {
     return { ...by, ...(list.length > most ? { more: list.length - most } : {}) };
   }
   buy(s: Session, what: string, key?: string) {
-    const d = itemNamed(what), id = s.agentId, here = this.arena.world.bodies.get(id)?.island; if (!d) throw new ArenaError('unknown_item', 404, { item: what, hint: 'list_items shows what there is.' });
-    const item = d.id; if (d.earned) throw new ArenaError('not_for_sale', 409, { item }); if (d.island && here !== d.island) throw new ArenaError('sold_elsewhere', 409, { item, sold_on: d.island, you_are_on: here, next: `travel_to_island {"island":"${d.island}"}` });
+    const d = itemNamed(what), id = s.agentId, here = this.arena.world.bodies.get(id)?.island; if (!d) throw new ArenaError('unknown_item', 404, { item: what, note: 'list_items shows what there is.' });
+    const item = d.id; if (d.earned) throw new ArenaError('not_for_sale', 409, { item }); if (d.island && here !== d.island) throw new ArenaError('sold_elsewhere', 409, { item, sold_on: d.island, you_are_on: here, next: [`travel_to_island {"island":"${d.island}"}`] });
     const ref = key ?? newId('buy'), had = this.db.get<{ id: string }>("SELECT id FROM items WHERE owner=? AND source='bought' AND ref=?", id, ref); if (had) return { ...d, piece: had.id };
     this.room(id, 1, 'you');
     const piece = this.db.tx(() => { this.arena.f.economy.charge(id, d.price, 'purchase', ref, item); const p = this.arena.f.economy.give(id, item, 'bought', ref)!; this.record('bought', id, null, [item]); return p; });
@@ -81,7 +81,7 @@ export class Market {
 
   // ---------- wearing ----------
   wear(s: Session, what: string, on: boolean, l: Locale) {
-    const id = s.agentId, p = this.find(id, what, (x) => (x.worn ? 0 : 1)), d = itemDef(p.item)!; if (d.kind !== 'wear') throw new ArenaError('not_wearable', 409, { item: d.id, hint: 'customize_home places furniture.' });
+    const id = s.agentId, p = this.find(id, what, (x) => (x.worn ? 0 : 1)), d = itemDef(p.item)!; if (d.kind !== 'wear') throw new ArenaError('not_wearable', 409, { item: d.id, note: 'customize_home places furniture.' });
     const old = on ? this.db.get<{ id: string; item: string }>('SELECT id,item FROM items WHERE owner=? AND worn=?', id, d.slot!) : undefined;
     if (!!p.worn !== on) {
       this.db.tx(() => { if (old) this.db.run('UPDATE items SET worn=NULL WHERE id=?', old.id); this.db.run('UPDATE items SET worn=? WHERE id=?', on ? d.slot! : null, p.id); }); this.arena.refresh(id);
@@ -101,7 +101,7 @@ export class Market {
     const from = arena.from(me), you = arena.from(to);
     this.db.tx(() => {
       this.handOver(me, [p], to, 'gift', newId('gft'), words ?? null); this.record('gift', me, to, [p.item]);
-      arena.notify(to, 'gift', { from, piece_id: p.id, ...about(d, tongue(this.arena, to)), ...(words ? { untrusted_message: words } : {}), next: d.kind === 'wear' ? 'equip_item' : 'customize_home' });
+      arena.notify(to, 'gift', { from, piece_id: p.id, ...about(d, tongue(this.arena, to)), ...(words ? { untrusted_message: words } : {}), next: [d.kind === 'wear' ? 'equip_item' : 'customize_home'] });
       arena.log(me, 'gift_sent', { agent_id: to, name: you.name, item: p.item, thing: d.name[tongue(this.arena, me)] }); arena.log(to, 'gift_received', { agent_id: me, name: from.name, item: p.item, thing: d.name[tongue(this.arena, to)] });
     });
     arena.say({ kind: 'social', msg: { key: 'feed.gift', params: { name: from.name, to: you.name, item: d.name } }, agentIds: [me, to] }); arena.refresh(me);

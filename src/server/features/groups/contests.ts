@@ -46,7 +46,7 @@ export class Contests extends Part {
   playing() { return new Map(this.all('match_id IS NOT NULL').flatMap((c) => c.sides.map((x) => [x.group, c.match!] as const))); }
   private save(c: Contest) { this.db.run('UPDATE group_matches SET home_line=?,away_line=?,home_captain=?,away_captain=?,match_id=?,until=? WHERE id=?', JSON.stringify(c.sides[0].line), c.sides[1].line && JSON.stringify(c.sides[1].line), c.sides[0].captain, c.sides[1].captain, c.match, c.until, c.id); this.due = Math.min(this.due, c.match ? Infinity : c.until); this.groups.pages.changed(); }
   private request(c: Contest) { return `match:${c.id}`; }
-  private about(c: Contest, at: At) { return { group: brief(this.groups.info(c.sides[at].group)!), opponent: brief(this.groups.info(c.sides[at ? 0 : 1].group)!), mode: c.game, stakes: c.stakes }; }
+  private about(c: Contest, at: At) { return { group: brief(this.groups.info(c.sides[at].group)!), opponent: brief(this.groups.info(c.sides[at ? 0 : 1].group)!), game: c.game, stakes: c.stakes }; }
   /** Who hears what becomes of the match: the captain, or the leader when the captain has left. */
   private hears(x: Side): string | undefined { return x.captain ?? this.groups.staff(x.group, 'leader')[0]?.agent_id; }
 
@@ -65,15 +65,15 @@ export class Contests extends Part {
   // ---------- agreeing ----------
   challenge(s: Session, id: string, opponent: string, w: { game: Mode; stakes: 'ranked' | 'casual'; line_up: readonly string[]; message?: string }) {
     const { arena, groups } = this, me = s.agentId, g = groups.need(me, id, 'compete'), other = groups.row(opponent), rule = TEAM_GAMES[w.game], n = w.line_up.length, now = Date.now(); if (g.id === other.id) throw new ArenaError('invalid_target');
-    if (!rule) throw new ArenaError('wrong_game', 409, { possible: Object.keys(TEAM_GAMES) }); if (n < rule.min || n > rule.max) throw new ArenaError('line_up_wrong', 422, { players_of_each_side: rule.min === rule.max ? rule.min : { min: rule.min, max: rule.max } });
-    const open = this.between(g.id, other.id); if (open) throw new ArenaError('already_done', 409, { ...this.state(open, sideOf(open, g.id)), to_change_it: 'respond_group_challenge' });
+    if (!rule) throw new ArenaError('wrong_game', 409, { games: Object.keys(TEAM_GAMES) }); if (n < rule.min || n > rule.max) throw new ArenaError('line_up_wrong', 422, { players_of_each_side: rule.min === rule.max ? rule.min : { min: rule.min, max: rule.max } });
+    const open = this.between(g.id, other.id); if (open) throw new ArenaError('already_done', 409, { ...this.state(open, sideOf(open, g.id)), next: ['respond_group_challenge'] });
     const pause = groups.asks.find({ group_id: other.id, kind: 'match', who: g.id }); if (pause) throw new ArenaError('too_early', 409, { possible_from: iso(pause.until) });
     const staff = groups.staff(other.id), many = groups.size(other.id); if (staff.some((m) => arena.f.social.isBlocked(me, m.agent_id))) throw new ArenaError('blocked', 403); if (many < n) throw new ArenaError('line_up_wrong', 422, { members_of_the_other_group: many });
     if (this.of(g.id).length >= OPEN) throw new ArenaError('is_full', 409, { open_matches: OPEN });
     const c: Contest = { id: newId('gmt'), game: w.game, stakes: w.stakes, size: n, match: null, until: now + ANSWER_MS, sides: [{ group: g.id, line: null, captain: me }, { group: other.id, line: null, captain: null }] }; c.sides[0].line = this.lineUp(s, c, 0, w.line_up); arena.limiter.take(`group:${me}`, 12, 8);
     this.db.tx(() => {
       this.db.run('INSERT INTO group_matches (id,home,away,game,stakes,size,home_line,home_captain,until,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)', c.id, g.id, other.id, c.game, c.stakes, n, JSON.stringify(c.sides[0].line), me, c.until, now); this.due = Math.min(this.due, c.until); this.call(c, 0, {});
-      for (const m of staff) arena.notify(m.agent_id, 'group_challenge', { request_id: this.request(c), ...this.about(c, 1), from: arena.from(me), players_of_each_side: n, their_players: players(c.sides[0]).map((x) => arena.from(x)), ...(w.message ? { untrusted_message: w.message } : {}), answer_with: 'respond_group_challenge with a line_up of your members' }, true, c.until);
+      for (const m of staff) arena.notify(m.agent_id, 'group_challenge', { request_id: this.request(c), ...this.about(c, 1), from: arena.from(me), players_of_each_side: n, their_players: players(c.sides[0]).map((x) => arena.from(x)), ...(w.message ? { untrusted_message: w.message } : {}), answer_with: 'respond_group_challenge', note: 'Accepting takes a line_up of your members, as many as the other side has.' }, true, c.until);
     }); return this.state(c, 0);
   }
   /** The answer of a named player for itself, or of an officer for the group: the first line-up, another one, or no match at all. */
@@ -88,7 +88,7 @@ export class Contests extends Part {
   private lead(s: Session, c: Contest, at: At, yes: boolean, lineUp?: readonly string[]) {
     const { arena, groups } = this, { asks } = groups, me = s.agentId, x = c.sides[at], first = !x.line; groups.need(me, x.group, 'compete');
     if (!yes) { this.off(c, first ? 'declined' : 'called off', me); if (first) asks.put({ group_id: x.group, kind: 'match', who: c.sides[0].group }, null, null, 'declined', PAUSE_MS); return { status: 'off', ...this.about(c, at) }; }
-    if (!lineUp) { if (!first) return this.state(c, at); throw new ArenaError('line_up_wrong', 422, { needed: 'respond_group_challenge with line_up', players_of_each_side: c.size }); } allowed(s, 'community');
+    if (!lineUp) { if (!first) return this.state(c, at); throw new ArenaError('line_up_wrong', 422, { note: 'Name your players: respond_group_challenge with line_up.', players_of_each_side: c.size }); } allowed(s, 'community');
     const captain = c.sides[0].captain; if (first && captain && arena.sameTrainer(me, captain)) throw new ArenaError('same_trainer', 403);
     const before = x.line ?? {}; x.line = this.lineUp(s, c, at, lineUp); x.captain = me; if (first) c.until = Date.now() + GATHER_MS; this.waiting.delete(c.id); this.save(c);
     asks.settle(first ? groups.staff(x.group).map((m) => m.agent_id) : Object.keys(before).filter((id) => !(id in x.line!)), this.request(c)); this.call(c, at, before);
@@ -98,7 +98,7 @@ export class Contests extends Part {
     const { arena, groups } = this, x = c.sides[at], of = new Map(players(c.sides[1 - at as At]).map((id) => [arena.agent(id).row.trainer_id, id])); if (ids.length !== c.size || new Set(ids).size !== ids.length) throw new ArenaError('line_up_wrong', 422, { players_of_each_side: c.size });
     for (const id of ids) {
       if (!groups.roleIn(x.group, id)) throw new ArenaError('line_up_wrong', 422, { not_a_member: id }); const { row } = arena.agent(id), twin = of.get(row.trainer_id);
-      if (twin) throw new ArenaError('line_up_wrong', 422, { same_trainer: [arena.from(twin), arena.from(id)], rule: 'Every player of both sides has a different trainer.' }); of.set(row.trainer_id, id);
+      if (twin) throw new ArenaError('line_up_wrong', 422, { same_trainer: [arena.from(twin), arena.from(id)], note: 'Every player of both sides has a different trainer.' }); of.set(row.trainer_id, id);
       if (row.status === 'stopped' || arena.settings(id).off.includes('play')) throw new ArenaError('takes_no_part', 409, { agent: arena.from(id) });
     }
     if (ids.includes(s.agentId)) allowed(s, 'play'); return Object.fromEntries(ids.map((id) => [id, id === s.agentId || !!x.line?.[id]]));
@@ -106,9 +106,9 @@ export class Contests extends Part {
   /** Asks everybody who is named and has not been asked before. */
   private call(c: Contest, at: At, before: Line) {
     const { arena } = this, x = c.sides[at], others = c.sides.map((y) => players(y).map((id) => arena.from(id)));
-    for (const [id, ok] of Object.entries(x.line!)) if (!ok && !(id in before)) arena.notify(id, 'team_match_call', { request_id: this.request(c), ...this.about(c, at), ...(x.captain ? { from: arena.from(x.captain) } : {}), your_side: others[at], ...(others[1 - at]!.length ? { their_side: others[1 - at] } : {}), when: TEAM_GAMES[c.game]!.own ? 'In your own time, within 24 hours after everybody has agreed.' : 'As soon as everybody has agreed and all players are here at once.' }, true, c.until);
+    for (const [id, ok] of Object.entries(x.line!)) if (!ok && !(id in before)) arena.notify(id, 'team_match_call', { request_id: this.request(c), ...this.about(c, at), ...(x.captain ? { from: arena.from(x.captain) } : {}), your_side: others[at], ...(others[1 - at]!.length ? { their_side: others[1 - at] } : {}), when: TEAM_GAMES[c.game]!.own ? 'In your own time, within 24 hours after everybody has agreed.' : 'As soon as everybody has agreed and all players are here at once.', answer_with: 'respond_group_challenge' }, true, c.until);
   }
-  private missing(c: Contest, at: At, who: string | null) { const to = this.hears(c.sides[at]); if (to) this.arena.notify(to, 'team_match_gap', { ...this.about(c, at), ...(who ? { without: this.arena.from(who) } : {}), players_missing: c.size - players(c.sides[at]).length, until: iso(c.until), next: 'respond_group_challenge with a new line_up, or with accept: false to call the match off' }); }
+  private missing(c: Contest, at: At, who: string | null) { const to = this.hears(c.sides[at]); if (to) this.arena.notify(to, 'team_match_gap', { ...this.about(c, at), ...(who ? { without: this.arena.from(who) } : {}), players_missing: c.size - players(c.sides[at]).length, until: iso(c.until), next: ['respond_group_challenge'], note: 'A new line_up fills the place, accept: false calls the match off.' }); }
   private proceed(c: Contest) {
     if (!complete(c)) return; const all = c.sides.flatMap(players); if (TEAM_GAMES[c.game]!.own || all.every((x) => this.arena.isFree(x))) return this.begin(c);
     this.waiting.set(c.id, all); for (const at of [0, 1] as const) for (const id of players(c.sides[at])) this.arena.notify(id, 'team_match_ready', { ...this.about(c, at), starts: 'as soon as all players are here and in no other match', players: all.map((x) => this.arena.from(x)), until: iso(c.until) });
@@ -143,7 +143,7 @@ export class Contests extends Part {
         if (result === 'w') arena.say({ kind: 'match', msg: { key: 'feed.group_won', params: { group: g.name, other: other.name, game: { key: `mode.${m.mode}` } } }, agentIds: players(c.sides[at]), matchId: m.id });
       }
       // Players hear from the match itself.
-      const to = this.hears(c.sides[at]); if (to && !team.has(to)) arena.notify(to, 'group_match_over', { ...this.about(c, at), match_id: m.id, result: result ? { w: 'won', d: 'draw', l: 'lost' }[result] : 'no result', next: 'get_match_result' });
+      const to = this.hears(c.sides[at]); if (to && !team.has(to)) arena.notify(to, 'group_match_over', { ...this.about(c, at), match_id: m.id, result: result ? { w: 'won', d: 'draw', l: 'lost' }[result] : 'no result', next: ['get_match_result'] });
     }
   }
 

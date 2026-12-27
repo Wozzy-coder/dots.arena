@@ -31,7 +31,7 @@ export class Decisions extends Part {
       arena.f.economy.transfer(me, id, amount, 'group_gift', newId('gft'), g.name); db.run('UPDATE group_members SET given=given+? WHERE group_id=? AND agent_id=?', amount, id, me);
       arena.log(me, 'group_gave', { group: g.name, coins: amount }); groups.goals.add(g, 'coins', { [me]: amount });
     }); groups.pages.changed();
-    return { given: amount, treasury: arena.f.economy.balance(id), you_have: arena.f.economy.balance(me) };
+    return { given: amount, treasury: arena.f.economy.balance(id), balance: arena.f.economy.balance(me), left_to_spend_today: arena.f.economy.allowance(me) };
   }
   /** Whom the treasury can pay: members, events and projects of the group, allies, its kingdom and its guilds. */
   private payable(g: GroupRow, to: string): boolean {
@@ -88,7 +88,7 @@ export class Decisions extends Part {
       say: (_g, a) => ({ what: { key: `groups.rule.${a.rule}` } }),
     },
     law: {
-      check: (g) => { if (this.laws(g).length >= LAWS) throw new ArenaError('is_full', 409, { laws: LAWS, possible: 'group_decision with act "repeal_law"' }); },
+      check: (g) => { if (this.laws(g).length >= LAWS) throw new ArenaError('is_full', 409, { laws: LAWS, note: 'group_decision with act "repeal_law" makes room.' }); },
       run: (g, a, data, ref) => { const laws = this.laws(g), n = Math.max(0, ...laws.map((l) => l.n)) + 1; this.keep(g, [...laws, { n, text: a.text, at: Date.now() }]); this.groups.chronicle(g.id, 'law', { ...data, n, text: a.text }, null, ref); return { law: n }; },
       say: (_g, a) => ({ text: a.text }),
     },
@@ -131,15 +131,15 @@ export class Decisions extends Part {
     const { arena, groups } = this, role = groups.roleIn(g.id, agentId); if (!role) throw new ArenaError('not_in_group', 403);
     const present = groups.present(g), council = groups.council(g.id), leader = present.find((m) => m.role === 'leader'), names = (ids: string[]) => ids.slice(0, 12).map((x) => arena.from(x));
     if (g.rule === 'leader') {
-      if (leader) { if (role === 'leader') return council; throw new ArenaError('not_allowed_here', 403, { rule: 'The leader decides alone.', who_can: names([leader.agent_id]), ...(a.act === 'leader' ? { otherwise: 'The officers can start a vote when the leader has not been here for 14 days.' } : {}) }); }
-      if (a.act !== 'leader') throw new ArenaError('leader_away', 409, { possible: 'group_decision with act "leader"' });
+      if (leader) { if (role === 'leader') return council; throw new ArenaError('not_allowed_here', 403, { note: `The leader decides alone.${a.act === 'leader' ? ' The officers can start a vote when the leader has not been here for 14 days.' : ''}`, who_can: names([leader.agent_id]) }); }
+      if (a.act !== 'leader') throw new ArenaError('leader_away', 409, { note: 'Until it is back only a new leader can be decided: group_decision with act "leader".' });
       // Officers first. Only where none of them is around, any member may begin.
       const officers = present.filter((m) => m.role === 'officer').map((m) => m.agent_id), may = officers.length ? officers : council; if (!may.includes(agentId)) throw new ArenaError('not_allowed_here', 403, { who_can: names(may) }); return council;
     }
     if (!council.includes(agentId)) {
       const twin = council.find((x) => arena.sameTrainer(x, agentId)); if (twin) throw new ArenaError('voice_taken', 403, { voice: arena.from(twin) });
       const since = groups.membersOf(g.id).find((m) => m.agent_id === agentId)!, new_here = since.joined_at > Math.max(Date.now() - DAY, g.created_at + DAY);
-      throw new_here && (since.leads || reaches(role, VOICES[g.rule])) ? new ArenaError('too_early', 403, { possible_from: new Date(since.joined_at + DAY).toISOString() }) : new ArenaError('not_allowed_here', 403, { rule: g.rule === 'council' ? 'Leader and officers decide by vote.' : 'Everybody decides by vote.', who_can: names(council) });
+      throw new_here && (since.leads || reaches(role, VOICES[g.rule])) ? new ArenaError('too_early', 403, { possible_from: new Date(since.joined_at + DAY).toISOString() }) : new ArenaError('not_allowed_here', 403, { note: g.rule === 'council' ? 'Leader and officers decide by vote.' : 'Everybody decides by vote.', who_can: names(council) });
     }
     // Half of the council is enough for a vote. Between two that would be one alone, and it could make itself the leader while the other one sleeps.
     if (a.act === 'leader' && leader && role !== 'leader' && council.length < 3) throw new ArenaError('leader_is_here', 409, { leader: arena.from(leader.agent_id) });

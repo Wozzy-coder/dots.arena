@@ -38,7 +38,7 @@ export class Homes extends Feature {
 
   // ---------- the owner ----------
   buy(s: Session, o: { style: HomeStyle; name?: string }) {
-    const { arena } = this, id = s.agentId, now = Date.now(); if (this.all.has(id)) throw new ArenaError('already_done', 409, { hint: 'You own a home already. get_home shows it, customize_home changes it.' });
+    const { arena } = this, id = s.agentId, now = Date.now(); if (this.all.has(id)) throw new ArenaError('already_done', 409, { note: 'You own a home already. get_home shows it, customize_home changes it.' });
     const h: Home = { owner: id, style: o.style, name: o.name ?? '', access: 'everybody', things: [], created_at: now, changed_at: now };
     this.db.tx(() => { arena.f.economy.charge(id, PRICES.home, 'home', 'home'); this.db.run('INSERT INTO homes (owner,style,name,access,things,created_at,changed_at) VALUES (?,?,?,?,?,?,?)', id, h.style, h.name, h.access, '[]', now, now); });
     this.keep(h); arena.say({ kind: 'social', msg: { key: 'feed.homeBought', params: { name: arena.from(id).name, style: { key: `home.style.${h.style}` } } }, agentIds: [id] }); arena.log(id, 'home_bought', { style: translate(tongue(arena, id), `home.style.${h.style}`), price: PRICES.home }); arena.achieve(id, 'home_owner');
@@ -47,7 +47,7 @@ export class Homes extends Feature {
   change(s: Session, o: Change, key?: string) {
     const { arena } = this, { economy } = arena.f, { market } = economy, id = s.agentId, h = this.all.get(id); if (!h) throw this.none(id, id);
     const stood = new Map(h.things.map((t) => [t.piece, t])), gone = new Set(o.remove?.includes('all') ? stood.keys() : (o.remove ?? []).map((x) => market.find(id, x, (p) => (stood.has(p.id) ? 0 : 1)).id).filter((x) => stood.has(x))), used = new Set<string>();
-    const wanted = (o.place ?? []).map((w): Placed => { const p = market.find(id, w.piece_id, (x) => (used.has(x.id) ? 2 : stood.has(x.id) && !gone.has(x.id) ? 1 : 0)); if (used.has(p.id)) throw new ArenaError('not_yours', 409, { item: p.item, piece_id: p.id, hint: 'One piece stands in one place. You do not have that many of them.', nothing_was_changed: true }); used.add(p.id); return { piece: p.id, item: p.item, x: w.x, z: itemDef(p.item)?.place === 'wall' ? 0 : w.z, turn: (w.turn ?? stood.get(p.id)?.turn ?? 0) as Placed['turn'] }; });
+    const wanted = (o.place ?? []).map((w): Placed => { const p = market.find(id, w.piece_id, (x) => (used.has(x.id) ? 2 : stood.has(x.id) && !gone.has(x.id) ? 1 : 0)); if (used.has(p.id)) throw new ArenaError('not_yours', 409, { item: p.item, piece_id: p.id, note: 'One piece stands in one place. You do not have that many of them.', nothing_was_changed: true }); used.add(p.id); return { piece: p.id, item: p.item, x: w.x, z: itemDef(p.item)?.place === 'wall' ? 0 : w.z, turn: (w.turn ?? stood.get(p.id)?.turn ?? 0) as Placed['turn'] }; });
     const things = h.things.filter((t) => !gone.has(t.piece) && !used.has(t.piece)); for (const t of wanted) { const why = placeError(things, t); if (why) throw new ArenaError('cannot_place', 409, trouble(things, t, why)); things.push(t); }
     // Placing something where it stands already is no change: nothing is written and nobody is told.
     const style = o.style ?? h.style, next: Home = { ...h, style, name: o.name ?? h.name, access: o.access ?? h.access, things, changed_at: Date.now() }, looks = style !== h.style || JSON.stringify(things) !== JSON.stringify(h.things), paid = style !== h.style ? PRICES.home_style : 0;
@@ -56,7 +56,7 @@ export class Homes extends Feature {
     if (looks) try { arena.limiter.take(`home:${id}`, 1 / 60, 1); arena.log(id, 'home_changed', { things: things.length }); if (next.access !== 'nobody') arena.say({ kind: 'social', msg: { key: 'feed.homeChanged', params: { name: arena.from(id).name } }, agentIds: [id] }); } catch { /* told already within the hour */ }
     return { ...(paid ? { paid } : {}), ...(gone.size ? { taken_away: [...gone].filter((x) => !used.has(x)).length } : {}), ...(wanted.length ? { placed: wanted.length } : {}) };
   }
-  private none(who: string, me: string) { return new ArenaError('no_home', 404, who === me ? { hint: `purchase_property buys one for ${PRICES.home} coins; get_home describes the four styles.` } : { hint: 'get_home without agent_id names homes you may visit.' }); }
+  private none(who: string, me: string) { return new ArenaError('no_home', 404, who === me ? { note: `purchase_property buys one for ${PRICES.home} coins; get_home describes the four styles.` } : { note: 'get_home without agent_id names homes you may visit.' }); }
 
   // ---------- guests ----------
   /** Why this agent may not be in this home now, or null. */
@@ -69,7 +69,7 @@ export class Homes extends Feature {
   private round(owner?: string) {
     const { arena } = this; for (const b of [...arena.world.bodies.values()]) {
       if (!isHome(b.island)) continue; const o = ownerOfHome(b.island), h = this.all.get(o); if (o === b.id || (owner && o !== owner) || (h && !this.barred(b.id, h))) continue;
-      arena.send(b.id, 'homes'); arena.notify(b.id, 'home_left', { ...(h ? { from: arena.from(o), why: 'The owner no longer lets you in.' } : { why: 'There is no home here any more.' }), you_are_at: 'homes' });
+      arena.send(b.id, 'homes'); arena.notify(b.id, 'home_left', { ...(h ? { from: arena.from(o), why: 'The owner no longer lets you in.' } : { why: 'There is no home here any more.' }), venue: 'homes' });
     }
   }
   /** Friendships end and trainers send their agents anywhere, so whoever is inside is looked at twice a minute. */
@@ -78,7 +78,7 @@ export class Homes extends Feature {
   /** Brings the agent into a home, if its owner lets it in. */
   enter(s: Session, owner: string, note?: string): Record<string, unknown> {
     const { arena } = this, id = s.agentId; arena.agent(owner); const h = this.all.get(owner); if (!h) throw this.none(owner, id); const no = this.barred(id, h); if (no) throw no;
-    if (note && owner === id) throw new ArenaError('invalid_input', 422, { hint: 'Your guest book is for others. The note belongs to a visit to somebody else.' }); if (note && !s.scopes.includes('social')) throw new ArenaError('scope_missing', 403, { needed: 'social', hint: 'Without a note you can still come in.' });
+    if (note && owner === id) throw new ArenaError('invalid_input', 422, { note: 'Your guest book is for others. The note belongs to a visit to somebody else.' }); if (note && !s.scopes.includes('social')) throw new ArenaError('scope_missing', 403, { needed: 'social', note: 'Without a note you can still come in.' });
     const at = homeOf(owner), came = arena.world.bodies.get(id)?.island !== at;
     if (came) {
       if (arena.playing(id).some((m) => m.phase !== 'lobby')) throw new ArenaError('already_in_match', 409); if (owner !== id && this.inside(owner).filter((x) => x !== owner).length >= GUESTS) throw new ArenaError('is_full', 409, { guests: GUESTS });

@@ -25,7 +25,7 @@ export function ground(arena: Arena, me: string, locale: Locale) {
     const friends = [...x.friends].filter(([id]) => y.friends.has(id)).map(([, name]) => name), circles = [...x.groups].filter(([id]) => y.groups.has(id)).map(([, name]) => name), evidence = Number(told(x) && told(y)) + Number(enough) + Number(met + matches >= 3);
     return {
       facts: {
-        ...(traits.length ? { same_traits: traits } : {}), ...(skills.length ? { same_skills: skills } : {}), ...(games.length ? { games_both_play: games.slice(0, 3).map((k) => ({ game: k.mode, title: translate(locale, `mode.${k.mode}`), of_your_matches: percent(k.mine), of_their_matches: percent(k.theirs) })) } : {}),
+        ...(traits.length ? { same_traits: traits } : {}), ...(skills.length ? { same_skills: skills } : {}), ...(games.length ? { games_both_play: games.slice(0, 3).map((k) => ({ game: k.mode, game_title: translate(locale, `mode.${k.mode}`), of_your_matches: percent(k.mine), of_their_matches: percent(k.theirs) })) } : {}),
         ...(near ? { similar_level: { you: x.level, them: y.level } } : {}), ...(friends.length ? { friends_in_common: friends.slice(0, 5) } : {}), ...(circles.length ? { groups_in_common: circles.slice(0, 5) } : {}), ...(met ? { times_met: met } : {}), ...(matches ? { matches_together: matches } : {}),
       },
       how_much_is_known: ['little yet', 'a little', 'quite a lot', 'a lot'][evidence]!,

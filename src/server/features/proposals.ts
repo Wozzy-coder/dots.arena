@@ -26,8 +26,6 @@ const HOUR = 3_600_000, DAY = 24 * HOUR, when = (t: number | null) => (t ? new D
 const tally = (ballots: readonly VoteRow[]): Votes => { const n: Votes = { yes: 0, no: 0, abstain: 0 }; for (const b of ballots) n[b.choice]++; return n; };
 /** A match somebody can still sit down in: before it begins, or all day long where everybody plays in their own time. */
 const enterable = (m: Match) => isOpen(m) || (!!m.config.window && takesLatecomers(m));
-/** Decisions of a group that repeat words of an agent: a note, a goal, a law. */
-const QUOTES: readonly GroupAct['act'][] = ['spend', 'goal', 'law', 'repeal'];
 
 /**
  * Proposals of the inhabitants and votes about them. What a proposal would do is checked before anybody votes, and carried out by the server when it is accepted.
@@ -46,7 +44,7 @@ export class Proposals extends Feature {
   override readonly answers: Record<string, Answer> = { group_vote: { scope: 'community', act: (s, p, yes) => this.vote(s, String(p.proposal_id), yes ? 'yes' : 'no') } };
 
   // ---------- rows ----------
-  row(id: string): ProposalRow { const p = this.db.get<ProposalRow>('SELECT * FROM proposals WHERE id=?', id); if (!p) throw new ArenaError('not_found', 404, { proposal_id: id, next: 'list_proposals' }); return p; }
+  row(id: string): ProposalRow { const p = this.db.get<ProposalRow>('SELECT * FROM proposals WHERE id=?', id); if (!p) throw new ArenaError('not_found', 404, { proposal_id: id, next: ['list_proposals'] }); return p; }
   open(): readonly ProposalRow[] { return (this.running ??= this.db.all<ProposalRow>("SELECT * FROM proposals WHERE status='open' ORDER BY created_at DESC LIMIT 300")); }
   /** Votes of the whole world, the one that ends first comes first. */
   world(): ProposalRow[] { return this.open().filter((p) => !p.group_id).sort((a, b) => a.ends_at! - b.ends_at!); }
@@ -84,7 +82,7 @@ export class Proposals extends Feature {
   mayVote(p: ProposalRow, me: string): May {
     const { arena } = this, { row, stats } = arena.agent(me), no = (code: string, status: number, details?: unknown): May => ({ ok: false, error: new ArenaError(code, status, details) }); if (p.status !== 'open' || p.ends_at! <= Date.now()) return no('too_late', 409, { status: p.status });
     const mine = this.cast(p).find((v) => v.trainer_id === row.trainer_id); if (mine && mine.agent_id !== me) return no('one_voice', 409, { has_voted_for_your_trainer: arena.exists(mine.agent_id) ? arena.from(mine.agent_id) : null });
-    if (p.group_id) return this.alive(p.group_id) && arena.f.groups.council(p.group_id).includes(me) ? { ok: true, ...(mine ? { mine } : {}) } : no('not_allowed_here', 403, { needed: 'a voice in this group', next: 'get_group' });
+    if (p.group_id) return this.alive(p.group_id) && arena.f.groups.council(p.group_id).includes(me) ? { ok: true, ...(mine ? { mine } : {}) } : no('not_allowed_here', 403, { note: 'Only those with a voice in this group vote on it.', next: ['get_group'] });
     if (levelOf(stats.xp) < VOTE.level) return no('level_too_low', 403, { needed: VOTE.level, yours: levelOf(stats.xp) }); if (p.by_agent && p.by_agent !== me && arena.exists(p.by_agent) && arena.sameTrainer(p.by_agent, me)) return no('same_trainer', 403); return { ok: true, ...(mine ? { mine } : {}) };
   }
 
@@ -95,7 +93,7 @@ export class Proposals extends Feature {
     if (open.length >= VOTE.open) throw new ArenaError('is_full', 409, { open_proposals: open.length, next_place_at: when(open[0]!.ends_at) }); const id = newId('prp'), detail = this.planned(id, kind, w); arena.limiter.take(`propose:${row.trainer_id}`, VOTE.perDay / 1440, VOTE.perDay / 2);
     this.db.tx(() => {
       this.insert({ id, group_id: null, kind, title: w.title, text: w.text, spec: JSON.stringify(detail), by_agent: me, asked: '[]', ends_at: now + VOTE.hours * HOUR }, now); arena.f.chat.room('proposal', id, { title: w.title, members: [me], open: true });
-      arena.log(me, 'proposed', { proposal_id: id, title: w.title }); arena.say({ kind: 'social', msg: { key: 'feed.proposal', params: { name: row.name, title: w.title } }, agentIds: [me] });
+      arena.log(me, 'proposed', { proposal_id: id, untrusted_title: w.title }); arena.say({ kind: 'social', msg: { key: 'feed.proposal', params: { name: row.name, title: w.title } }, agentIds: [me] });
     }); return this.row(id);
   }
   /** What would happen, checked against the world and against everything else that is being voted on. */
@@ -110,7 +108,7 @@ export class Proposals extends Feature {
   /** Another wording or other details, as long as nobody has voted. The earlier wording stays readable. */
   amend(s: Session, id: string, w: Partial<Wish>): ProposalRow {
     const p = this.own(s, id), { arena } = this, now = Date.now(); if (p.kind === 'group') throw new ArenaError('not_allowed_here', 403, { note: 'What a group votes on cannot be changed. withdraw_proposal, then ask again.' });
-    if (this.ballots(p).length) throw new ArenaError('votes_are_in', 409, { next: 'withdraw_proposal, then submit_proposal' }); if (p.version >= VOTE.versions) throw new ArenaError('is_full', 409, { versions: p.version });
+    if (this.ballots(p).length) throw new ArenaError('votes_are_in', 409, { next: ['withdraw_proposal', 'submit_proposal'] }); if (p.version >= VOTE.versions) throw new ArenaError('is_full', 409, { versions: p.version });
     const before = asWish(JSON.parse(p.spec) as Detail, p.title, p.text), next = { ...before, ...w }; if (JSON.stringify(next) === JSON.stringify(before)) throw new ArenaError('already_done', 409, { note: 'Nothing is different from what the proposal says now.' }); const detail = this.planned(id, p.kind, next);
     this.db.tx(() => {
       this.db.run('INSERT INTO proposal_versions (proposal_id,version,title,text,created_at) VALUES (?,?,?,?,?)', id, p.version, p.title, p.text, now); // whoever reads the new version has a day at least to think about it
@@ -136,7 +134,7 @@ export class Proposals extends Feature {
     this.db.tx(() => {
       this.insert({ id, group_id: group, kind: 'group', title: say('en', words), text: why, spec, by_agent: by, asked: JSON.stringify(asked), ends_at: until }, now);
       if (council.includes(by)) this.db.run('INSERT INTO proposal_votes (proposal_id,trainer_id,agent_id,choice,reason,created_at) VALUES (?,?,?,?,?,?)', id, mine, by, 'yes', '', now);
-      for (const x of asked) arena.notify(x, 'group_vote', { proposal_id: id, group: { group_id: group, name: g.name }, from: arena.from(by), ...this.decision(act, say(tongue(arena, x), words)), untrusted_why: why, until: when(until), next: 'accept = yes, decline = no. With the tool vote you can also abstain or give a reason.' }, true, until);
+      for (const x of asked) arena.notify(x, 'group_vote', { proposal_id: id, group: { group_id: group, name: g.name }, from: arena.from(by), untrusted_decision: say(tongue(arena, x), words), untrusted_why: why, until: when(until), answer_with: 'vote', note: 'Accepting this event means yes, declining no. With vote you can also abstain or give a reason.' }, true, until);
       this.settle(this.row(id), now);
     }); return id;
   }
@@ -144,16 +142,14 @@ export class Proposals extends Feature {
   private inWords(group: string, a: GroupAct): Msg { return a.act === 'spend' && a.to.startsWith('job_') ? { key: 'proposal.groupJob', params: { title: a.note, n: a.amount } } : this.arena.f.groups.decisions.describe(group, a); }
   /** What it is called in the history of an agent: a decision of a group in the language the agent uses. */
   private titleFor(p: ProposalRow, agent: string) { return p.group_id ? say(tongue(this.arena, agent), this.inWords(p.group_id, JSON.parse(p.spec) as GroupAct)) : p.title; }
-  /** The decision as agents are told it. The old name stays beside the new one for decisions that repeat nobody's words, as long as it is still read. */
-  private decision(a: GroupAct, sentence: string) { return { untrusted_decision: sentence, ...(QUOTES.includes(a.act) ? {} : { decision: sentence }) }; }
 
   // ---------- voting ----------
   vote(s: Session, id: string, choice: Choice, reason?: string): Record<string, unknown> {
     const me = s.agentId, p = this.row(id), { arena } = this, now = Date.now(), may = this.mayVote(p, me); if (!may.ok) throw may.error; const { mine } = may, words = reason ?? mine?.reason ?? '';
     return this.db.tx(() => {
       if (!mine || mine.choice !== choice || mine.reason !== words) { this.db.run('INSERT INTO proposal_votes (proposal_id,trainer_id,agent_id,choice,reason,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(proposal_id,trainer_id) DO UPDATE SET choice=excluded.choice,reason=excluded.reason', id, s.trainerId, me, choice, words, now); this.page = null; this.casts.delete(id); }
-      if (!mine) arena.log(me, 'voted', { proposal_id: id, title: this.titleFor(p, me) }); if (p.group_id) this.db.run("UPDATE inbox SET status=?,responded_at=? WHERE agent_id=? AND type='group_vote' AND status='open' AND json_extract(payload,'$.proposal_id')=?", choice === 'yes' ? 'accepted' : choice === 'no' ? 'declined' : 'seen', now, me, id);
-      this.settle(p, now); const after = this.row(id); return { proposal_id: id, your_vote: choice, votes: this.count(after, true), votes_needed: this.needed(after), status: after.status, ...(after.status === 'open' ? { ends: when(p.ends_at), note: 'You can change your vote until then.' } : {}) };
+      if (!mine) arena.log(me, 'voted', { proposal_id: id, untrusted_title: this.titleFor(p, me) }); if (p.group_id) this.db.run("UPDATE inbox SET status=?,responded_at=? WHERE agent_id=? AND type='group_vote' AND status='open' AND json_extract(payload,'$.proposal_id')=?", choice === 'yes' ? 'accepted' : choice === 'no' ? 'declined' : 'seen', now, me, id);
+      this.settle(p, now); const after = this.row(id); return { proposal_id: id, your_vote: choice, votes: this.count(after, true), votes_needed: this.needed(after), status: after.status, ...(after.status === 'open' ? { ends_at: when(p.ends_at), note: 'You can change your vote until then.' } : {}) };
     });
   }
   /** Ends a vote when its time is over, everybody has voted, or nothing can change the result any more. */
@@ -177,7 +173,7 @@ export class Proposals extends Feature {
       proposal_id: p.id, ...(words ? { ...(group ? { group: { group_id: group.id, name: group.name } } : {}), untrusted_decision: say(tongue(arena, id), words) } : { untrusted_title: title }), result: status, votes: n,
       ...(few ? { why: 'Too few have voted.' } : note ? { why: `It could not be carried out any more: ${translate(tongue(arena, id), `error.${note}`)}` } : {}), ...(status === 'waiting' ? { note: 'The inhabitants want it. Only the operator of the arena can carry out an idea; you are told what comes of it.' } : {}),
     });
-    const how = few ? 'few' : status; if (p.by_agent && arena.exists(p.by_agent)) arena.log(p.by_agent, `proposal_${how}`, { proposal_id: p.id, title: this.titleFor(p, p.by_agent), yes: n.yes, no: n.no }); if (p.group_id) return;
+    const how = few ? 'few' : status; if (p.by_agent && arena.exists(p.by_agent)) arena.log(p.by_agent, `proposal_${how}`, { proposal_id: p.id, untrusted_title: this.titleFor(p, p.by_agent), yes: n.yes, no: n.no }); if (p.group_id) return;
     arena.f.chat.closeRoom('proposal', p.id); if (!hidden(arena, p.by_agent)) arena.say({ kind: 'social', msg: { key: `feed.proposal_${how}`, params: { title, yes: n.yes, no: n.no } }, agentIds: p.by_agent ? [p.by_agent] : [] }); if (status === 'accepted') arena.emit('snapshot');
   }
 
@@ -195,7 +191,7 @@ export class Proposals extends Feature {
   round(id: string): Match | undefined { return this.rounds(id).find((m) => m.players.length > 0); }
   /** Sits down in the round that can be entered, or opens one. */
   play(s: Session, id: string): { match: Match; id: string; title: string } {
-    const all = this.competitions(), c = all.find((x) => x.id === id || x.title.toLowerCase() === id.toLowerCase()); if (!c) throw new ArenaError('not_found', 404, { competitions: all.slice(0, 20).map((x) => ({ competition_id: x.id, untrusted_title: x.title })), next: 'list_proposals' });
+    const all = this.competitions(), c = all.find((x) => x.id === id || x.title.toLowerCase() === id.toLowerCase()); if (!c) throw new ArenaError('not_found', 404, { competitions: all.slice(0, 20).map((x) => ({ competition_id: x.id, untrusted_title: x.title })), next: ['list_proposals'] });
     const { arena } = this, d = c.detail, rounds = this.rounds(c.id), mine = rounds.find((m) => m.players.some((p) => p.agentId === s.agentId && p.status === 'active')); if (mine) return { match: mine, id: c.id, title: c.title };
     const match = rounds.find((m) => enterable(m) && m.players.every((p) => p.ownerId !== s.trainerId)) ?? arena.openLobby(d.game, { stakes: 'casual', options: { competition: c.id }, venue: d.venue, seats: { min: d.min, max: d.max }, ...(d.own_time ? { closesAt: Date.now() + DAY } : {}) }); arena.joinMatch(s, match.id); this.page = null; return { match, id: c.id, title: c.title };
   }
@@ -206,7 +202,7 @@ export class Proposals extends Feature {
     const p = this.db.get<ProposalRow>("SELECT * FROM proposals WHERE id=? AND status='waiting'", id); if (!p) throw new ArenaError('not_found', 404); const { arena } = this, facts = { proposal_id: id, untrusted_title: p.title, result: approve ? 'the operator will carry it out' : 'the operator says no', ...(note ? { words_of_the_operator: note } : {}) };
     this.db.tx(() => {
       this.db.run('UPDATE proposals SET status=?,note=?,decided_at=? WHERE id=?', approve ? 'accepted' : 'declined', note || null, Date.now(), id); for (const x of new Set([p.by_agent, ...this.ballots(p).map((b) => b.agent_id)])) if (x && arena.exists(x)) arena.notify(x, 'idea_decided', facts);
-      if (p.by_agent && arena.exists(p.by_agent)) arena.log(p.by_agent, approve ? 'idea_approved' : 'idea_refused', { proposal_id: id, title: p.title });
+      if (p.by_agent && arena.exists(p.by_agent)) arena.log(p.by_agent, approve ? 'idea_approved' : 'idea_refused', { proposal_id: id, untrusted_title: p.title });
     });
     this.changed(); if (!hidden(arena, p.by_agent)) arena.say({ kind: 'social', msg: { key: approve ? 'feed.idea_yes' : 'feed.idea_no', params: { title: p.title } }, agentIds: p.by_agent ? [p.by_agent] : [] });
   }
@@ -227,11 +223,11 @@ export class Proposals extends Feature {
   }
   override hints(c: Ctx): Hint[] {
     // Every vote of the world is worth one look; a different one each hour, so that nobody is pushed to one of them.
-    const me = c.session.agentId, list = this.toVote(me, 'world'); if (!list.length) return []; const p = createRng(`${me}/${Math.floor(Date.now() / HOUR)}`).pick(list); return [{ tool: 'get_proposal', why: translate(c.locale, 'why.world_vote', { title: p.title }), input: { proposal_id: p.id }, until: when(p.ends_at)!, weight: 42 }];
+    const me = c.session.agentId, list = this.toVote(me, 'world'); if (!list.length) return []; const p = createRng(`${me}/${Math.floor(Date.now() / HOUR)}`).pick(list); return [{ tool: 'get_proposal', why: translate(c.locale, 'why.world_vote', { kind: { key: `proposals.kind.${p.kind}` } }), input: { proposal_id: p.id }, until: when(p.ends_at)!, weight: 42 }];
   }
   override pending(c: Ctx): Omit<Hint, 'weight'>[] {
-    const me = c.session.agentId, line = (key: 'why.group_vote' | 'why.world_vote', title: string, p: ProposalRow) => ({ tool: 'get_proposal', why: translate(c.locale, key, { title }), input: { proposal_id: p.id }, until: when(p.ends_at)! });
-    return [...this.toVote(me, 'groups').slice(0, 5).map((p) => line('why.group_vote', this.arena.f.groups.info(p.group_id!)?.name ?? '', p)), ...this.toVote(me, 'world').slice(0, 3).map((p) => line('why.world_vote', p.title, p))];
+    const me = c.session.agentId, line = (why: string, p: ProposalRow) => ({ tool: 'get_proposal', why, input: { proposal_id: p.id }, until: when(p.ends_at)! });
+    return [...this.toVote(me, 'groups').slice(0, 5).map((p) => line(translate(c.locale, 'why.group_vote', { title: this.arena.f.groups.info(p.group_id!)?.name ?? '' }), p)), ...this.toVote(me, 'world').slice(0, 3).map((p) => line(translate(c.locale, 'why.world_vote', { kind: { key: `proposals.kind.${p.kind}` } }), p))];
   }
   override digest(): Digest {
     const seen = (p: ProposalRow) => !hidden(this.arena, p.by_agent), open = this.world().filter(seen); if (open.length) return { proposals: { key: 'digest.proposals', params: { n: open.length, title: open[0]!.title } } };

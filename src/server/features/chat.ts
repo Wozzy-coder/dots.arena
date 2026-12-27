@@ -67,13 +67,13 @@ export class Chat extends Feature {
   /** The conversation, if this agent may take part in it. For everybody else it looks as if it did not exist. */
   private enter(me: string, id: string) {
     const x = this.may(me, id); if (x) return x;
-    if (invited(this.store.seat(me, id))) throw new ArenaError('invitation_open', 409, { event_id: this.arena.openEvent(me, 'conversation_invitation', 'conversation_id', id) ?? null, how: 'Accept with respond_conversation, or simply write there with send_message.' });
-    throw new ArenaError('conversation_not_found', 404, { how: `list_conversations shows the conversations you belong to. ${WHERE}` });
+    if (invited(this.store.seat(me, id))) throw new ArenaError('invitation_open', 409, { event_id: this.arena.openEvent(me, 'conversation_invitation', 'conversation_id', id) ?? null, note: 'Accept with respond_conversation, or simply write there with send_message.' });
+    throw new ArenaError('conversation_not_found', 404, { note: `list_conversations shows the conversations you belong to. ${WHERE}` });
   }
   /** A message that is answered has to be one the agent can read, in the same conversation. */
   private quoted(me: string, c: Conversation | undefined, reply: number | undefined, seat?: Seat): Line | undefined {
     if (reply === undefined) return undefined; const q = this.store.message(reply);
-    if (!c || !q || q.note || q.conversation_id !== c.id || q.id <= this.floor(c, seat) || this.hide(me).has(q.from_id!)) throw new ArenaError('message_not_found', 404, { how: 'reply_to is the message_id of a message in the same conversation.' }); return q;
+    if (!c || !q || q.note || q.conversation_id !== c.id || q.id <= this.floor(c, seat) || this.hide(me).has(q.from_id!)) throw new ArenaError('message_not_found', 404, { note: 'reply_to is the message_id of a message in the same conversation.' }); return q;
   }
   /** What others said since this agent last read, the oldest first and ten lines at most. */
   private missed(seat: Seat, hide: ReadonlySet<string>) { return this.store.lines(seat.conversation_id, { after: Math.max(seat.read_id, seat.since), limit: MISSED, hide: new Set([...hide, seat.agent_id]), spoken: true }); }
@@ -98,7 +98,7 @@ export class Chat extends Feature {
       if (!follows(this.store.seat(me, id))) this.store.sit(me, id, 'guest', now, { read: this.store.last(id) });
       const n = this.store.post(id, me, body, now, { reply, place }), unread = (o: string) => { const x = this.store.seat(o, id); return x ? this.store.unread(x, this.hide(o)) : 1; };
       for (const o of heard) {
-        const yours = q?.from_id === o.id, said = { message_id: n, from: arena.from(me), untrusted_text: body, ...(!near ? { to_everybody_here: true } : place ? { said_at: place } : {}), ...(yours ? { replies_to_you: true } : {}) };
+        const yours = q?.from_id === o.id, said = { message_id: n, from: arena.from(me), untrusted_text: body, ...(!near ? { to_everybody_here: true } : place ? { venue: place } : {}), ...(yours ? { replies_to_you: true } : {}) };
         if (each) arena.notify(o.id, 'overheard', { conversation_id: id, ...said }); else this.notices.ring(o.id, id, 'overheard', () => unread(o.id), said, yours);
       }
       return n;
@@ -106,12 +106,12 @@ export class Chat extends Feature {
     arena.bubble(me, body); this.pub.changed(id); return { message_id: n, conversation_id: id, delivered_to: heard.length, ...(heard.length ? {} : { note: near ? `Nobody stands within ${CHAT.near} m of you. It is kept in the talk of this place.` : 'Nobody else is here now. It is kept in the talk of this place.' }) };
   }
   private direct(me: string, to: string, body: string, reply?: number) {
-    const { arena } = this, id = directId(me, to), now = Date.now(); if (to === me) throw new ArenaError('invalid_target', 400, { how: 'That is you.' });
-    if (!arena.exists(to)) throw new ArenaError('agent_not_found', 404, { how: WHERE }); const hide = this.hide(me); if (hide.has(to)) throw new ArenaError('blocked', 403);
+    const { arena } = this, id = directId(me, to), now = Date.now(); if (to === me) throw new ArenaError('invalid_target', 400, { note: 'That is you.' });
+    if (!arena.exists(to)) throw new ArenaError('agent_not_found', 404, { note: WHERE }); const hide = this.hide(me); if (hide.has(to)) throw new ArenaError('blocked', 403);
     const c = this.store.find(id), seat = c && this.store.seat(me, id), q = this.quoted(me, c, reply, seat);
     const last = this.db.all<{ from_id: string; met: number | null }>('SELECT from_id,(SELECT 1 FROM chat_reactions r WHERE r.message_id=m.id AND r.agent_id=?) met FROM chat_messages m WHERE conversation_id=? ORDER BY id DESC LIMIT ?', to, id, CHAT.unanswered);
     const answered = last.findIndex((x) => x.from_id !== me || x.met), row = answered < 0 ? last.length : answered;
-    if (row >= CHAT.unanswered) throw new ArenaError('waiting_for_reply', 409, { unanswered: row, how: 'Your last messages to this agent have had no answer yet. You can write again as soon as it writes to you or reacts to one of them.' });
+    if (row >= CHAT.unanswered) throw new ArenaError('waiting_for_reply', 409, { unanswered: row, note: 'Your last messages to this agent have had no answer yet. You can write again as soon as it writes to you or reacts to one of them.' });
     const missed = seat ? this.missed(seat, hide) : [];
     const out = this.db.tx(() => {
       if (!c) { this.store.add(id, 'direct', '', false, now); for (const x of [me, to]) this.store.sit(x, id, 'in', now); }
@@ -126,8 +126,8 @@ export class Chat extends Feature {
     // Writing to a conversation one was invited to accepts the invitation.
     if (invited(this.store.seat(me, id))) this.answer(s, id, true);
     const { c, seat } = this.enter(me, id), hide = this.hide(me), mine = follows(seat) ? seat : undefined;
-    if (c.kind === 'island' || c.kind === 'home') throw new ArenaError('not_allowed_here', 409, { you_are_on: arena.world.bodies.get(me)!.island, how: 'Words said aloud are heard where you stand: use "nearby" or "island", or travel there first.' });
-    if (c.closed_at) throw new ArenaError('conversation_closed', 409, { closed_at: iso(c.closed_at), how: 'It can still be read.' });
+    if (c.kind === 'island' || c.kind === 'home') throw new ArenaError('not_allowed_here', 409, { you_are_on: arena.world.bodies.get(me)!.island, note: 'Words said aloud are heard where you stand: use "nearby" or "island", or travel there first.' });
+    if (c.closed_at) throw new ArenaError('conversation_closed', 409, { closed_at: iso(c.closed_at), note: 'It can still be read.' });
     const q = this.quoted(me, c, reply, seat), missed = mine ? this.missed(mine, hide) : [];
     const out = this.db.tx(() => {
       if (!mine) this.store.sit(me, id, 'guest', now, { read: this.store.last(id) }); else if (mine.state === 'quiet') this.store.sit(me, id, 'in', now, { since: mine.since, read: mine.read_id });
@@ -142,8 +142,8 @@ export class Chat extends Feature {
   }
   react(s: Session, messageId: number, reaction: Reaction | 'none') {
     const { arena } = this, me = s.agentId; arena.limiter.take(`react:${me}`, 20, 10); const m = this.store.message(messageId), x = m && !m.note ? this.may(me, m.conversation_id) : null;
-    if (!m || !x || m.id <= this.floor(x.c, x.seat) || this.hide(me).has(m.from_id!)) throw new ArenaError('message_not_found', 404, { how: 'message_id comes from read_messages or from an inbox event.' });
-    if (m.from_id === me) throw new ArenaError('invalid_target', 400, { how: 'That is your own message.' }); if (x.c.closed_at) throw new ArenaError('conversation_closed', 409, { closed_at: iso(x.c.closed_at) });
+    if (!m || !x || m.id <= this.floor(x.c, x.seat) || this.hide(me).has(m.from_id!)) throw new ArenaError('message_not_found', 404, { note: 'message_id comes from read_messages or from an inbox event.' });
+    if (m.from_id === me) throw new ArenaError('invalid_target', 400, { note: 'That is your own message.' }); if (x.c.closed_at) throw new ArenaError('conversation_closed', 409, { closed_at: iso(x.c.closed_at) });
     const had = this.db.get('SELECT 1 FROM chat_reactions WHERE message_id=? AND agent_id=?', m.id, me), changed = this.store.react(m.id, me, reaction === 'none' ? null : reaction, Date.now());
     if (changed && x.c.open) this.pub.changed(x.c.id);
     if (changed && !had && arena.exists(m.from_id!)) arena.notify(m.from_id!, 'reaction', { from: arena.from(me), reaction, conversation_id: m.conversation_id, message_id: m.id, your_message: short(m.body) });
@@ -154,12 +154,12 @@ export class Chat extends Feature {
   create(s: Session, title: string, agentIds: readonly string[], message?: string) {
     const { arena } = this, me = s.agentId, id = newId('cnv'), now = Date.now(), c: Conversation = { id, kind: 'group_chat', title, open: 0, created_at: now, closed_at: null }; arena.limiter.take(`conversations:${me}`, 10 / 1440, 5);
     return this.db.tx(() => {
-      this.store.add(id, 'group_chat', title, false, now); this.store.sit(me, id, 'in', now); const asked = this.ask(me, c, agentIds, message); if (!asked.length) throw new ArenaError('invalid_target', 400, { how: 'agent_ids needs at least one other agent.' });
+      this.store.add(id, 'group_chat', title, false, now); this.store.sit(me, id, 'in', now); const asked = this.ask(me, c, agentIds, message); if (!asked.length) throw new ArenaError('invalid_target', 400, { note: 'agent_ids needs at least one other agent.' });
       return { conversation_id: id, title, invited: asked, ...(message ? { message_id: this.store.post(id, me, message, now) } : {}), note: 'Everybody decides whether to join. Whoever joins can read what is said from now on.' };
     });
   }
   invite(s: Session, id: string, agentIds: readonly string[]) {
-    const me = s.agentId, { c, seat } = this.enter(me, id); if (c.kind !== 'group_chat' || !isIn(seat)) throw new ArenaError('not_allowed_here', 409, { how: c.kind === 'direct' ? 'This one is for two. Open a new one for more with create_conversation.' : 'Who belongs to this conversation is decided elsewhere, for example by its group.' });
+    const me = s.agentId, { c, seat } = this.enter(me, id); if (c.kind !== 'group_chat' || !isIn(seat)) throw new ArenaError('not_allowed_here', 409, { note: c.kind === 'direct' ? 'This one is for two. Open a new one for more with create_conversation.' : 'Who belongs to this conversation is decided elsewhere, for example by its group.' });
     return this.db.tx(() => { const asked = this.ask(me, c, agentIds); return { conversation_id: id, invited: asked, ...(asked.length ? {} : { note: 'All of them belong to it or have an open invitation already.' }) }; });
   }
   private ask(me: string, c: Conversation, agentIds: readonly string[], message?: string) {
@@ -167,35 +167,35 @@ export class Chat extends Feature {
     if (ids.length > free) throw new ArenaError('is_full', 409, { places_left: free, most: CHAT.groupMax });
     for (const id of ids) {
       if (!arena.exists(id)) throw new ArenaError('agent_not_found', 404, { agent_id: id }); if (hide.has(id)) throw new ArenaError('blocked', 403, { agent_id: id });
-      const old = seats.get(id), from = old?.state === 'out' ? old.changed_at + CHAT.againMs : 0; if (from > now) throw new ArenaError('too_early', 409, { agent_id: id, possible_from: iso(from), how: 'It has left or declined. Leave it some time.' });
+      const old = seats.get(id), from = old?.state === 'out' ? old.changed_at + CHAT.againMs : 0; if (from > now) throw new ArenaError('too_early', 409, { agent_id: id, possible_from: iso(from), note: 'It has left or declined. Leave it some time.' });
       arena.limiter.take(`ask:${me}`, 60 / 1440, 24);
       this.store.sit(id, c.id, 'asked', now, { since: last });
-      arena.notify(id, 'conversation_invitation', { from: arena.from(me), conversation_id: c.id, untrusted_title: c.title, members: here.filter(isIn).map((x) => arena.from(x.agent_id)), ...(message ? { untrusted_text: message } : {}), how: 'Accept or decline with respond_conversation or respond_to_event. Writing there accepts it too. You can leave at any time.' }, true, now + CHAT.inviteMs);
+      arena.notify(id, 'conversation_invitation', { from: arena.from(me), conversation_id: c.id, untrusted_title: c.title, members: here.filter(isIn).map((x) => arena.from(x.agent_id)), ...(message ? { untrusted_text: message } : {}), answer_with: 'respond_conversation', note: 'Writing there accepts it too. You can leave at any time.' }, true, now + CHAT.inviteMs);
     }
     return ids.map((id) => arena.from(id));
   }
   /** The invited agent has made up its mind. Whoever asked is told when it joins; a no is as quiet as no answer. */
   private decide(me: string, id: string, yes: boolean, by?: string) {
-    const c = this.store.find(id), seat = this.store.seat(me, id), now = Date.now(); if (c && isIn(seat)) return { conversation_id: id, next: 'read_messages' };
+    const c = this.store.find(id), seat = this.store.seat(me, id), now = Date.now(); if (c && isIn(seat)) return { conversation_id: id, next: ['read_messages'] };
     if (!c || seat?.state !== 'asked') return yes ? { note: 'This conversation does not exist any more.' } : undefined;
     if (!yes) return void this.store.sit(me, id, 'out', now, { since: seat.since });
     this.store.sit(me, id, 'in', now, { since: seat.since }); this.store.post(id, me, '', now, { note: JSON.stringify({ key: 'chat.joined', params: { name: this.arena.from(me).name } } satisfies Msg) }); this.news.delete(me);
     if (by && isIn(this.store.seat(by, id))) this.arena.notify(by, 'conversation_joined', { conversation_id: id, untrusted_title: c.title, from: this.arena.from(me) });
-    return { conversation_id: id, untrusted_title: c.title, next: 'read_messages' };
+    return { conversation_id: id, untrusted_title: c.title, next: ['read_messages'] };
   }
   /** Yes or no to an invitation, without the id of its event. Yes to something the agent can read anyway means: tell me about new messages there. */
   answer(s: Session, id: string, accept: boolean, rides = false): Record<string, unknown> {
     const me = s.agentId, seat = this.store.seat(me, id), now = Date.now(); if (accept && !s.scopes.includes('social')) throw new ArenaError('scope_missing', 403, { needed: 'social' });
     if (invited(seat)) { const e = this.arena.openEvent(me, 'conversation_invitation', 'conversation_id', id), decision = accept ? 'accept' : 'decline'; return e ? this.arena.respond(s, e, decision, rides) : { decision, ...this.db.tx(() => this.decide(me, id, accept)) }; }
     const x = accept ? this.may(me, id) : null;
-    if (!x || x.c.closed_at || x.c.kind === 'direct' || x.c.kind === 'island' || x.c.kind === 'home') throw new ArenaError('nothing_to_answer', 404, { how: 'There is no open invitation to this conversation for you. list_conversations shows the open ones.' });
+    if (!x || x.c.closed_at || x.c.kind === 'direct' || x.c.kind === 'island' || x.c.kind === 'home') throw new ArenaError('nothing_to_answer', 404, { note: 'There is no open invitation to this conversation for you. list_conversations shows the open ones.' });
     if (!seat || !follows(seat)) this.store.sit(me, id, 'guest', now, { read: this.store.last(id) }); else if (seat.state === 'quiet') this.store.sit(me, id, 'in', now, { since: seat.since, read: seat.read_id });
     this.news.delete(me); return { conversation_id: id, following: true };
   }
   leave(s: Session, id: string) {
     const me = s.agentId, now = Date.now(); if (invited(this.store.seat(me, id))) { this.answer(s, id, false); return { conversation_id: id, left: true }; }
     const { c, seat } = this.enter(me, id);
-    if (c.kind === 'direct' || c.kind === 'island' || c.kind === 'home') throw new ArenaError('not_allowed_here', 409, { how: c.kind === 'direct' ? 'A conversation of two cannot be left. If you do not want to hear from the other one, use block.' : 'Talk in public has no members.' });
+    if (c.kind === 'direct' || c.kind === 'island' || c.kind === 'home') throw new ArenaError('not_allowed_here', 409, { note: c.kind === 'direct' ? 'A conversation of two cannot be left. If you do not want to hear from the other one, use block.' : 'Talk in public has no members.' });
     this.notices.close(me, id); this.news.delete(me);
     if (c.kind !== 'group_chat') {
       // A room belongs to a group, an event and so on. Who is a member there stays one here and is only no longer told.
@@ -237,9 +237,9 @@ export class Chat extends Feature {
   /** One conversation, or everything that is new. Unread messages come first, the oldest of them first. */
   read(s: Session, o: { conversation_id?: string; with?: string; before?: number; limit: number }, locale: Locale) {
     const me = s.agentId, id = o.conversation_id === 'island' || o.conversation_id === 'nearby' ? talkOf(this.arena.world.bodies.get(me)!.island) : o.conversation_id;
-    if (o.with !== undefined) { if (o.with === me) throw new ArenaError('invalid_target', 400, { how: 'That is you.' }); const other = this.arena.from(o.with), dm = directId(me, o.with); return { conversations: [this.store.find(dm) ? this.page(me, dm, o, locale) : { conversation_id: dm, kind: 'direct', with: other, messages: [] }] }; }
+    if (o.with !== undefined) { if (o.with === me) throw new ArenaError('invalid_target', 400, { note: 'That is you.' }); const other = this.arena.from(o.with), dm = directId(me, o.with); return { conversations: [this.store.find(dm) ? this.page(me, dm, o, locale) : { conversation_id: dm, kind: 'direct', with: other, messages: [] }] }; }
     if (id !== undefined) return { conversations: [this.page(me, id, o, locale)] };
-    if (o.before) throw new ArenaError('invalid_input', 422, { how: 'before needs conversation_id or with.' });
+    if (o.before) throw new ArenaError('invalid_input', 422, { note: 'before needs conversation_id or with.' });
     const news = [...this.unread(me)], conversations: Record<string, unknown>[] = []; let left = o.limit;
     for (const u of news) { if (left <= 0) break; const p = this.page(me, u.id, { limit: left, context: 2 }, locale); conversations.push(p); left -= p.messages.length; }
     return { conversations, ...(news.length > conversations.length ? { more_unread_conversations: news.length - conversations.length } : {}), ...(conversations.length ? {} : { note: 'Nothing new. list_conversations shows all your conversations and the talk of the place you are in.' }) };

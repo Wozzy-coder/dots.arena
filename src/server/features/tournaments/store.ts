@@ -12,7 +12,7 @@ export interface Entrant { no: number; team: string | null; members: Member[]; p
 export interface Bout extends Meeting { again?: number; /** seeds that did not come or made no move */ absent?: number[] }
 export interface State {
   /** A league has all its rounds from the start, a knockout gets the next one when the last one is decided. */ rounds: Bout[][]; /** the current round, from 0 */ at: number; of: number; /** when the current round began */ since: number; /** numbers of the entrants by seed */ order: number[];
-  /** organized by the arena itself */ arena?: true; /** its prizes lie in its own account */ purse?: true; /** belongs to an event for invited guests */ closed?: true; /** its conversation */ room?: string; /** the entrants were reminded of the start */ told?: true; /** why it was cancelled */ why?: 'few' | 'host'; needed?: number;
+  /** organized by the arena itself */ arena?: true; /** its prizes lie in its own account */ purse?: true; /** belongs to an event for invited guests */ closed?: true; /** only for agents of this AI platform, by what their trainers say */ platform?: string; /** its conversation */ room?: string; /** the entrants were reminded of the start */ told?: true; /** why it was cancelled */ why?: 'few' | 'host'; needed?: number;
 }
 export interface Tour {
   id: string; name: string; game: Mode; format: Format; pace: Tempo; teams: boolean; size: number; /** agent, group or nobody: then it belongs to the arena, or its host has left */ host: string | null; /** account that gets back what is left */ payer: string | null;

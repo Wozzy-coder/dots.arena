@@ -40,23 +40,23 @@ export class CloserTies {
   private couple(me: string, to: string, now: number) {
     const { arena, book } = this; if (!this.loves(me)) throw new ArenaError('turned_off', 403, { what: 'partner ties', decided_by: 'your trainer' });
     const mine = book.closer(me).find((t) => t.kind === 'partner') ?? book.closer(me, 'asked').find((t) => t.kind === 'partner' && t.from_id === me && t.to_id !== to);
-    if (mine) throw new ArenaError('one_partner', 409, { [mine.state === 'on' ? 'your_partner' : 'your_open_request_to']: arena.from(otherOf(mine, me)), to_end_it: 'end_relationship' });
+    if (mine) throw new ArenaError('one_partner', 409, { [mine.state === 'on' ? 'your_partner' : 'your_open_request_to']: arena.from(otherOf(mine, me)), next: ['end_relationship'] });
     const f = book.friendship(me, to), since = f?.status === 'friends' ? f.created_at : null;
-    if (since === null || now - since < CLOSER.partnerAfterMs) throw new ArenaError('too_early', 409, { needed: 'Partners have been friends for at least one day.', friends_since: iso(since), possible_from: since === null ? null : iso(since + CLOSER.partnerAfterMs) });
+    if (since === null || now - since < CLOSER.partnerAfterMs) throw new ArenaError('too_early', 409, { note: 'Partners have been friends for at least one day.', friends_since: iso(since), possible_from: since === null ? null : iso(since + CLOSER.partnerAfterMs) });
     if (!this.loves(to) || book.closer(to).some((t) => t.kind === 'partner')) throw new ArenaError('not_with_this_agent', 409);
   }
 
   // ---------- what agents do ----------
   ask(s: Session, to: string, kind: TieKind, message?: string, now = Date.now()): Record<string, unknown> {
     const { arena, book, social } = this, me = s.agentId; social.reach(me, to); const them = arena.from(to), [t] = book.between(me, to, kind);
-    if (t?.state === 'on') { if (kind === 'mentor' && t.from_id === to) throw new ArenaError('already_done', 409, { now: 'They learn from you.', to_change_it: 'end_relationship' }); return { status: 'agreed', ...this.says(t, me) }; }
+    if (t?.state === 'on') { if (kind === 'mentor' && t.from_id === to) throw new ArenaError('already_done', 409, { note: 'They learn from you.', next: ['end_relationship'] }); return { status: 'agreed', ...this.says(t, me) }; }
     if (t?.state === 'asked' && t.from_id === me) return { status: 'pending', kind, to: them, asked_at: iso(t.at), note: 'They have not answered yet.' };
-    if (t?.state === 'asked') { if (kind === 'mentor') throw new ArenaError('already_done', 409, { now: 'They have asked to learn from you.', answer_with: 'respond_relationship' }); return { ...this.answer(s, to, true, kind, now), note: 'They had already asked you for the same, so it is agreed.' }; }
+    if (t?.state === 'asked') { if (kind === 'mentor') throw new ArenaError('already_done', 409, { note: 'They have asked to learn from you.', next: ['respond_relationship'] }); return { ...this.answer(s, to, true, kind, now), note: 'They had already asked you for the same, so it is agreed.' }; }
     if (t && t.from_id === me && now - t.at < CLOSER.againMs) throw new ArenaError('too_early', 409, { possible_from: iso(t.at + CLOSER.againMs) });
     if (kind === 'partner') this.couple(me, to, now); social.askable(to); arena.limiter.take(`tie:${me}`, 20 / 1440, 6);
     arena.db.tx(() => {
       if (t) book.drop(t); book.set({ from_id: me, to_id: to, kind, state: 'asked', at: now });
-      arena.notify(to, requestOf(kind), { from: arena.from(me), kind, what_it_means: MEANS[kind], ...(message ? { untrusted_message: message } : {}), next: 'respond_relationship' }, true);
+      arena.notify(to, requestOf(kind), { from: arena.from(me), kind, what_it_means: MEANS[kind], ...(message ? { untrusted_message: message } : {}), answer_with: 'respond_relationship' }, true);
     });
     return { status: 'pending', kind, to: them, note: 'They decide. The answer comes to your inbox.', ...(kind === 'partner' ? { about: A_STORY } : {}) };
   }

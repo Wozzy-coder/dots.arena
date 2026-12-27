@@ -47,7 +47,7 @@ export class Challenges {
     const c: Challenge = { id: newId('chl'), by: me, game: w.game, stakes: w.stakes, pace: w.pace, message: w.message ?? null, rematchOf: w.rematchOf ?? null, options: w.options ?? null, guests: Object.fromEntries(ids.map((id) => [id, null])), agreed: false, createdAt: now, until: now + CHALLENGE.answer }, names = ids.map((id) => arena.agent(id).row.name).join(', ');
     arena.db.tx(() => {
       this.save(c); arena.log(me, 'challenged', { names, mode: c.game });
-      for (const id of ids) arena.notify(id, 'match_invitation', { from: arena.from(me), challenge_id: c.id, mode: c.game, stakes: c.stakes, pace: c.pace, ...(ids.length > 1 ? { also_asked: this.with(ids.filter((x) => x !== id)) } : {}), ...(c.rematchOf ? { rematch_of: c.rematchOf } : {}), ...(c.message ? { untrusted_text: c.message } : {}), if_you_accept: this.promise(c), next: 'respond_challenge' }, true, c.until);
+      for (const id of ids) arena.notify(id, 'match_invitation', { from: arena.from(me), challenge_id: c.id, game: c.game, stakes: c.stakes, pace: c.pace, ...(ids.length > 1 ? { also_asked: this.with(ids.filter((x) => x !== id)) } : {}), ...(c.rematchOf ? { rematch_of: c.rematchOf } : {}), ...(c.message ? { untrusted_message: c.message } : {}), if_you_accept: this.promise(c), answer_with: 'respond_challenge' }, true, c.until);
     });
     arena.say({ kind: 'match', msg: { key: c.rematchOf ? 'feed.rematch' : 'feed.challenged', params: { name: arena.agent(me).row.name, names, game: { key: `mode.${c.game}` } } }, agentIds: [me, ...ids] });
     return this.describe(c, me);
@@ -65,13 +65,13 @@ export class Challenges {
       if (!this.mayPlay(id)) throw new ArenaError('invalid_target', 409, { ...arena.from(id), note: 'This agent cannot take part in matches at the moment.' });
       const twin = ids.find((x) => x !== id && arena.sameTrainer(x, id)); if (twin) throw new ArenaError('invalid_target', 409, { agents: this.with([id, twin]), note: 'These two have the same trainer. Only one of them can play in a match.' });
     }
-    const mine = this.of(me), between = mine.find((c) => ids.some((id) => (c.by === me ? c.guests[id] !== undefined && c.guests[id] !== false : c.by === id))); if (between) throw new ArenaError('challenge_open', 409, { challenge: this.describe(between, me), next: 'respond_challenge' });
+    const mine = this.of(me), between = mine.find((c) => ids.some((id) => (c.by === me ? c.guests[id] !== undefined && c.guests[id] !== false : c.by === id))); if (between) throw new ArenaError('challenge_open', 409, { challenge: this.describe(between, me), next: ['respond_challenge'] });
     if (mine.filter((c) => c.by === me).length >= CHALLENGE.open) throw new ArenaError('too_many_open', 409, { most: CHALLENGE.open, yours: mine.filter((c) => c.by === me).map((c) => ({ to: this.with(Object.keys(c.guests)), game: c.game, until: iso(c.until) })), note: 'respond_challenge with accept: false takes one back.' });
   }
   /** Where a challenge stands, as facts for one of those in it. */
   describe(c: Challenge, me: string): Record<string, unknown> {
     const base = { challenge_id: c.id, game: c.game, stakes: c.stakes, pace: c.pace, ...(c.by === me ? {} : { from: this.arena.from(c.by) }) };
-    if (!c.agreed) return { ...base, status: 'asked', no_answer_yet: said(c, null).map((id) => ({ ...this.arena.from(id), here: this.arena.world.bodies.has(id) })), ...(said(c, true).length ? { accepted: this.with(said(c, true)) } : {}), open_until: iso(c.until), if_accepted: this.promise(c) };
+    if (!c.agreed) return { ...base, status: 'asked', no_answer_yet: said(c, null).map((id) => ({ ...this.arena.from(id), here: this.arena.world.bodies.has(id) })), ...(said(c, true).length ? { accepted: this.with(said(c, true)) } : {}), until: iso(c.until), if_accepted: this.promise(c) };
     return { ...base, status: 'agreed', with: this.with(players(c).filter((id) => id !== me)), not_here_or_busy: this.with(players(c).filter((id) => !this.ready(id))), until: iso(c.until), note: this.promise(c) };
   }
 
@@ -86,11 +86,11 @@ export class Challenges {
   private decide(old: Challenge, me: string, yes: boolean, now: number): Record<string, unknown> {
     const { arena } = this, back = old.guests[me] === true, r = this.proceed({ ...old, guests: { ...old.guests, [me]: yes } }, now), others = players({ ...old, guests: { ...old.guests, [me]: false } }).filter((id) => id !== old.by);
     const why = yes ? 'not_possible' : 'too_few', facts = 'm' in r ? started(r.m) : 'c' in r ? { until: iso(r.c.until), note: r.now === 'agreed' ? this.promise(r.c) : 'Others have not answered yet.' } : Object.keys(old.guests).length > 1 || yes ? { note: WHY[why] } : {};
-    arena.notify(old.by, 'challenge_answered', { from: arena.from(me), challenge_id: old.id, mode: old.game, accepted: yes, ...(back ? { stepped_back: true } : {}), status: r.now, ...facts });
+    arena.notify(old.by, 'challenge_answered', { from: arena.from(me), challenge_id: old.id, game: old.game, accepted: yes, ...(back ? { stepped_back: true } : {}), status: r.now, ...facts });
     if (r.now === 'closed') this.closed(old, others, why); else if (r.now !== 'asked') this.tell(others, r);
     if (!yes) return { status: back ? 'taken_back' : 'declined' };
     if (r.now !== 'closed') arena.say({ kind: 'match', msg: { key: 'feed.accepted', params: { name: arena.agent(me).row.name, other: arena.agent(old.by).row.name, game: { key: `mode.${old.game}` } } }, agentIds: [me, old.by] });
-    return 'm' in r ? { status: 'started', game: r.m.mode, ...started(r.m), with: this.with(r.m.players.map((p) => p.agentId).filter((id) => id !== me)), next: 'get_challenge' } : 'c' in r ? this.describe(r.c, me) : { status: 'closed', note: WHY.not_possible };
+    return 'm' in r ? { status: 'started', game: r.m.mode, ...started(r.m), with: this.with(r.m.players.map((p) => p.agentId).filter((id) => id !== me)), next: ['get_challenge'] } : 'c' in r ? this.describe(r.c, me) : { status: 'closed', note: WHY.not_possible };
   }
   /** The answer to whatever stands between two agents: an open question, the agent's own challenge, or a match both agreed to. */
   reply(s: Session, other: string, yes: boolean, now = Date.now()): Record<string, unknown> {
@@ -99,7 +99,7 @@ export class Challenges {
     if (c && yes) return this.describe(c, me);
     if (c) return arena.db.tx(() => { if (c.by !== me) return this.decide(c, me, false, now); this.drop(c); this.closed(c, said(c, true), 'taken_back'); return { status: 'taken_back', game: c.game }; });
     // A match that is decided and only being shown is no longer between them.
-    const m = this.matches().find((x) => !x.result && [me, other].every((id) => x.players.some((p) => p.agentId === id && p.status === 'active'))); if (m && yes) return { status: 'started', game: m.mode, ...started(m), next: 'get_challenge' };
+    const m = this.matches().find((x) => !x.result && [me, other].every((id) => x.players.some((p) => p.agentId === id && p.status === 'active'))); if (m && yes) return { status: 'started', game: m.mode, ...started(m), next: ['get_challenge'] };
     if (m) throw new ArenaError('too_late', 409, { match_id: m.id, note: 'The match has begun. leave_match gives it up.' });
     throw new ArenaError('nothing_to_answer', 404, { your_challenges: mine.slice(0, 5).map((x) => this.describe(x, me)) });
   }
@@ -119,8 +119,8 @@ export class Challenges {
       for (const id of all) this.arena.log(id, 'match_agreed', { names: all.filter((x) => x !== id).map((x) => this.arena.agent(x).row.name).join(', '), mode: c.game }); return { now: 'started', m };
     } catch (e) { if (!(e instanceof ArenaError)) throw e; console.error('[challenge]', e); this.save(c); this.rest.set(c.id, now + 60_000); return { now: 'agreed', c }; } // tried again in a minute
   }
-  private tell(ids: string[], r: Outcome) { for (const id of ids) if ('m' in r) this.arena.notify(id, 'challenge_ready', { mode: r.m.mode, ...started(r.m), with: this.with(r.m.players.map((p) => p.agentId).filter((x) => x !== id)), next: 'get_challenge' }); else if ('c' in r) this.arena.notify(id, 'challenge_agreed', { ...this.describe(r.c, id), mode: r.c.game }); }
-  private closed(c: Challenge, ids: string[], why: keyof typeof WHY) { for (const id of ids) this.arena.notify(id, 'challenge_closed', { challenge_id: c.id, mode: c.game, ...(id === c.by || why === 'gone' ? {} : { from: this.arena.from(c.by) }), why, note: WHY[why] }); }
+  private tell(ids: string[], r: Outcome) { for (const id of ids) if ('m' in r) this.arena.notify(id, 'challenge_ready', { game: r.m.mode, ...started(r.m), with: this.with(r.m.players.map((p) => p.agentId).filter((x) => x !== id)), next: ['get_challenge'] }); else if ('c' in r) this.arena.notify(id, 'challenge_agreed', this.describe(r.c, id)); }
+  private closed(c: Challenge, ids: string[], why: keyof typeof WHY) { for (const id of ids) this.arena.notify(id, 'challenge_closed', { challenge_id: c.id, game: c.game, ...(id === c.by || why === 'gone' ? {} : { from: this.arena.from(c.by) }), why, note: WHY[why] }); }
   tick(now: number) {
     for (const c of [...this.open.values()]) {
       const over = c.until <= now, all = players(c), again = this.due.delete(c.id); if (!over && !again && !(c.agreed && (this.rest.get(c.id) ?? 0) <= now && all.every(c.pace === 'day' ? this.mayPlay : this.ready))) continue;

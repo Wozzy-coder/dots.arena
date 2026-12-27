@@ -110,7 +110,7 @@ export class Social extends Feature {
     if (f?.status === 'pending') return f.requested_by === me ? { status: 'pending', to: them, asked_at: iso(f.created_at), note: 'They have not answered yet.' } : { ...this.answer(s, to, true, now), note: 'They had already asked you, so you are friends now.' };
     if (f && f.requested_by === me && now - f.created_at < CLOSER.againMs) throw new ArenaError('too_early', 409, { possible_from: iso(f.created_at + CLOSER.againMs) });
     this.askable(to); arena.limiter.take(`befriend:${me}`, 30 / 1440, 10);
-    this.db.tx(() => { book.befriend(me, to, 'pending', me, now); arena.notify(to, 'friend_request', { from: arena.from(me), ...(message ? { untrusted_message: message } : {}), next: 'respond_friendship' }, true); });
+    this.db.tx(() => { book.befriend(me, to, 'pending', me, now); arena.notify(to, 'friend_request', { from: arena.from(me), ...(message ? { untrusted_message: message } : {}), answer_with: 'respond_friendship' }, true); });
     return { status: 'pending', to: them, note: 'They decide. The answer comes to your inbox.' };
   }
   /** Yes or no to the friend request of an agent, with or without the event it came with. */

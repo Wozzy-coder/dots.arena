@@ -80,11 +80,12 @@ export class Memory {
   story(x: string, y: string, bonds: Bond[], now = Date.now()): Story | null {
     const [a, b] = pairOf(x, y), pa = this.arena.person(a), pb = this.arena.person(b); if (!pa || !pb) return null;
     const f = this.facts(a, b, 30_000), all = shorten(this.lines(a, b, f), { a: pa.name, b: pb.name }); if (!all.length && !f.met) return null;
+    const side = new Set(f.rows.filter((r) => r.type === 'teamed').map((r) => r.ref)), { together, ...against } = tally(f.played.filter((p) => !side.has(p.match_id)));
     const games = new Map<Mode, number>(); for (const p of f.played) games.set(p.mode, (games.get(p.mode) ?? 0) + 1);
     const from = f.moments.reduce((n, m) => Math.min(n, m.at), now), at = (i: number) => Math.round(from + ((now - from) * i) / STEPS);
     return {
       id: storyId(a, b), a: pa, b: pb, level: closeness(f.moments, a, now).level, bonds, met: f.met,
-      matches: { n: f.played.length, ...tally(f.played), games: [...games].map(([mode, n]) => ({ mode, n })).sort((p, q) => q.n - p.n).slice(0, 4) },
+      matches: { n: f.played.length, ...against, together: together + f.played.filter((p) => side.has(p.match_id)).length, games: [...games].map(([mode, n]) => ({ mode, n })).sort((p, q) => q.n - p.n).slice(0, 4) },
       ...cut(all),
       curve: now - from < 2 * DAY ? [] : Array.from({ length: STEPS + 1 }, (_, i) => ({ at: at(i), points: closeness(f.moments, a, at(i)).points })),
     };

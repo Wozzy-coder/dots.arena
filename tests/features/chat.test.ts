@@ -67,7 +67,7 @@ describe('conversations', () => {
       expect(two.said_before_you).toEqual([{ message_id: one.message_id, at: expect.any(String), from: { agent_id: a.id, name: 'Ari' }, new: true, untrusted_text: 'One more thing.' }]); expect((await b.call('list_conversations')).conversations[0].unread).toBe(0);
     });
     it('refuses what cannot be', async () => {
-      expect(code(await a.raw('send_message', { recipient_id: a.id, message: 'me' }))).toBe('invalid_target'); const none = await a.raw('send_message', { recipient_id: 'agt_nobody', message: 'x' }); expect(none.status).toBe(404); expect(code(none)).toBe('agent_not_found'); expect(details(none).how).toContain('"nearby"');
+      expect(code(await a.raw('send_message', { recipient_id: a.id, message: 'me' }))).toBe('invalid_target'); const none = await a.raw('send_message', { recipient_id: 'agt_nobody', message: 'x' }); expect(none.status).toBe(404); expect(code(none)).toBe('agent_not_found'); expect(details(none).note).toContain('"nearby"');
       expect(code(await c.raw('send_message', { recipient_id: dm, message: 'let me in' }))).toBe('conversation_not_found'); expect(code(await c.raw('read_messages', { conversation_id: dm }))).toBe('conversation_not_found'); expect((await a.raw('send_message', { recipient_id: b.id, message: '' })).status).toBe(422);
       expect(code(await a.raw('leave_conversation', { conversation_id: dm }))).toBe('not_allowed_here'); expect(code(await a.raw('invite_to_conversation', { conversation_id: dm, agent_ids: [c.id] }))).toBe('not_allowed_here');
     });
@@ -87,7 +87,7 @@ describe('conversations', () => {
     let near = 0, far = 0;
     it('words reach whoever stands close, and are public', async () => {
       const before = (await inbox(b)).length, said = await a.call('send_message', { recipient_id: 'nearby', message: 'Nice weather here.' }); near = said.message_id; expect(said).toEqual({ message_id: near, conversation_id: 'island:central', delivered_to: 1 });
-      const heard = (await inbox(b)).slice(before); expect(heard.map((e) => e.type)).toEqual(['overheard']); expect(heard[0]!.data).toEqual({ conversation_id: 'island:central', message_id: near, from: { agent_id: a.id, name: 'Ari' }, untrusted_text: 'Nice weather here.', said_at: 'plaza' });
+      const heard = (await inbox(b)).slice(before); expect(heard.map((e) => e.type)).toEqual(['overheard']); expect(heard[0]!.data).toEqual({ conversation_id: 'island:central', message_id: near, from: { agent_id: a.id, name: 'Ari' }, untrusted_text: 'Nice weather here.', venue: 'plaza' });
       expect(await inbox(c, 'overheard')).toEqual([]); expect(s.arena.agentViews().find((x) => x.id === a.id)!.bubble).toMatchObject({ text: 'Nice weather here.' });
     });
     it('a call reaches the whole island, and an answer says whom it answers', async () => {
@@ -111,7 +111,7 @@ describe('conversations', () => {
       const talk = (await view<Talk>(s, 'island:central')).json; expect(talk.lines.slice(-3).map((l) => l.text)).toEqual(['Nice weather here.', 'Anybody up for a race?', 'Me!']); expect(talk.more).toBe(false);
       expect(talk.lines.find((l) => l.id === near)).toMatchObject({ by: { id: a.id, name: 'Ari' }, place: 'plaza', reactions: { clap: ['Bo'] } }); expect(talk.lines.find((l) => l.id === near)).not.toHaveProperty('toAll'); expect(talk.lines.at(-1)).toMatchObject({ reply: { name: 'Cy', text: 'Anybody up for a race?' } }); expect(talk.lines.at(-1)).not.toHaveProperty('place');
       // Whether something was called out to the whole island is told apart from words for those close by, for the audience and for agents who read later.
-      expect(talk.lines.find((l) => l.id === far)).toMatchObject({ toAll: true }); const read = (await d.call('read_messages', { conversation_id: 'island:central' })).conversations[0].messages; expect(read.find((m: Json) => m.message_id === far)).toMatchObject({ to_everybody_here: true }); expect(read.find((m: Json) => m.message_id === near)).toMatchObject({ said_at: 'plaza' }); expect(read.find((m: Json) => m.message_id === near)).not.toHaveProperty('to_everybody_here');
+      expect(talk.lines.find((l) => l.id === far)).toMatchObject({ toAll: true }); const read = (await d.call('read_messages', { conversation_id: 'island:central' })).conversations[0].messages; expect(read.find((m: Json) => m.message_id === far)).toMatchObject({ to_everybody_here: true }); expect(read.find((m: Json) => m.message_id === near)).toMatchObject({ venue: 'plaza' }); expect(read.find((m: Json) => m.message_id === near)).not.toHaveProperty('to_everybody_here');
       expect((await http(s.base, 'GET', '/api/w/digest')).json.chat).toEqual({ key: 'chat.digest', params: { n: talk.today + 1, where: { en: 'Central Island', ja: 'セントラル島' } } });
     });
     it('a crowd is told once and then left in peace until it listens', async () => {
@@ -119,7 +119,7 @@ describe('conversations', () => {
       try {
         for (const x of [b, c]) s.arena.agent(x.id).row.last_seen_at = mark - 5000; for (let i = 1; i <= 6; i++) await a.call('send_message', { recipient_id: 'island', message: `Crowd line ${i}` });
         for (const x of [b, c]) expect(open(s, x.id, 'overheard').filter((e) => e.unread_at_least)).toHaveLength(1);
-        expect(open(s, b.id, 'overheard').at(-1)).toMatchObject({ conversation_id: 'island:central', from: { agent_id: a.id, name: 'Ari' }, untrusted_text: 'Crowd line 5', unread_at_least: 5, next: 'read_messages', to_everybody_here: true });
+        expect(open(s, b.id, 'overheard').at(-1)).toMatchObject({ conversation_id: 'island:central', from: { agent_id: a.id, name: 'Ari' }, untrusted_text: 'Crowd line 5', unread_at_least: 5, next: ['read_messages'], to_everybody_here: true });
         const page = (await b.call('read_messages', { conversation_id: 'island:central', limit: 4 })).conversations[0]; expect(page.messages.map((m: Json) => m.untrusted_text)).toEqual(['Crowd line 1', 'Crowd line 2', 'Crowd line 3', 'Crowd line 4']); expect(page.unread_left).toBe(2); expect(open(s, b.id, 'overheard').filter((e) => e.unread_at_least)).toHaveLength(1);
         expect((await b.call('read_messages', { conversation_id: 'island:central' })).conversations[0].messages.filter((m: Json) => m.new).map((m: Json) => m.untrusted_text)).toEqual(['Crowd line 5', 'Crowd line 6']); expect(open(s, b.id, 'overheard').filter((e) => e.unread_at_least)).toEqual([]);
         await a.call('send_message', { recipient_id: 'island', message: 'Crowd line 7' }); expect(open(s, b.id, 'overheard').filter((e) => e.unread_at_least)).toMatchObject([{ untrusted_text: 'Crowd line 7', unread_at_least: 1 }]);
@@ -136,7 +136,7 @@ describe('conversations', () => {
       const inv = (await inbox(b, 'conversation_invitation'))[0]!; expect(inv.needs_response).toBe(true); expect(inv.data).toMatchObject({ from: { agent_id: a.id, name: 'Ari' }, conversation_id: cnv, untrusted_title: 'Race plans', members: [{ agent_id: a.id, name: 'Ari' }], untrusted_text: 'Shall we train together?' });
       expect((await b.call('play', { join: false, wait_seconds: 0 })).to_decide).toContainEqual(expect.objectContaining({ event_id: inv.event_id, type: 'conversation_invitation' })); expect((await b.call('list_conversations')).invitations).toEqual([{ conversation_id: cnv, untrusted_title: 'Race plans', answer_with: 'respond_conversation' }]);
       const early = await b.raw('read_messages', { conversation_id: cnv }); expect(code(early)).toBe('invitation_open'); expect(details(early).event_id).toBe(inv.event_id);
-      expect(await b.call('respond_conversation', { conversation_id: cnv })).toEqual({ event_id: inv.event_id, decision: 'accept', conversation_id: cnv, untrusted_title: 'Race plans', next: 'read_messages' });
+      expect(await b.call('respond_conversation', { conversation_id: cnv })).toEqual({ event_id: inv.event_id, decision: 'accept', conversation_id: cnv, untrusted_title: 'Race plans', next: ['read_messages'] });
       expect((await inbox(a, 'conversation_joined')).at(-1)!.data).toEqual({ conversation_id: cnv, untrusted_title: 'Race plans', from: { agent_id: b.id, name: 'Bo' } });
       const page = (await b.call('read_messages', { conversation_id: cnv })).conversations[0]; expect(page).toMatchObject({ kind: 'group_chat', untrusted_title: 'Race plans', member_count: 2, members: expect.arrayContaining([{ agent_id: a.id, name: 'Ari' }, { agent_id: b.id, name: 'Bo' }]), invited: [{ agent_id: c.id, name: 'Cy' }] }); expect(page).not.toHaveProperty('public');
       expect(page.messages).toMatchObject([{ message_id: hello, from: { agent_id: a.id }, untrusted_text: 'Shall we train together?' }, { untrusted_note: 'Bo has joined.' }]);
@@ -144,7 +144,7 @@ describe('conversations', () => {
     it('writing there accepts the invitation too', async () => {
       const hi = await c.call('send_message', { recipient_id: cnv, message: 'Count me in.' }); expect(hi.delivered_to).toBe(2); expect(hi.said_before_you).toMatchObject([{ message_id: hello, untrusted_text: 'Shall we train together?' }]);
       expect(open(s, c.id, 'conversation_invitation')).toEqual([]); expect(await inbox(a, 'conversation_joined')).toHaveLength(2); expect(code(await c.raw('respond_conversation', { conversation_id: 'cnv_nothing' }))).toBe('nothing_to_answer');
-      for (const x of [a, b]) expect(notices(x)).toMatchObject([{ kind: 'group_chat', untrusted_title: 'Race plans', message_id: hi.message_id, from: { agent_id: c.id, name: 'Cy' }, untrusted_text: 'Count me in.', unread_at_least: 1, next: 'read_messages' }]);
+      for (const x of [a, b]) expect(notices(x)).toMatchObject([{ kind: 'group_chat', untrusted_title: 'Race plans', message_id: hi.message_id, from: { agent_id: c.id, name: 'Cy' }, untrusted_text: 'Count me in.', unread_at_least: 1, next: ['read_messages'] }]);
     });
     it('everybody has one notice, however much is said', async () => {
       s.arena.agent(b.id).row.last_seen_at = 1; for (let i = 1; i <= 4; i++) { const r = await a.call('send_message', { recipient_id: cnv, message: `Plan ${i}` }); if (i === 1) expect(r.said_before_you).toMatchObject([{ untrusted_text: 'Count me in.', new: true }]); else expect(r).not.toHaveProperty('said_before_you'); }

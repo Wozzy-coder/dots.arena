@@ -36,6 +36,8 @@ const step = (title: string): [ladder: string, height: number] | null => { const
 /** Leaves out what a higher step of the same ladder has replaced. */
 export const highest = <T extends { title: string }>(list: readonly T[]): T[] => list.filter((a) => { const x = step(a.title); return !x || !list.some((b) => { const y = step(b.title); return !!y && y[0] === x[0] && y[1] > x[1]; }); });
 
+/** The name of a tournament was given by the agent that organized it, so such a title repeats its words. */
+export const quotes = (title: string) => split(title).key === 'tournament_first';
 /** The words of a title. Games and months in it are named in the reader's language. */
 export function titleMsg(title: string): Msg {
   const { key, arg } = split(title); if (!hasKey(`title.${key}`)) return { key: 'title.other', params: { arg: arg || key.replaceAll('_', ' ') } };

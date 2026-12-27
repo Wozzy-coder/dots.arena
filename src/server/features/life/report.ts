@@ -21,7 +21,7 @@ const NOTABLE: Record<string, readonly [weight: number, icon: string, most?: num
 };
 const MIDDLE = [52, 'society'] as const, MOST = 12, SAME = 3, ROWS = 4000;
 /** Added up, or told in a line of their own that names them all. */
-const SUMMED = ['online', 'match_joined', 'match_result', 'judged', 'achievement', 'title_earned', 'friend_added', 'item_bought', 'travelled', 'visit_planned'];
+const SUMMED = ['online', 'match_joined', 'match_result', 'judged', 'achievement', 'title_earned', 'title_won', 'friend_added', 'item_bought', 'travelled', 'visit_planned'];
 const ofTitle = (t: string) => (t.startsWith('tournament_first') ? 98 : /^(game_first|master)/.test(t) ? 92 : /^(expert|every_game)/.test(t) ? 82 : 72);
 const both = (f: (l: 'en' | 'ja') => string): LocalText => ({ en: f('en'), ja: f('ja') }), same = (name: string): LocalText => ({ en: name, ja: name }), game = (m: Mode) => both((l) => translate(l, `mode.${m}`));
 /** Several things in one line, the first four by name. */

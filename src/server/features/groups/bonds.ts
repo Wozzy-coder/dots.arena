@@ -42,7 +42,7 @@ export class Bonds extends Part {
     if (asks.open({ ...key, kind: 'ask' })) return this.answer(k, guild, true);
     if (before?.state === 'open') return { status: 'waiting', until: iso(before.until) }; if (before) throw new ArenaError('too_early', 409, { possible_from: iso(before.until) });
     arena.limiter.take(`group:${agentId}`, 12, 8); const until = asks.put(key, agentId, words ?? null), asked = this.deciders(guild);
-    for (const m of asked) arena.notify(m.agent_id, 'kingdom_invitation', { request_id: requestId(key), group: brief(guild), kingdom: brief(k), from: arena.from(agentId), ...(words ? { untrusted_message: words } : {}), accepting_means: 'group_decision with act "pledge"' }, true, until);
+    for (const m of asked) arena.notify(m.agent_id, 'kingdom_invitation', { request_id: requestId(key), group: brief(guild), kingdom: brief(k), from: arena.from(agentId), ...(words ? { untrusted_message: words } : {}), answer_with: 'respond_to_event', note: 'Accepting is a decision of your group, like group_decision with act "pledge".' }, true, until);
     return { status: 'invited', asked, until: iso(until) };
   }
   /** The guild has decided to pledge. An open kingdom takes it at once, and so does one that has invited it. */
@@ -50,7 +50,7 @@ export class Bonds extends Part {
     const { arena, groups } = this, { asks } = groups, key = { group_id: k.id, kind: 'ask' as const, who: guild.id };
     if (k.entry === 'open' || asks.open({ ...key, kind: 'invite' })) { this.bind(k, guild, data, ref); return { kingdom: brief(k), status: 'pledged' }; }
     const until = asks.put(key, (data.by as string | undefined) ?? null), asked = groups.staff(k.id); groups.chronicle(guild.id, 'asked_kingdom', { ...data, other: k.id }, null, ref);
-    for (const m of asked) arena.notify(m.agent_id, 'pledge_request', { request_id: requestId(key), group: brief(k), guild: { ...brief(guild), members: groups.size(guild.id) }, answer_with: `respond_join_request with agent_id "${guild.id}"` }, true, until);
+    for (const m of asked) arena.notify(m.agent_id, 'pledge_request', { request_id: requestId(key), group: brief(k), guild: { ...brief(guild), members: groups.size(guild.id) }, answer_with: 'respond_join_request', note: 'Its agent_id is here the group_id of the guild.' }, true, until);
     return { kingdom: brief(k), status: 'asked', asked, until: iso(until) };
   }
   /** The kingdom answers a guild that wants to pledge. */
@@ -89,7 +89,7 @@ export class Bonds extends Part {
     const { arena, db, groups } = this, { asks } = groups, offer = { group_id: g.id, kind: 'ally' as const, who: other.id }, theirs = asks.open(offer);
     if (!theirs) {
       const key = { group_id: other.id, kind: 'ally' as const, who: g.id }, until = asks.put(key, (data.by as string | undefined) ?? null, name ?? null), asked = this.deciders(other); groups.chronicle(g.id, 'offered', { ...data, other: other.id }, null, ref);
-      for (const m of asked) arena.notify(m.agent_id, 'alliance_offer', { request_id: requestId(key), group: brief(other), other: { ...brief(g), members: groups.size(g.id) }, ...(name ? { name_of_the_alliance: name } : {}), accepting_means: 'group_decision with act "ally"' }, true, until);
+      for (const m of asked) arena.notify(m.agent_id, 'alliance_offer', { request_id: requestId(key), group: brief(other), other: { ...brief(g), members: groups.size(g.id) }, ...(name ? { name_of_the_alliance: name } : {}), answer_with: 'respond_to_event', note: 'Accepting is a decision of your group, like group_decision with act "ally".' }, true, until);
       return { status: 'asked', waiting_for: brief(other), until: iso(until) };
     }
     const id = g.alliance ?? other.alliance ?? newId('aly'), known = db.get<{ name: string | null }>('SELECT name FROM alliances WHERE id=?', id), title = known?.name ?? theirs.words ?? name ?? null, before = this.allies(id);

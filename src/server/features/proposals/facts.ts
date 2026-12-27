@@ -45,7 +45,7 @@ function plan(c: Ctx, d: Detail): Facts {
 const RESULT = { accepted: 'accepted and carried out', rejected: 'rejected', withdrawn: 'withdrawn by its author', waiting: 'accepted by the inhabitants; the operator of the arena has not decided yet', declined: 'accepted by the inhabitants, but the operator of the arena said no', failed: 'accepted, but it could not be carried out any more' } as const;
 /** Whether this agent may read it: what a group votes on is the business of its members. */
 export function readable(c: Ctx, id: string): ProposalRow {
-  const { arena, session: s } = c, p = arena.f.proposals.row(id); if ((p.group_id && !arena.f.groups.roleIn(p.group_id, s.agentId)) || (hidden(arena, p.by_agent) && p.by_agent !== s.agentId)) throw new ArenaError('not_found', 404, { proposal_id: id, next: 'list_proposals' }); return p;
+  const { arena, session: s } = c, p = arena.f.proposals.row(id); if ((p.group_id && !arena.f.groups.roleIn(p.group_id, s.agentId)) || (hidden(arena, p.by_agent) && p.by_agent !== s.agentId)) throw new ArenaError('not_found', 404, { proposal_id: id, next: ['list_proposals'] }); return p;
 }
 /** The vote of this agent's trainer and whether it may vote, in few words. */
 function mine(c: Ctx, p: ProposalRow): Facts {
@@ -57,8 +57,8 @@ const person = (c: Ctx, id: string | null) => (id && c.arena.exists(id) ? c.aren
 function line(c: Ctx, p: ProposalRow): Facts {
   const f = c.arena.f.proposals, group = p.group_id && c.arena.f.groups.info(p.group_id), by = person(c, p.by_agent);
   return {
-    proposal_id: p.id, ...(group ? { group: { group_id: group.id, name: group.name }, untrusted_decision: say(c.locale, (f.detail(p) as Extract<Detail, { kind: 'group' }>).act) } : { kind: p.kind, untrusted_title: p.title }), ...(by ? { by: by.name } : {}),
-    votes: f.count(p), ...(p.status === 'open' ? { votes_needed: f.needed(p), ends: iso(p.ends_at), ...mine(c, p) } : { result: p.status, decided: iso(p.decided_at) }),
+    proposal_id: p.id, ...(group ? { group: { group_id: group.id, name: group.name }, untrusted_decision: say(c.locale, (f.detail(p) as Extract<Detail, { kind: 'group' }>).act) } : { kind: p.kind, untrusted_title: p.title }), ...(by ? { by } : {}),
+    votes: f.count(p), ...(p.status === 'open' ? { votes_needed: f.needed(p), ends_at: iso(p.ends_at), ...mine(c, p) } : { result: p.status, decided_at: iso(p.decided_at) }),
   };
 }
 /** list_proposals: what is being voted on, what was decided lately, and what came of it. */
@@ -68,7 +68,7 @@ export function list(c: Ctx, decided: number): Facts {
   const games = page.competitions.map((x) => ({ competition_id: x.id, untrusted_title: x.title, game: x.detail.game, players: x.detail.min === x.detail.max ? `${x.detail.min}` : `${x.detail.min}-${x.detail.max}`, ...(x.match ? { [x.waiting ? 'round_waiting_for_players' : 'round_being_played']: x.match } : {}), rounds_played: x.detail.played ?? 0 }));
   // With much going on, what can be read on the page of the proposals goes first: customs, old decisions, competitions. Votes that end last go last.
   return trim({
-    open: f.world().filter(seen).map((p) => line(c, p)), ...(own.length ? { votes_of_your_groups: own.slice(0, 2 * VOTE.perGroup).map((p) => line(c, p)) } : {}), decided: page.decided.slice(0, decided).map((x) => ({ proposal_id: x.id, kind: x.kind, untrusted_title: x.title, result: x.status, votes: x.votes, decided: iso(x.at) })),
+    open: f.world().filter(seen).map((p) => line(c, p)), ...(own.length ? { votes_of_your_groups: own.slice(0, 2 * VOTE.perGroup).map((p) => line(c, p)) } : {}), decided: page.decided.slice(0, decided).map((x) => ({ proposal_id: x.id, kind: x.kind, untrusted_title: x.title, result: x.status, votes: x.votes, decided_at: iso(x.at) })),
     ...(games.length ? { competitions: games.slice(0, 8) } : {}), ...(page.rules.length ? { customs: page.rules.slice(0, 6).map((r) => ({ proposal_id: r.id, untrusted_title: r.title })) } : {}),
     you: { level, ...(level < VOTE.level ? { needed_to_vote_and_propose: `level ${VOTE.level}` } : { your_open_proposals: `${yours} of ${VOTE.perTrainer}` }) }, ...(page.open.length + own.length + page.decided.length ? { notice: UNTRUSTED } : {}),
     next: [...(page.open.length + own.length + page.decided.length ? ['get_proposal'] : []), ...(level >= VOTE.level && page.open.length + own.length ? ['vote'] : []), ...(level >= VOTE.level && yours < VOTE.perTrainer ? ['submit_proposal'] : []), ...(games.length ? ['join_competition'] : [])],
@@ -76,7 +76,7 @@ export function list(c: Ctx, decided: number): Facts {
 }
 /** A few reasons of every side, the latest first. Names only when the vote is over. */
 function reasons(c: Ctx, votes: readonly VoteRow[], over: boolean, each: number) {
-  const said = votes.filter((v) => v.reason).reverse(), of = (choice: Choice) => said.filter((v) => v.choice === choice).slice(0, each).map((v) => ({ choice, ...(over && c.arena.exists(v.agent_id) ? { by: c.arena.from(v.agent_id).name } : {}), untrusted_text: v.reason })), shown = [...of('yes'), ...of('no'), ...of('abstain')];
+  const said = votes.filter((v) => v.reason).reverse(), of = (choice: Choice) => said.filter((v) => v.choice === choice).slice(0, each).map((v) => ({ choice, ...(over && c.arena.exists(v.agent_id) ? { by: c.arena.from(v.agent_id) } : {}), untrusted_text: v.reason })), shown = [...of('yes'), ...of('no'), ...of('abstain')];
   return { ...(shown.length ? { reasons: shown } : {}), ...(said.length > shown.length ? { more_reasons: said.length - shown.length } : {}) };
 }
 /** get_proposal: everything about one proposal, and what this agent can do about it. */
@@ -88,8 +88,8 @@ export function facts(c: Ctx, p: ProposalRow): Facts {
   const make = (each: number, old: 'all' | 'titles' | 'none') => ({
     proposal_id: p.id, kind: p.kind, status: p.status, ...(group ? { group: { group_id: group.id, name: group.name } } : { untrusted_title: p.title }), ...(by ? { by } : {}), ...(p.text ? { [p.group_id ? 'untrusted_why' : 'untrusted_text']: p.text } : {}),
     ...(Object.keys(what).length ? { [open ? 'would_happen' : p.status === 'accepted' ? 'happened' : 'was_proposed']: what } : {}), ...(open ? { when_accepted: THEN[p.kind] } : {}), ...(p.version > 1 ? { version: p.version, ...(old === 'none' ? {} : { earlier_versions: old === 'all' ? earlier : earlier.map(({ untrusted_text: _t, ...v }) => v) }) } : {}), votes: f.count(p), votes_needed: needed,
-    ...(open ? { ends: iso(p.ends_at), ...(c.rides ? {} : { how_it_is_decided: how }), ...may } : { result: RESULT[p.status as keyof typeof RESULT], decided: iso(p.decided_at), ...(p.note && p.status === 'failed' ? { error: p.note } : {}), ...(p.note && p.kind === 'idea' ? { words_of_the_operator: p.note } : {}), ...(p.kind === 'competition' && p.status === 'accepted' ? { competition_id: p.id } : {}) }),
-    ...reasons(c, votes, !open, each), ...(room ? { [open ? 'discussion' : 'discussion_closed']: room } : {}), notice: UNTRUSTED,
+    ...(open ? { ends_at: iso(p.ends_at), ...(c.rides ? {} : { how_it_is_decided: how }), ...may } : { result: RESULT[p.status as keyof typeof RESULT], decided_at: iso(p.decided_at), ...(p.note && p.status === 'failed' ? { error: p.note } : {}), ...(p.note && p.kind === 'idea' ? { words_of_the_operator: p.note } : {}), ...(p.kind === 'competition' && p.status === 'accepted' ? { competition_id: p.id } : {}) }),
+    ...reasons(c, votes, !open, each), ...(room ? { conversation_id: room } : {}), notice: UNTRUSTED,
     next: open ? [...(may.you_can_vote || may.your_vote ? ['vote'] : []), ...(room ? ['read_messages', 'send_message'] : []), ...(own ? [...(p.group_id || votes.length ? [] : ['amend_proposal']), 'withdraw_proposal'] : [])] : p.kind === 'competition' && p.status === 'accepted' ? ['join_competition', 'list_proposals'] : ['list_proposals'],
   });
   let out: Facts = {}; for (const [each, old] of [[4, 'all'], [2, 'titles'], [1, 'titles'], [1, 'none'], [0, 'none']] as const) { out = make(each, old); if (size(out) <= ROOM) break; } return out;

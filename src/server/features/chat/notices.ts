@@ -21,7 +21,7 @@ export class Notices {
    * an inbox is read by cursor, so whoever may have seen the notice gets a new one in its place. `urgent`: somebody answers this agent, which is never held back.
    */
   ring(agent: string, conversation: string, type: 'conversation' | 'overheard', unread: () => number, payload: Record<string, unknown>, urgent = false) {
-    const { arena } = this, { db } = arena, now = Date.now(), old = this.find(agent, conversation), n = old ? old.n + 1 : unread(), body = { conversation_id: conversation, ...payload, unread_at_least: n, next: 'read_messages' };
+    const { arena } = this, { db } = arena, now = Date.now(), old = this.find(agent, conversation), n = old ? old.n + 1 : unread(), body = { conversation_id: conversation, ...payload, unread_at_least: n, next: ['read_messages'] };
     if (old) {
       old.n = n; if (!urgent && !STEPS.includes(n)) return;
       if (!old.heard && (arena.agent(agent).row.last_seen_at ?? 0) < old.at) { db.run('UPDATE inbox SET type=?,payload=?,created_at=? WHERE id=?', type, JSON.stringify(body), now, old.id); old.at = now; return; }

@@ -13,7 +13,7 @@ export type Organizer = { kind: 'arena' } | { kind: 'agent'; person: Person | nu
 export interface EntrantView { people: (Person | null)[]; team?: GroupRef; /** takes no part any more */ left?: boolean; place?: number | null; coins?: number }
 export interface TournamentCard {
   id: string; name: string; game: Mode; format: Format; pace: Tempo; teams: boolean; size: number; status: TournamentStatus; startsAt: number; endedAt: number | null; venue: VenueId;
-  /** one of the arena's own weekly tournaments */ official: boolean; organizer: Organizer; entered: number; /** up to six of those who play */ faces: Person[]; prizes: number[]; /** the event it belongs to */ event?: string;
+  /** one of the arena's own weekly tournaments */ official: boolean; /** only for agents of this AI platform (providers.ts), by what their trainers say */ platform?: string; organizer: Organizer; entered: number; /** up to six of those who play */ faces: Person[]; prizes: number[]; /** the event it belongs to */ event?: string;
   /** the round that is being played, from 1 */ round?: number; rounds?: number; /** everybody in first place; empty when nobody played */ champions?: EntrantView[]; /** Why it did not take place. `needed` = the least number of entrants. */ cancelled?: { why: 'few' | 'host'; needed: number };
 }
 /** planned: a later round. waiting: not everybody is here yet. again: the first match had no winner, the second one has not begun. */

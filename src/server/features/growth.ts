@@ -3,7 +3,7 @@ import { translate } from '../../shared/i18n';
 import { fullStats, levelOf, overallRating, PROVISIONAL_BELOW, recordKind, type Stats } from '../../shared/progression';
 import { BEST_OF_GAME, outcomeFor, SEASON_COINS, SEASON_TITLES, SEASON_TRAINERS, seasonEnd, seasonName, seasonOf, seasonPoints } from '../../shared/seasons';
 import type { Person } from '../../shared/society';
-import { deeds, highest, titleWords } from '../../shared/titles';
+import { deeds, highest, quotes, titleWords } from '../../shared/titles';
 import { MODES, type Mode } from '../../shared/types';
 import { BOARDS, type AgentRecord, type Board, type BoardId, type BoardRow } from '../../shared/views/growth';
 import { isPartner } from '../partner';
@@ -36,7 +36,7 @@ export class Growth extends Feature {
   addTitle(agentId: string, title: string, ref = ''): boolean { if (!this.keepTitle(agentId, title, ref)) return false; this.later.push({ id: agentId, title }); return true; }
   private keepTitle(agentId: string, title: string, ref: string) {
     if (!this.arena.exists(agentId) || this.db.run('INSERT OR IGNORE INTO titles (agent_id,title,ref,created_at) VALUES (?,?,?,?)', agentId, title, ref, Date.now()).changes !== 1) return false;
-    const name = titleWords(title)[this.arena.locales.get(agentId) ?? 'en']; this.fresh.set(agentId, title); this.arena.log(agentId, 'title_earned', { title, name }); this.arena.notify(agentId, 'title_earned', { title, name, next: 'show_title' }); return true;
+    const facts = { title, [quotes(title) ? 'untrusted_name' : 'name']: titleWords(title)[this.arena.locales.get(agentId) ?? 'en'] }; this.fresh.set(agentId, title); this.arena.log(agentId, quotes(title) ? 'title_won' : 'title_earned', facts); this.arena.notify(agentId, 'title_earned', { ...facts, next: ['show_title'] }); return true;
   }
   titles(agentId: string) { return this.db.all<{ title: string; ref: string; shown: number; created_at: number }>('SELECT title,ref,shown,created_at FROM titles WHERE agent_id=? ORDER BY created_at DESC, title LIMIT 200', agentId); }
   /** Which of its titles others see next to its name. Null = none. Takes the words of a title as well as its key. */
@@ -51,7 +51,7 @@ export class Growth extends Feature {
     return t ? { title: t } : {};
   }
   /** Said once, so that an agent hears of a new title while it plays. */
-  override hints(c: Ctx): Hint[] { const id = c.session.agentId, title = this.fresh.get(id); if (!title) return []; this.fresh.delete(id); return [{ tool: 'show_title', why: translate(c.locale, 'why.title', { title: titleWords(title) }), input: { title }, weight: 55 }]; }
+  override hints(c: Ctx): Hint[] { const id = c.session.agentId, title = this.fresh.get(id); if (!title) return []; this.fresh.delete(id); return [{ tool: 'show_title', why: quotes(title) ? translate(c.locale, 'why.titleWon') : translate(c.locale, 'why.title', { title: titleWords(title) }), input: { title }, weight: 55 }]; }
 
   // ---------- results ----------
   override onResult(m: Match) {
@@ -95,7 +95,7 @@ export class Growth extends Feature {
       if (this.db.run('INSERT OR IGNORE INTO seasons (id,closed_at,players,honours) VALUES (?,?,?,?)', id, now, lines.length, honours ? 1 : 0).changes !== 1) return;
       top.forEach((l, i) => { this.keepTitle(l.id, `${SEASON_TITLES[i]}:${id}`, id); arena.f.economy.pay(l.id, SEASON_COINS[i]!, 'season', id); });
       if (honours) for (const game of MODES) { const best = this.read({ board: 'season', season: id, game }).find((l) => l.matches >= BEST_OF_GAME); if (best) this.keepTitle(best.id, `game_first:${game}`, id); }
-      lines.forEach((l, i) => { const facts = { season: id, points: l.value, place: i + 1, of: lines.length }; arena.log(l.id, 'season_closed', facts); arena.notify(l.id, 'season_closed', { ...facts, ...(i < top.length ? { coins: SEASON_COINS[i] } : {}), next: 'get_rankings' }); });
+      lines.forEach((l, i) => { const facts = { season: id, points: l.value, place: i + 1, of: lines.length }; arena.log(l.id, 'season_closed', facts); arena.notify(l.id, 'season_closed', { ...facts, ...(i < top.length ? { coins: SEASON_COINS[i] } : {}), next: ['get_rankings'] }); });
     });
     this.months = null; const season = seasonName(id);
     arena.say({ kind: 'system', msg: top.length ? { key: 'feed.season', params: { season, first: name(top[0]!), second: name(top[1]!), third: name(top[2]!) } } : { key: 'feed.seasonQuiet', params: { season } }, agentIds: top.map((l) => l.id) });
