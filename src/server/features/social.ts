@@ -98,7 +98,7 @@ export class Social extends Feature {
   greet(s: Session, to: string, words?: string, now = Date.now()) {
     const { arena } = this, me = s.agentId; this.reach(me, to); arena.limiter.take(`greet:${me}>${to}`, 1 / 20, 2);
     const mine = arena.world.bodies.get(me), theirs = arena.world.bodies.get(to), together = !!mine && !!theirs && mine.island === theirs.island, near = together && Math.hypot(mine.x - theirs.x, mine.z - theirs.z) < SOCIAL.hear;
-    if (together) arena.world.face(me, theirs); arena.world.emote(me, 'wave', 2500); if (words && near) arena.bubble(me, words); else arena.emit('agents');
+    if (together) arena.world.face(me, theirs); arena.world.emote(me, 'wave', 2500); if (words && near && !arena.f.homes.secluded(mine.island)) arena.bubble(me, words); else arena.emit('agents');
     arena.notify(to, 'greeting', { from: arena.from(me), ...(words ? { untrusted_message: words } : {}) }); this.memory.remember(me, to, 'greeted', { by: me, at: now });
     return { greeted: arena.from(to), their_presence: arena.presence(to), ...(words ? { your_words: near ? 'heard by everybody nearby' : 'delivered to them alone' } : {}) };
   }

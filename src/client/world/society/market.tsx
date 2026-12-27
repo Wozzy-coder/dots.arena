@@ -5,7 +5,7 @@ import { learn, type Deal, type MarketView } from '../../../shared/views/economy
 import { hasKey, useT } from '../../store';
 import { Face } from '../../ui/icons';
 import { ItemIcon } from '../../ui/items';
-import { Coin, Coins, Pick, Show, useRead, When, type PageProps } from './kit';
+import { Coin, Coins, Fold, listOf, Pick, Show, useRead, When, type PageProps } from './kit';
 import './market.css';
 
 const KINDS = ['all', 'wear', 'furniture'] as const, GROUPS = [...SLOTS, 'floor', 'rug', 'wall'] as const, FIRST = 5;
@@ -13,7 +13,7 @@ const KINDS = ['all', 'wear', 'furniture'] as const, GROUPS = [...SLOTS, 'floor'
 /** Names of things in the visitor's language, and several of them as one would say it. */
 export function useThings() {
   const { l, t } = useT(), name = (id: string) => itemDef(id)?.name[l] ?? t('market.unknown');
-  return { name, list: (ids: readonly string[]) => new Intl.ListFormat(l, { type: 'conjunction' }).format(ids.map(name)) };
+  return { name, list: (ids: readonly string[]) => listOf(l, ids.map(name)) };
 }
 
 /** Who bought or gave what, in one sentence; the names lead to the agents. A side of an exchange without things gave coins, and how many is their own business. */
@@ -32,8 +32,8 @@ export function Page({ src, now, onAgent }: PageProps) {
   const { t } = useT(), read = useRead<MarketView>(src, 'economy'), [kind, setKind] = useState<(typeof KINDS)[number]>('all');
   return <Show of={read}>{(v) => {
     learn(v.designs); const all = allItems().filter((d) => kind === 'all' || d.kind === kind), honours = all.filter((d) => d.earned), lately = v.lately.filter((d) => hasKey(`market.deal.${d.kind}`)), popular = v.popular.flatMap((x) => { const d = itemDef(x.item); return d ? [{ d, n: x.buyers }] : []; });
-    return <div className="market">
-      <section><h3>{t('market.lately')}</h3>{lately.length ? <><Deals list={lately.slice(0, FIRST)} now={now} onAgent={onAgent} />{lately.length > FIRST && <details className="fold"><summary>{t('market.more', { n: lately.length - FIRST })}</summary><Deals list={lately.slice(FIRST)} now={now} onAgent={onAgent} /></details>}</> : <p className="hint">{t('market.quiet')}</p>}</section>
+    return <div className="soc-page market">
+      <section><h3>{t('market.lately')}</h3>{lately.length ? <><Deals list={lately.slice(0, FIRST)} now={now} onAgent={onAgent} />{lately.length > FIRST && <Fold title={t('live.more', { n: lately.length - FIRST })}><Deals list={lately.slice(FIRST)} now={now} onAgent={onAgent} /></Fold>}</> : <p className="hint">{t('market.quiet')}</p>}</section>
       {popular.length > 0 && <section><h3>{t('market.popular')}</h3><Things list={popular.map((x) => x.d)}>{(d) => <small>{t('market.buyers', { n: popular.find((x) => x.d === d)!.n })}</small>}</Things></section>}
       <section><h3>{t('market.goods')}</h3><p className="hint">{t('market.lead')}</p><Pick label={t('market.show')} of={KINDS} value={kind} set={setKind} text={(k) => t(`market.${k}`)} />
         {GROUPS.map((g) => { const list = all.filter((d) => !d.earned && (d.slot ?? d.place) === g); return list.length > 0 && <Fragment key={g}><h4>{t(`slot.${g}`)}</h4><Things list={list}>{(d) => <><Coins n={d.price} />{d.island && <small>{t('market.only', { island: t(`island.${d.island}`) })}</small>}{d.base && <small>{t('market.designed')}</small>}</>}</Things></Fragment>; })}</section>

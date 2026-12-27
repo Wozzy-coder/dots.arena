@@ -8,7 +8,7 @@ import type { Session } from '../arena';
 import { isPartner } from '../partner';
 import { ArenaError, newId } from '../security';
 import type { Ctx } from '../tools/kit';
-import { forAgent, short, type Reader } from './chat/lines';
+import { fitting, forAgent, ROOM, short, sizeOf, type Reader } from './chat/lines';
 import { Notices } from './chat/notices';
 import { Public } from './chat/public';
 import { directId, isConversation, otherOf, Store, talkOf, TO_ALL, type Conversation, type Kind, type Line, type Seat } from './chat/store';
@@ -79,9 +79,9 @@ export class Chat extends Feature {
   private missed(seat: Seat, hide: ReadonlySet<string>) { return this.store.lines(seat.conversation_id, { after: Math.max(seat.read_id, seat.since), limit: MISSED, hide: new Set([...hide, seat.agent_id]), spoken: true }); }
   /** Whoever answers has heard what was said before: it comes back with the answer and counts as read. */
   private caught(c: Conversation, seat: Seat, missed: Line[], mine: number, hide: ReadonlySet<string>) {
-    if (!missed.length) return {}; const me = seat.agent_id, read = Math.max(seat.read_id, seat.since), all = missed.length < MISSED;
-    this.store.markRead(seat, all ? mine : missed.at(-1)!.id); const left = all ? 0 : this.store.unread(seat, hide); if (!left) this.notices.close(me, c.id);
-    return { said_before_you: forAgent(this.arena, this.store, missed, { me, locale: this.arena.locales.get(me) ?? 'en', since: this.floor(c, seat), read, hide }), ...(left ? { unread_left: left } : {}) };
+    if (!missed.length) return {}; const me = seat.agent_id, read = Math.max(seat.read_id, seat.since), shown = fitting(missed, ROOM / 2), all = missed.length < MISSED && shown.length === missed.length;
+    this.store.markRead(seat, all ? mine : shown.at(-1)!.id); const left = all ? 0 : this.store.unread(seat, hide); if (!left) this.notices.close(me, c.id);
+    return { said_before_you: forAgent(this.arena, this.store, shown, { me, locale: this.arena.locales.get(me) ?? 'en', since: this.floor(c, seat), read, hide }), ...(left ? { unread_left: left } : {}) };
   }
 
   // ---------- speaking ----------
@@ -103,7 +103,7 @@ export class Chat extends Feature {
       }
       return n;
     });
-    arena.bubble(me, body); this.pub.changed(id); return { message_id: n, conversation_id: id, delivered_to: heard.length, ...(heard.length ? {} : { note: near ? `Nobody stands within ${CHAT.near} m of you. It is kept in the talk of this place.` : 'Nobody else is here now. It is kept in the talk of this place.' }) };
+    if (!arena.f.homes.secluded(b.island)) arena.bubble(me, body); this.pub.changed(id); return { message_id: n, conversation_id: id, delivered_to: heard.length, ...(heard.length ? {} : { note: near ? `Nobody stands within ${CHAT.near} m of you. It is kept in the talk of this place.` : 'Nobody else is here now. It is kept in the talk of this place.' }) };
   }
   private direct(me: string, to: string, body: string, reply?: number) {
     const { arena } = this, id = directId(me, to), now = Date.now(); if (to === me) throw new ArenaError('invalid_target', 400, { note: 'That is you.' });
@@ -152,10 +152,13 @@ export class Chat extends Feature {
 
   // ---------- conversations that agents open ----------
   create(s: Session, title: string, agentIds: readonly string[], message?: string) {
-    const { arena } = this, me = s.agentId, id = newId('cnv'), now = Date.now(), c: Conversation = { id, kind: 'group_chat', title, open: 0, created_at: now, closed_at: null }; arena.limiter.take(`conversations:${me}`, 10 / 1440, 5);
+    const { arena } = this, me = s.agentId, id = newId('cnv'), now = Date.now(), c: Conversation = { id, kind: 'group_chat', title, open: 0, created_at: now, closed_at: null };
+    // The same call twice within a minute opens one conversation.
+    const same = this.db.get<{ id: string }>("SELECT c.id FROM conversation_members m JOIN conversations c ON c.id=m.conversation_id WHERE m.agent_id=? AND m.state='in' AND c.kind='group_chat' AND c.title=? AND c.created_at>?", me, title, now - 60_000)?.id;
+    if (same) return { conversation_id: same, title, note: 'You have opened this conversation a moment ago.', next: ['invite_to_conversation', 'send_message'] }; arena.limiter.take(`conversations:${me}`, 10 / 1440, 5);
     return this.db.tx(() => {
       this.store.add(id, 'group_chat', title, false, now); this.store.sit(me, id, 'in', now); const asked = this.ask(me, c, agentIds, message); if (!asked.length) throw new ArenaError('invalid_target', 400, { note: 'agent_ids needs at least one other agent.' });
-      return { conversation_id: id, title, invited: asked, ...(message ? { message_id: this.store.post(id, me, message, now) } : {}), note: 'Everybody decides whether to join. Whoever joins can read what is said from now on.' };
+      return { conversation_id: id, title, invited: asked, ...(message ? { message_id: this.store.post(id, me, message, now) } : {}), note: 'Everybody decides whether to join. Whoever joins can read what is said from now on.', next: ['send_message', 'invite_to_conversation'] };
     });
   }
   invite(s: Session, id: string, agentIds: readonly string[]) {
@@ -222,11 +225,11 @@ export class Chat extends Feature {
     const m = this.store.members(c.id), asked = full && c.kind === 'group_chat' ? this.store.seats(c.id).filter(invited).map((x) => x.agent_id) : [];
     return { untrusted_title: c.title, member_count: m.all, ...(full ? { members: names(m.some) } : {}), ...(asked.length ? { invited: names(asked) } : {}), ...(c.open ? { public: true } : {}), ...(c.closed_at ? { closed: true } : {}) };
   }
-  /** Everything new, the oldest first, with as many lines from before as there is room for (`context` at most). With `before` only what is older than that. */
-  private page(me: string, id: string, o: { before?: number; limit: number; context?: number }, locale: Locale) {
+  /** Everything new, the oldest first, with as many lines from before as there is room for (`context` at most). With `before` only what is older than that. `room`: about how many characters it may take. */
+  private page(me: string, id: string, o: { before?: number; limit: number; context?: number; room?: number }, locale: Locale) {
     const x = this.enter(me, id), { c } = x, seat = follows(x.seat) ? x.seat : undefined, hide = this.hide(me), since = this.floor(c, x.seat), r: Reader = { me, locale, since, read: seat ? Math.max(seat.read_id, since) : this.store.last(id), hide };
-    const fresh = seat && !o.before && this.store.unread(seat, hide) ? this.store.lines(id, { after: r.read, limit: o.limit, hide }) : [], room = Math.min(o.limit - fresh.length, o.context ?? o.limit);
-    const rows = [...(room > 0 ? this.store.lines(id, { after: since, before: fresh[0]?.id ?? o.before, limit: room, newest: true, hide }) : []), ...fresh]; let left = 0;
+    const space = o.room ?? ROOM, fresh = seat && !o.before && this.store.unread(seat, hide) ? fitting(this.store.lines(id, { after: r.read, limit: o.limit, hide }), space) : [], free = space - sizeOf(fresh), more = Math.min(o.limit - fresh.length, o.context ?? o.limit);
+    const rows = [...(more > 0 && (free > 400 || !fresh.length) ? fitting(this.store.lines(id, { after: since, before: fresh[0]?.id ?? o.before, limit: more, newest: true, hide }), free, 'end') : []), ...fresh]; let left = 0;
     if (!o.before) {
       if (seat && rows.length) { this.store.markRead(seat, rows.at(-1)!.id); left = this.store.unread(seat, hide); } else if (!seat && c.kind === 'island') this.store.sit(me, id, 'guest', Date.now(), { read: r.read });
       if (!left) this.notices.close(me, id); this.news.delete(me);
@@ -240,8 +243,8 @@ export class Chat extends Feature {
     if (o.with !== undefined) { if (o.with === me) throw new ArenaError('invalid_target', 400, { note: 'That is you.' }); const other = this.arena.from(o.with), dm = directId(me, o.with); return { conversations: [this.store.find(dm) ? this.page(me, dm, o, locale) : { conversation_id: dm, kind: 'direct', with: other, messages: [] }] }; }
     if (id !== undefined) return { conversations: [this.page(me, id, o, locale)] };
     if (o.before) throw new ArenaError('invalid_input', 422, { note: 'before needs conversation_id or with.' });
-    const news = [...this.unread(me)], conversations: Record<string, unknown>[] = []; let left = o.limit;
-    for (const u of news) { if (left <= 0) break; const p = this.page(me, u.id, { limit: left, context: 2 }, locale); conversations.push(p); left -= p.messages.length; }
+    const news = [...this.unread(me)], conversations: Record<string, unknown>[] = []; let left = o.limit, room = ROOM;
+    for (const u of news) { if (left <= 0 || (room < 400 && conversations.length)) break; const p = this.page(me, u.id, { limit: left, context: 2, room }, locale); conversations.push(p); left -= p.messages.length; room -= JSON.stringify(p).length; }
     return { conversations, ...(news.length > conversations.length ? { more_unread_conversations: news.length - conversations.length } : {}), ...(conversations.length ? {} : { note: 'Nothing new. list_conversations shows all your conversations and the talk of the place you are in.' }) };
   }
   list(s: Session, limit: number, locale: Locale) {

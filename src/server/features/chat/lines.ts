@@ -8,6 +8,16 @@ import { TO_ALL, type Line, type Store } from './store';
 const iso = (t: number) => new Date(t).toISOString();
 export const short = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
+/** About how many characters the messages of one answer take. Whoever wants more asks for the next page. */
+export const ROOM = 3600;
+/** What these lines take in an answer: the words, and who said them when. */
+export const sizeOf = (rows: readonly Line[]) => rows.reduce((n, x) => n + 170 + (x.note ?? x.body).length + (x.reply_to ? 150 : 0), 0);
+/** As many lines as fit, from the start or from the end, but always one. */
+export function fitting(rows: Line[], room: number, from: 'start' | 'end' = 'start'): Line[] {
+  let n = 0; const list = from === 'start' ? rows : [...rows].reverse(); for (let left = room; n < list.length; n++) { left -= sizeOf([list[n]!]); if (left < 0 && n) break; }
+  return from === 'start' ? rows.slice(0, n) : rows.slice(rows.length - n);
+}
+
 /** Who reads: which messages it may see at all (above `since`), and up to where it has read. */
 export interface Reader { me: string; locale: Locale; since: number; read: number; hide: ReadonlySet<string> }
 /**

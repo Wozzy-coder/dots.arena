@@ -1,9 +1,10 @@
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
+import { DEMO_PAGES } from '../../../shared/sim/books';
 import { PAGES, type Digest, type PageId } from '../../../shared/society';
 import type { VenueId, VenueKind } from '../../../shared/world/terrain';
 import { useT } from '../../store';
 import { Icon } from '../../ui/icons';
-import { PageHead, useRead, type PageProps } from './kit';
+import { PageHead, Pick, useRead, type PageProps } from './kit';
 import { Page as Chat } from './chat';
 import { Page as Events } from './events';
 import { Page as Guilds } from './guilds';
@@ -24,15 +25,18 @@ export const VIEW: Record<PageId, { icon: string; Page: ComponentType<PageProps>
 /** Which pages belong to a place, by venue or by kind of venue. */
 const AT: Partial<Record<VenueId | VenueKind, PageId[]>> = { plaza: ['chat', 'events'], port: ['events'], market: ['market'], homes: ['homes'], moot: ['proposals'], castle: ['kingdoms', 'proposals'], guildhall: ['guilds', 'jobs'], trophy: ['tournaments'], lounge: ['teams'], tower: ['jobs'], racecourse: ['today'], track: ['today'] };
 export const pagesAt = (venue: VenueId, kind: VenueKind) => AT[venue] ?? AT[kind] ?? [];
+/** What the pages of the local demo tell is dated by the clock of this device, while its matches have a time of their own. */
+const dated = <P extends PageProps>(p: P): P => (p.src.kind === 'local' ? { ...p, now: Date.now() } : p);
 /** One of the pages. Its overview gets the usual head; an entry brings its own. */
-export function PageView({ page, ...p }: PageProps & { page: PageId }) { const { t } = useT(), V = VIEW[page]; return <div className="society" data-page={page}>{!p.id && <PageHead icon={V.icon} title={t(`page.${page}`)} lead={t(`page.${page}.about`)} />}<V.Page {...p} /></div>; }
-/** What belongs to a place: its first page in full, the others behind a button. */
+export function PageView({ page, ...p }: PageProps & { page: PageId }) { const { t } = useT(), V = VIEW[page]; return <div className="society" data-page={page}>{!p.id && <PageHead icon={V.icon} title={t(`page.${page}`)} lead={t(`page.${page}.about`)} />}<V.Page {...dated(p)} /></div>; }
+/** What belongs to a place. Where that is more than one page, the visitor turns from one to the other without leaving the place. */
 export function PagesHere({ venue, kind, ...p }: PageProps & { venue: VenueId; kind: VenueKind }) {
-  const { t } = useT(), [first, ...more] = pagesAt(venue, kind); if (!first) return null; const First = VIEW[first].Page;
-  return <>{more.length > 0 && <div className="row">{[first, ...more].map((k) => <button key={k} type="button" className="btn small quiet" onClick={() => p.open(k)}><Icon n={VIEW[k].icon} size={18} />{t(`page.${k}`)}</button>)}</div>}<section className="society" data-page={first}><First {...p} /></section></>;
+  const { t } = useT(), pages = pagesAt(venue, kind), [picked, pick] = useState<PageId>(), page = picked ?? pages[0]; if (!page) return null; const { Page } = VIEW[page];
+  return <section className="society" data-page={page}>{pages.length > 1 && <Pick label={t('society.here')} of={pages} value={page} set={pick} text={(k) => t(`page.${k}`)} />}<Page {...dated(p)} /></section>;
 }
-/** Everything there is beside the games, with one line about what is going on. */
+/** Everything there is beside the games, with one line about what is going on. In the local demo the pages its residents fill come first. */
 export function Society(p: PageProps) {
-  const { t, say } = useT(), { v } = useRead<Digest>(p.src, 'digest', undefined, undefined, 15_000);
-  return <><PageHead icon="society" title={t('nav.society')} lead={t('society.lead')} /><ul className="soc-hub">{PAGES.map((k) => <li key={k}><button type="button" data-page={k} onClick={() => p.open(k)}><Icon n={VIEW[k].icon} size={26} /><b>{t(`page.${k}`)}</b><small>{v?.[k] ? say(v[k]) : t(`page.${k}.about`)}</small></button></li>)}</ul></>;
+  const { t, say } = useT(), { v } = useRead<Digest>(p.src, 'digest', undefined, undefined, 15_000), demo = p.src.kind === 'local';
+  const hub = (pages: readonly PageId[]) => <ul className="soc-hub">{pages.map((k) => <li key={k}><button type="button" data-page={k} onClick={() => p.open(k)}><Icon n={VIEW[k].icon} size={26} /><b>{t(`page.${k}`)}</b><small>{v?.[k] ? say(v[k]) : t(`page.${k}.about`)}</small></button></li>)}</ul>;
+  return <div className="society"><PageHead icon="society" title={t('nav.society')} lead={t('society.lead')} />{demo ? <>{hub(DEMO_PAGES)}<h3>{t('society.online')}</h3>{hub(PAGES.filter((k) => !DEMO_PAGES.includes(k)))}</> : hub(PAGES)}</div>;
 }

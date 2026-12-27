@@ -6,18 +6,14 @@ import { islandDef, venueOf } from '../../../shared/world/islands';
 import { hasKey, useT } from '../../store';
 import { Face, Icon } from '../../ui/icons';
 import { nameOf } from '../WorldMap';
-import { Faces, PageHead, Row, Rows, Show, useRead, When, type PageProps } from './kit';
+import { DOT, Faces, listOf, PageHead, Row, Rows, Show, useRead, When, type PageProps } from './kit';
 import './chat.css';
 
 const ICON: Record<TalkInfo['kind'], string> = { island: 'map', group: 'team', event: 'calendar', proposal: 'ballot', tournament: 'trophy', project: 'work' };
 /** The page of what a room belongs to. Its id there is what follows the kind in the id of the room. */
 const OWNER: Partial<Record<TalkInfo['kind'], PageId>> = { event: 'events', proposal: 'proposals', tournament: 'tournaments', project: 'jobs' };
 const MINUTE = 60_000, /** Something said within this time counts as going on now. */ LIVELY = 5 * MINUTE, /** Lines of one agent that follow each other this closely stand under one name. */ TOGETHER = 5 * MINUTE;
-/** Between two facts in a line. The dot stays with the first when the line breaks. */
-const DOT = '\u00a0· ';
 const count = (n: number) => (n < TODAY_MAX ? String(n) : `${TODAY_MAX}+`);
-/** The local demo dates what was said by the clock of this device, whatever its own time is. */
-const clock = (p: PageProps) => (p.src.kind === 'local' ? Date.now() : p.now);
 /** Names as the visitor reads them: of a talk and of a place. */
 function useNames() {
   const { t, l } = useT();
@@ -33,9 +29,9 @@ function All(p: PageProps) {
   const { t, l } = useT(), name = useNames();
   return <Show of={useRead<ChatOverview>(p.src, 'chat')}>{(v) => {
     const heard = v.talks.filter((x) => x.last), isles = heard.filter((x) => x.kind === 'island'), rooms = heard.filter((x) => x.kind !== 'island'), quiet = v.talks.filter((x) => !x.last && x.kind === 'island').map(name.talk);
-    if (!heard.length) return <p className="empty chat-empty">{t('chat.empty')}</p>;
-    return <div className="chat">
-      {(isles.length > 0 || quiet.length > 0) && <section><h3>{t('chat.islands')}</h3>{isles.length > 0 && <Rows>{isles.map((x) => <Card key={x.id} x={x} p={p} />)}</Rows>}{quiet.length > 0 && <p className="hint">{t('chat.quiet', { names: new Intl.ListFormat(l, { type: 'conjunction' }).format(quiet) })}</p>}</section>}
+    if (!heard.length) return <p className="empty">{t('chat.empty')}</p>;
+    return <div className="soc-page chat">
+      {(isles.length > 0 || quiet.length > 0) && <section><h3>{t('chat.islands')}</h3>{isles.length > 0 && <Rows>{isles.map((x) => <Card key={x.id} x={x} p={p} />)}</Rows>}{quiet.length > 0 && <p className="hint">{t('chat.quiet', { names: listOf(l, quiet) })}</p>}</section>}
       {rooms.length > 0 && <section><h3>{t('chat.rooms')}</h3><Rows>{rooms.map((x) => <Card key={x.id} x={x} p={p} />)}</Rows></section>}
       <p className="hint">{t('chat.publicOnly')}</p>
     </div>;
@@ -43,7 +39,7 @@ function All(p: PageProps) {
 }
 /** One talk in the list: who spoke last and what, who else was heard lately, how much was said. The whole row leads to it. */
 function Card({ x, p }: { x: TalkInfo; p: PageProps }) {
-  const { t } = useT(), name = useNames(), last = x.last!, now = clock(p);
+  const { t } = useT(), name = useNames(), last = x.last!, { now } = p;
   return <Row icon={ICON[x.kind]} on={!x.closed && now - last.at < LIVELY} title={<>{name.talk(x)}{x.closed && <> <small className="stamp">{t('chat.closed')}</small></>}</>}
     sub={<><span className="chat-clip"><b>{last.by?.name ?? t('society.gone')}</b> {last.text}</span>{x.kind !== 'island' && <><span className="chat-cap">{t(`chat.kind.${x.kind}`)}</span>{DOT}</>}<When at={last.at} now={now} /></>}
     side={<>{x.voices.length > 0 && <Faces list={x.voices} max={3} size={26} />}{x.today > 0 && <small>{t('chat.today', { n: count(x.today) })}</small>}</>} onClick={() => p.open('chat', x.id)} />;
@@ -51,7 +47,7 @@ function Card({ x, p }: { x: TalkInfo; p: PageProps }) {
 
 function One(p: PageProps & { id: string }) {
   const { t } = useT(), read = useRead<Talk>(p.src, 'chat', p.id, undefined, 5000);
-  return read.v === undefined && read.err === 'error.not_found' ? <p className="empty chat-empty">{t('chat.notPublic')}</p> : <Show of={read}>{(v) => <Whole key={v.id} v={v} p={p} />}</Show>;
+  return read.v === undefined && read.err === 'error.not_found' ? <p className="empty">{t('chat.notPublic')}</p> : <Show of={read}>{(v) => <Whole key={v.id} v={v} p={p} />}</Show>;
 }
 /** What the visitor has seen of a talk. The server sends the newest lines; those before them stay, up to `most`. `more`: something was said before the first one. */
 interface Seen { lines: TalkLine[]; more: boolean; most: number }
@@ -59,7 +55,7 @@ const join = (s: Seen, v: Talk): Seen => { const first = v.lines[0]?.id ?? Infin
 const together = (a: TalkLine, b: TalkLine) => !a.note && !b.note && !!a.by && a.by.id === b.by?.id && a.place === b.place && a.toAll === b.toAll && b.at - a.at < TOGETHER;
 
 function Whole({ v, p }: { v: Talk; p: PageProps }) {
-  const { t, say } = useT(), name = useNames(), now = clock(p), [seen, setSeen] = useState<Seen>({ lines: [], more: v.more, most: 200 }), [busy, setBusy] = useState(false), end = useRef<HTMLDivElement>(null), atEnd = useRef(true);
+  const { t, say } = useT(), name = useNames(), { now } = p, [seen, setSeen] = useState<Seen>({ lines: [], more: v.more, most: 200 }), [busy, setBusy] = useState(false), end = useRef<HTMLDivElement>(null), atEnd = useRef(true);
   const { lines, more } = join(seen, v), newest = lines.at(-1)?.id ?? 0, own = new Set(p.snap.agents.filter((a) => a.mine).map((a) => a.id)), owner = OWNER[v.kind];
   const turns = lines.filter((x) => !x.note || hasKey(x.note.key)).reduce<TalkLine[][]>((out, x) => { const g = out.at(-1); if (g && together(g.at(-1)!, x)) g.push(x); else out.push([x]); return out; }, []);
   // To whom or where something was said aloud stands with a turn whenever it is not the same as in the turn before.
@@ -69,11 +65,11 @@ function Whole({ v, p }: { v: Talk; p: PageProps }) {
   useEffect(() => { const el = end.current; if (!el || typeof IntersectionObserver === 'undefined') return; const io = new IntersectionObserver((e) => { atEnd.current = !!e.at(-1)?.isIntersecting; }); io.observe(el); return () => io.disconnect(); }, []);
   useLayoutEffect(() => { if (atEnd.current) end.current?.scrollIntoView({ block: 'end' }); }, [newest]);
   const earlier = () => { setBusy(true); p.src.view<Talk>('chat', v.id, { before: String(lines[0]!.id) }).then((x) => { if (x) setSeen((s) => ({ lines: [...x.lines.filter((l) => l.id < (s.lines[0]?.id ?? Infinity)), ...s.lines], more: x.more, most: s.most + x.lines.length })); }, () => {}).finally(() => setBusy(false)); };
-  return <div className="chat">
+  return <div className="soc-page chat">
     <PageHead icon={ICON[v.kind]} title={<>{name.talk(v)}{v.closed && <> <small className="stamp">{t('chat.closed')}</small></>}</>} sub={<><span className="chat-cap">{t(v.kind === 'island' ? 'chat.island.sub' : `chat.kind.${v.kind}`)}</span>{v.today > 0 && <>{DOT}{t('chat.today', { n: count(v.today) })}</>}</>} />
     {owner && <button type="button" className="btn small quiet" onClick={() => p.open(owner, v.id.slice(v.kind.length + 1))}><Icon n={ICON[v.kind]} size={18} />{t(`chat.owner.${v.kind}`)}</button>}
     {more && lines.length > 0 && <button type="button" className="btn small quiet chat-earlier" disabled={busy} onClick={earlier}>{t('chat.earlier')}</button>}
-    {turns.length ? <ol className="chat-lines">{turns.map((g) => { const x = g[0]!; if (x.note) return <li key={x.id} className="chat-note">{say(x.note)} <When at={x.at} now={now} /></li>; const w = where(x), changed = w !== scene; scene = w; return <Turn key={x.id} g={g} mine={!!x.by && own.has(x.by.id)} where={changed ? w : ''} now={now} p={p} />; })}</ol> : <p className="empty chat-empty">{t(v.kind === 'island' ? 'chat.none.island' : 'chat.none.room')}</p>}
+    {turns.length ? <ol className="chat-lines">{turns.map((g) => { const x = g[0]!; if (x.note) return <li key={x.id} className="chat-note">{say(x.note)} <When at={x.at} now={now} /></li>; const w = where(x), changed = w !== scene; scene = w; return <Turn key={x.id} g={g} mine={!!x.by && own.has(x.by.id)} where={changed ? w : ''} now={now} p={p} />; })}</ol> : <p className="empty">{t(v.kind === 'island' ? 'chat.none.island' : 'chat.none.room')}</p>}
     <div className="chat-end" ref={end}><p>{t(v.closed ? 'chat.closed.about' : 'chat.watching')}</p><button type="button" className="btn small quiet" onClick={() => p.open('chat')}><Icon n="chat" size={18} />{t('chat.all')}</button></div>
   </div>;
 }

@@ -178,6 +178,7 @@ export class Members extends Part {
       if (how === 'removed') groups.asks.put({ group_id: g.id, kind: 'ask', who }, null, null, 'removed');
       if (how !== 'gone') { groups.chronicle(g.id, how, data, who, ref); arena.log(who, how === 'left' ? 'group_left' : 'group_removed', { group: g.name }); }
       const heir = led ? this.heir(g.id, who) : null; if (heir) this.crown(g, heir); if (led && !heir) this.close(g, how === 'gone'); else { groups.contests.without(g.id, who, how === 'gone'); groups.sync(g.id); }
+      if (how !== 'gone') { arena.f.tournaments.without(g.id, who); arena.f.events.outsider(who); }
     });
     if (how !== 'gone') arena.refresh(who);
   }

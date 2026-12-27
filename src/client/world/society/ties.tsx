@@ -4,11 +4,11 @@ import type { TieKind } from '../../../shared/ties';
 import type { AgentTies, Bond, Network, Story, StoryLine, Tie } from '../../../shared/views/social';
 import { favCell, useCell, useT } from '../../store';
 import { Face, Icon } from '../../ui/icons';
-import { Faces, PageHead, Person, Row, Rows, Show, useRead, When, type PageProps } from './kit';
+import { DOT, Faces, listOf, PageHead, Person, Row, Rows, Show, useRead, useTimes, When, type PageProps } from './kit';
 import './ties.css';
 
 type Kind = Bond['kind'];
-const KINDS: readonly Kind[] = ['friends', 'rival', 'mentor', 'partner'], AROUND = 8;
+const KINDS: readonly Kind[] = ['friends', 'rival', 'mentor', 'partner'], AROUND = 8, LATEST = 5;
 /** What the other one is for `me`: a mentor and its learner are not the same to each other. */
 const roleOf = (b: Bond, me: string) => (b.kind === 'mentor' ? (b.learner === me ? 'mentor' : 'learner') : b.kind);
 const isPartner = (b: Bond) => b.kind === 'partner';
@@ -29,7 +29,7 @@ const Sample = ({ kind }: { kind: Kind | 'link' }) => <svg className="ties-sampl
  * The picture is a square of 100 units, whatever its size on the screen. Names stand on the outer side of the faces, away from the lines.
  */
 function Picture({ c, links, pick, onAgent }: { c: AgentTies; links: Network['links']; pick: (id: string) => void; onAgent: (id: string) => void }) {
-  const { t } = useT(), near = c.ties.slice(0, AROUND), me = c.of.id, kinds = KINDS.filter((k) => near.some((x) => x.bonds.some((b) => b.kind === k)));
+  const { t, l } = useT(), near = c.ties.slice(0, AROUND), me = c.of.id, kinds = KINDS.filter((k) => near.some((x) => x.bonds.some((b) => b.kind === k)));
   const at = new Map(near.map((x, i) => { const a = (i / near.length) * 2 * Math.PI - Math.PI / 2, r = 36 - 2.6 * x.level; return [x.other.id, { x: 50 + r * Math.cos(a), y: 50 + r * Math.sin(a) }]; }));
   const between = links.flatMap(([p, q]) => { const a = at.get(p), b = at.get(q); return a && b ? [{ key: `${p}~${q}`, a, b }] : []; });
   return <div className="ties-map">
@@ -39,7 +39,7 @@ function Picture({ c, links, pick, onAgent }: { c: AgentTies; links: Network['li
         {near.flatMap((x) => { const p = at.get(x.other.id)!, dx = p.x - 50, dy = p.y - 50, len = Math.hypot(dx, dy); return x.bonds.map((b, k) => { const off = (k - (x.bonds.length - 1) / 2) * 2.3, ox = (-dy / len) * off, oy = (dx / len) * off; return <line key={`${x.id}/${b.kind}`} data-kind={b.kind} x1={50 + ox} y1={50 + oy} x2={p.x + ox} y2={p.y + oy} />; }); })}
       </svg>
       <button type="button" className="ties-node" data-mid="true" style={{ left: '50%', top: '50%' }} onClick={() => onAgent(me)}><Face a={c.of.avatar} size={56} /><b>{c.of.name}</b></button>
-      {near.map((x) => { const p = at.get(x.other.id)!; return <button key={x.id} type="button" className="ties-node" data-up={p.y < 49} style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-label={`${x.other.name}: ${x.bonds.map((b) => t(`ties.kind.${roleOf(b, me)}`)).join(', ')}`} onClick={() => pick(x.other.id)}><Face a={x.other.avatar} size={40} /><b>{x.other.name}</b></button>; })}
+      {near.map((x) => { const p = at.get(x.other.id)!; return <button key={x.id} type="button" className="ties-node" data-up={p.y < 49} style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-label={`${x.other.name}: ${listOf(l, x.bonds.map((b) => t(`ties.kind.${roleOf(b, me)}`)))}`} onClick={() => pick(x.other.id)}><Face a={x.other.avatar} size={40} /><b>{x.other.name}</b></button>; })}
     </div>
     <ul className="ties-legend">{kinds.map((k) => <li key={k}><Sample kind={k} />{t(`ties.legend.${k}`)}</li>)}{between.length > 0 && <li><Sample kind="link" />{t('ties.legend.link')}</li>}</ul>
     <p className="hint">{t('ties.hint')}{c.ties.length > near.length && ` ${t('ties.shown', { n: near.length })}`}</p>
@@ -55,8 +55,8 @@ export function Often({ of, p }: { of: AgentTies; p: Pick<PageProps, 'open'> }) 
 function Net({ p }: { p: PageProps }) {
   const { t, say } = useT(), marked = useCell(favCell), [picked, pick] = useState<string>(), of = picked ?? p.id, query = { ...(of ? { of } : {}), ...(marked.length ? { marked: marked.slice(-12).join(',') } : {}) };
   return <Show of={useRead<Network>(p.src, 'social', undefined, query, 15_000)}>{(v) => {
-    const c = v.centre, others = v.people.filter((x) => x.who.id !== c?.of.id), counts = c && `${t('ties.count', { n: c.total ?? c.ties.length })} · ${t('ties.followers', { n: c.followers })}`;
-    return <div className="ties">
+    const c = v.centre, others = v.people.filter((x) => x.who.id !== c?.of.id), counts = c && [t('ties.count', { n: c.total ?? c.ties.length }), c.followers > 0 && t('ties.followers', { n: c.followers })].filter(Boolean).join(DOT);
+    return <div className="soc-page ties">
       {p.id && c && <PageHead icon="heart" title={t('ties.of', { name: c.of.name })} sub={counts} />}
       {!c && <p className="empty">{t('ties.empty')}</p>}
       {c && <section>
@@ -65,7 +65,7 @@ function Net({ p }: { p: PageProps }) {
           : <><div className="row"><Person p={c.of} onAgent={p.onAgent} /></div><p className="hint">{t('ties.none', { name: c.of.name })}</p></>}
       </section>}
       {c && <Often of={c} p={p} />}
-      {v.latest.length > 0 && <section><h3>{t('ties.latest')}</h3><Rows>{v.latest.map((n) => <Row key={`${n.id}/${n.at}`} icon={<Faces list={n.who} size={30} />} title={say(n.msg)} sub={<When at={n.at} now={p.now} />} onClick={() => p.open('ties', n.id)} />)}</Rows></section>}
+      {v.latest.length > 0 && <section><h3>{t('ties.latest')}</h3><Rows>{v.latest.slice(0, LATEST).map((n) => <Row key={`${n.id}/${n.at}`} icon={<Faces list={n.who} size={30} />} title={say(n.msg)} sub={<When at={n.at} now={p.now} />} onClick={() => p.open('ties', n.id)} />)}</Rows></section>}
       {others.length > 0 && <section><h3>{t('ties.people')}</h3><div className="ties-people">{others.map((x) => <button key={x.who.id} type="button" onClick={() => pick(x.who.id)}><Face a={x.who.avatar} size={30} /><span><b>{x.who.name}</b><small>{t('ties.count', { n: x.ties })}</small></span></button>)}</div></section>}
     </div>;
   }}</Show>;
@@ -79,11 +79,11 @@ function Curve({ points }: { points: Story['curve'] }) {
   return <svg className="ties-curve" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><polygon points={`0,32 ${line} 100,32`} /><polyline points={line} /></svg>;
 }
 function Tale({ s, p }: { s: Story; p: PageProps }) {
-  const { t, l, say } = useT(), day = (at: number) => new Intl.DateTimeFormat(l, { dateStyle: 'medium' }).format(at), m = s.matches, name = (id: string) => (id === s.a.id ? s.a : s.b).name;
+  const { t, l, say } = useT(), { date: day } = useTimes(p.now), m = s.matches, name = (id: string) => (id === s.a.id ? s.a : s.b).name;
   const since = (b: Bond) => t(`ties.bond.${b.kind}`, { date: day(b.since), ...(b.learner ? { learner: name(b.learner), mentor: name(b.learner === s.a.id ? s.b.id : s.a.id) } : {}) });
   const facts: [string, number][] = [[t('ties.met'), Math.floor(s.met)], [t('ties.matches'), m.n], ...(m.a + m.b > 0 ? [[t('ties.ahead', { name: s.a.name }), m.a], [t('ties.ahead', { name: s.b.name }), m.b]] as [string, number][] : []), ...(m.level > 0 ? [[t('ties.level'), m.level]] as [string, number][] : []), ...(m.together > 0 ? [[t('ties.sameSide'), m.together]] as [string, number][] : [])];
-  return <div className="ties">
-    <PageHead icon="heart" title={t('ties.pair', { a: s.a.name, b: s.b.name })} sub={s.bonds.length ? s.bonds.map((b) => t(`ties.legend.${b.kind}`)).join(' · ') : t('ties.nothing')} />
+  return <div className="soc-page ties">
+    <PageHead icon="heart" title={t('ties.pair', { a: s.a.name, b: s.b.name })} sub={s.bonds.length ? s.bonds.map((b) => t(`ties.legend.${b.kind}`)).join(DOT) : t('ties.nothing')} />
     <div className="ties-duo">{[s.a, s.b].map((x) => <button key={x.id} type="button" onClick={() => p.onAgent(x.id)}><Face a={x.avatar} size={56} /><b>{x.name}</b></button>)}<span><Pips n={s.level} /><small>{t('ties.closeness', { n: s.level })}</small></span></div>
     {s.bonds.length > 0 && <ul className="ties-since">{s.bonds.map((b) => <li key={b.kind} data-kind={b.kind}><Sample kind={b.kind} />{since(b)}</li>)}</ul>}
     <PartnerNote bonds={s.bonds} />

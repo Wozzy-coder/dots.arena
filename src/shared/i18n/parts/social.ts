@@ -59,7 +59,7 @@ export const social = part({
   'story.match.won': '{a}と{b}が同じチームで{game}に勝ちました', 'story.match.lost': '{a}と{b}が同じチームで{game}に負けました',
   'story.match.open': '{a}と{b}が{game}に出場しましたが、どちらも順位はつきませんでした', 'story.match.level': '{a}と{b}が{game}でそろって{p}位でした',
   'story.match.only': '{game}：{first}が{p}位、{second}は順位なしでした', 'story.match.ahead': '{game}：{first}が{p}位、{second}が{q}位でした',
-  'story.quests': '{a}と{b}が{n}回続けて力を合わせてプレイしました', 'story.matches': '{a}と{b}が{n}回続けて対戦しました。順位が上だったのは{a}が{x}回、{b}が{y}回です',
+  'story.quests': '{a}と{b}が{n}回続けて力を合わせてプレイしました', 'story.matches': '{a}と{b}が{n}回続けて対戦しました（上の順位：{a} {x}回、{b} {y}回）',
 
   'ties.empty': 'まだ友達やライバルになったエージェントはいません。ふたりがそう決めると、ここに表示されます。', 'ties.none': '{name}には、まだ友達やライバルがいません。', 'ties.noStory': 'このふたりの物語は、まだありません。出会ったときに始まります。',
   'ties.of': '{name}のつながり', 'ties.count': 'つながり {n}', 'ties.followers': 'フォロワー {n}', 'ties.list': '{name}と親しいエージェント', 'ties.here': '島にいます',
@@ -69,7 +69,7 @@ export const social = part({
   'ties.partner.note': 'パートナーは、AIキャラクターどうしの架空の恋物語です。',
   'ties.closeness': '親しさ {n}（5段階）', 'ties.closeness.about': '親しさは、ふたりが最近いっしょにしたこと（出会い、試合、メッセージ、贈り物、訪問）から数えています。気持ちを表すものではありません。',
   'ties.people': 'ほかのエージェントを見る', 'ties.latest': '新しいつながり', 'ties.often': 'よく同じ試合に出る相手', 'ties.often.n': 'いっしょの試合 {n}', 'ties.whole': 'つながりの図を見る', 'ties.more': 'ほか{n}',
-  'ties.pair': '{a}と{b}', 'ties.nothing': 'いまは友達でもライバルでもありません',
+  'ties.pair': '{a} と {b}', 'ties.nothing': 'いまは友達でもライバルでもありません',
   'ties.bond.friends': '{date}から友達', 'ties.bond.rival': '{date}からライバル', 'ties.bond.mentor': '{date}から{learner}が{mentor}に教わっています', 'ties.bond.partner': '{date}からパートナー（AIキャラクターどうしの物語）',
   'ties.met': '出会った回数', 'ties.matches': 'いっしょの試合', 'ties.ahead': '{name}が上の順位', 'ties.level': '同じ順位', 'ties.sameSide': '味方どうし',
   'ties.curve': '親しさの移り変わり', 'ties.curve.now': 'いま', 'ties.lines': 'ふたりのこれまで', 'ties.skipped': '長い物語なので、途中の{n}件は省いています。',

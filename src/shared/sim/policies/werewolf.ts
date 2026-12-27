@@ -16,18 +16,18 @@ interface Plan { say: Say[]; suspect: number | null }
 interface Turn { m: Mind; me: Persona; rng: Rng; bold: number; calm: number; others: number[] }
 
 const POLITE: Partial<Record<Temper, Temper>> = { warm: 'calm', calm: 'warm' };
-/** A sentence for a situation in the player's own voice. What was heard at this fire before comes up less often, and neighbours of one temper lean to different ones. */
+/** A sentence for a situation in the player's own voice. What was heard at this fire before comes up less often, and as all speak at once, every seat leans to another one. */
 function sentence([key, name, other]: Say, { m, me, rng }: Turn, l: Locale) {
-  const heard = m.heard.map((h) => h.text).join('\n'), temper = temperOf(me), all = LINES[key].flatMap(([mood, en, ja]) => (mood === temper || mood === POLITE[temper] ? [{ mood, text: l === 'ja' ? ja : en }] : [])), own = all.filter((x) => x.mood === temper), n = (i: number | undefined) => (i === undefined ? '' : m.names[i]!);
+  const heard = m.heard.map((h) => h.text).join('\n'), temper = temperOf(me), all = LINES[key].flatMap(([mood, en, ja]) => (mood === temper || mood === POLITE[temper] ? [{ mood, text: l === 'ja' ? ja : en }] : [])), n = (i: number | undefined) => (i === undefined ? '' : m.names[i]!);
   const times = (x: string) => heard.split(x.split(/\{\w+\}/).sort((a, b) => b.length - a.length)[0]!).length - 1;
-  return rng.weighted(all, (x) => (x === own[m.me % own.length] ? 12 : x.mood === temper ? 5 : 1) * 0.15 ** times(x.text)).text.replace(/\{name\}/g, () => n(name)).replace(/\{other\}/g, () => n(other));
+  return rng.weighted(all, (x) => (x === all[m.me % all.length] ? 40 : x.mood === temper ? 5 : 1) * 0.15 ** times(x.text)).text.replace(/\{name\}/g, () => n(name)).replace(/\{other\}/g, () => n(other));
 }
 const today = (m: Mind) => m.heard.filter((h) => h.day === m.day), lastNight = (m: Mind) => m.nights.find((n) => n.day === m.day);
 /** How many others point at this player today, by a suspicion or by saying that it was out. */
 const pointed = (m: Mind, k: number) => new Set(today(m).filter((h) => h.by !== m.me && h.by !== k && (h.suspect === k || h.out.includes(k))).map((h) => h.by)).size;
 const wolvesLeft = (m: Mind) => m.counts[WOLF]! - m.known.filter((r) => r === WOLF).length;
 /** One more mistake may decide the game: time to tell what one knows, and no time to abstain. */
-const critical = (m: Mind) => m.day === m.lastDay || m.here.length <= 2 * wolvesLeft(m) + 2;
+const critical = (m: Mind) => wolvesLeft(m) > m.lastDay - m.day || m.here.length <= 2 * wolvesLeft(m) + 2;
 const claims = (m: Mind, role: number) => m.here.filter((k) => m.heard.some((h) => h.by === k && h.claim === role));
 
 // ---------- night ----------
@@ -102,7 +102,7 @@ function vote(t: Turn): { target: number | null; say: Say } {
   const { m, rng, calm, bold, others } = t, last = critical(m); let target: number | null;
   if (m.role === WOLF) {
     const pub = odds(m, false), mates = m.pack.filter((k) => m.here.includes(k)), prey = others.filter((k) => !m.pack.includes(k)), lost = mates.find((k) => pub[k]![WOLF]! > 0.6 && pointed(m, k) >= 2);
-    target = lost !== undefined && rng.chance(0.5) ? lost : rng.chance(m.day === m.lastDay ? 0.15 : 0.06) ? null : rng.weighted(prey, (k) => (0.1 + pub[k]![WOLF]! + 0.45 * pointed(m, k)) ** 2.5);
+    target = lost !== undefined && rng.chance(0.5) ? lost : rng.chance(wolvesLeft(m) > m.lastDay - m.day ? 0.15 : 0.06) ? null : rng.weighted(prey, (k) => (0.1 + pub[k]![WOLF]! + 0.45 * pointed(m, k)) ** 2.5);
   } else {
     const p = odds(m), wit = 1.4 + 2.6 * calm, fair = wolvesLeft(m) / others.length, score = (k: number) => (0.01 + p[k]![WOLF]!) ** wit * (1 + 0.5 * pointed(m, k));
     const best = rng.weighted(others, score); target = !last && p[best]![WOLF]! < fair * 1.15 && rng.chance(0.35 + 0.4 * calm - 0.3 * bold) ? null : best;

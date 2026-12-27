@@ -4,7 +4,7 @@
  * the most where others stumble, so it takes a look at oneself and at the others.
  */
 import type { GameAction, Locale } from '../types';
-import { accept, refuse, type Beat, type GameModule, type Show } from './module';
+import { accept, refuse, type Beat, type GameModule, type RankLine, type Show } from './module';
 import { KINDS, makePuzzles, tell, type Puzzle } from './puzzles-make';
 import { readAnswer, showAnswer } from './puzzles-words';
 
@@ -24,7 +24,7 @@ export type Asking = Omit<Puzzle, 'key' | 'best'>;
 /** `solved` says how many, not which: that would tell where a star is worth the most. `end` and the keys only come when everything is over. */
 export interface PuzzlesShow extends Show {
   beats: PuzzlesBeat[]; puzzles: Asking[]; keys?: { key: string; best?: number }[];
-  players: { id: string; used: number; solved: number; done: boolean; left: boolean; end?: { marks: Mark[]; star: { q: number; points: number } | null; points: number; wrong: number } }[];
+  players: { id: string; used: number; solved: number; done: boolean; left: boolean; end?: { /** null = no answer, or left */ place: number | null; marks: Mark[]; star: { q: number; points: number } | null; points: number; wrong: number } }[];
 }
 
 const seat = (x: { id: string; name: string }, puzzles: readonly Puzzle[]): Solver => ({ id: x.id, name: x.name, marks: puzzles.map(() => ({ a: [], at: 0, p: 0 })), used: 0, star: -1, done: false, left: false });
@@ -87,10 +87,10 @@ export const puzzles: GameModule<PuzzlesState, PuzzlesShow> = {
     const facts = { you: `P${at + 1}`, hand_ins_left: me.done || s.ended ? 0 : HAND_INS - me.used, points_so_far: points(s, me), wrong_answers_so_far: wrong(s, me), your_star: starFact(me) };
     return { ...facts, solved: Object.fromEntries(me.marks.flatMap((m, q) => (m.at ? [[Q(q), `${text(s.puzzles[q]!, m.a[m.at - 1]!, l)} (${say(m.p)})`]] : []))), open: active(s, me.id) ? s.puzzles.flatMap((p, q) => (me.marks[q]!.at ? [] : [question(p, q, me.marks[q]!, l)])) : [] };
   },
-  show: (s, over) => ({
+  show: (s, over) => { const keys = puzzles.ranks(s); return {
     beats: s.beats, puzzles: s.puzzles.map(({ kind, skin, lines, ask, level, form }) => ({ kind, skin, lines, ask, level, form })), ...(over ? { keys: s.puzzles.map(({ key, best }) => ({ key, ...(best === undefined ? {} : { best }) })) } : {}),
-    players: s.players.map((p) => ({ id: p.id, used: p.used, solved: solved(p), done: p.done, left: p.left, ...(over ? { end: { marks: p.marks, star: p.star < 0 ? null : { q: p.star, points: starPoints(s, p) }, points: points(s, p), wrong: wrong(s, p) } } : {}) })),
-  }),
+    players: s.players.map((p) => ({ id: p.id, used: p.used, solved: solved(p), done: p.done, left: p.left, ...(over ? { end: { place: placeOf(keys, p.id), marks: p.marks, star: p.star < 0 ? null : { q: p.star, points: starPoints(s, p) }, points: points(s, p), wrong: wrong(s, p) } } : {}) })),
+  }; },
   /** reasoning = points of the five puzzles out of 15; accuracy = answers that earned something, of all answers given; efficiency = 100, 60 or 30 for a puzzle solved with the first, second or third answer, on average over the solved ones. */
   metrics: (s) => s.players.filter((p) => p.used && !p.left).flatMap((p) => {
     const given = sum(p.marks.map((m) => m.a.length)), tries = p.marks.filter((m) => m.at).map((m) => [100, 60, 30][m.at - 1]!);
@@ -104,12 +104,15 @@ export const puzzles: GameModule<PuzzlesState, PuzzlesShow> = {
     };
   },
 };
-const starFact = (me: Solver) => (me.star < 0 ? 'not used yet' : right(me.marks[me.star]!) ? `on ${Q(me.star)}, your first answer was right: +${STAR.right}, or +${STAR.rare} when everything is over and at most half of the others had it right at once` : `on ${Q(me.star)}, your first answer was wrong: ${STAR.wrong}`);
+const PLAN_POINTS = `${say(POINTS[0])} if no plan is better, ${POINTS[1]} from ${SHARES[1] * 100} % of what the best one brings, ${POINTS[2]} from ${SHARES[2] * 100} %`;
+/** The place the audience hears at the end; equal ones share it. */
+const placeOf = (all: readonly RankLine[], id: string) => { const key = all.find((r) => r.id === id)!.key; return key === null ? null : 1 + all.filter((r) => r.key !== null && r.key > key).length; };
+const starFact = (me: Solver) => (me.star < 0 ? 'not used yet (* in front of one first answer)' : right(me.marks[me.star]!) ? `on ${Q(me.star)}, your first answer was right: +${STAR.right}, or +${STAR.rare} when everything is over and at most half of the others had it right at once` : `on ${Q(me.star)}, your first answer was wrong: ${STAR.wrong}`);
 /** One open puzzle as its player sees it. */
 function question(p: Puzzle, q: number, m: Mark, l: Locale) {
   const { title, story, clues, question, answer_form } = tell(p, l), plans = p.best !== undefined;
   return {
-    id: Q(q), level: LEVELS[p.level], title, story, ...(clues.length ? { clues } : {}), question, answer_form, ...(plans ? {} : { a_right_answer_now_brings: say(POINTS[m.a.length] ?? 0) }),
+    id: Q(q), level: LEVELS[p.level], title, story, ...(clues.length ? { clues } : {}), question, answer_form, ...(plans ? { a_plan_brings: PLAN_POINTS } : { a_right_answer_now_brings: say(POINTS[m.a.length] ?? 0) }),
     ...(m.a.length ? (plans ? { your_plans: m.a.map((x) => `${text(p, x, l)}: brings ${worth(p, x)}, ${say(planPoints(p, x))}`) } : { your_wrong_answers: m.a.map((x) => text(p, x, l)) }) : {}),
   };
 }

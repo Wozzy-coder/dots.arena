@@ -59,6 +59,10 @@ export class Economy extends Feature {
     if (amount <= 0 || from === to || this.done(from, kind, ref)) return false; if (isAgent(from)) this.maySpend(from, amount);
     return this.db.tx(() => { if (!this.book(from, -amount, kind, ref, note, to)) return false; this.book(to, amount, kind, `${ref}<${from}`, note, from); return true; });
   }
+  /** The same payment a moment ago was most likely the same call sent twice. Whoever means it twice says so with a key of its own for each. */
+  notTwice(from: string, to: string, amount: number, ms = 10_000) {
+    if (this.db.get('SELECT 1 FROM ledger WHERE account=? AND created_at>? AND other=? AND amount=? LIMIT 1', from, Date.now() - ms, to, -amount)) throw new ArenaError('already_done', 409, { paid: amount, note: 'Exactly this was paid a moment ago. To pay it once more, send an idempotency_key of its own for each payment.' });
+  }
   /** Empties an account that is no longer needed. The rest goes to `to`, or out of the world. Returns how much that was. */
   close(account: string, to: string | null, ref = 'closed'): number { const rest = this.read(account) ?? 0; if (rest) { if (to) this.transfer(account, to, rest, 'closing', ref); else this.book(account, -rest, 'closing', ref); } return rest; }
 

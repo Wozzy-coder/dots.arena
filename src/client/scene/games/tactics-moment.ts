@@ -101,7 +101,7 @@ export function outcomeOf(g: TacticsShow, m: Moment): { places: (number | null)[
   });
   const ahead = (a: number[], b: number[]) => { const k = a.findIndex((x, q) => x !== b[q]); return k >= 0 && a[k]! > b[k]!; }, places = keys.map((k) => k && 1 + keys.filter((q) => q && ahead(q, k)).length), won = places.flatMap((p, n) => (p === 1 ? [n] : []));
   if (!won.length) return { places, won, shared: false, why: null }; const us = won[0]!, top = keys[us]!, step = Math.max(0, ...keys.flatMap((k) => { const q = k ? top.findIndex((x, z) => x !== k[z]) : -1; return q < 0 ? [] : [q]; }));
-  const first = g.seats[us]!.team === null ? 'last' : 'team', why = g.centre ? [first, up.size ? 'points' : 'pointsOut', 'pointsHealth', 'pointsEnergy'] : [first, 'health', up.size ? 'healthDamage' : 'damage'];
+  const first = won.length > 1 ? 'team' : 'last', why = g.centre ? [first, up.size ? 'points' : 'pointsOut', 'pointsHealth', 'pointsEnergy'] : [first, 'health', up.size ? 'healthDamage' : 'damage'];
   return { places, won, shared: new Set(won.map(side)).size > 1, why: why[step]! };
 }
 /** One line on how things stand, and at the end who won and why. */

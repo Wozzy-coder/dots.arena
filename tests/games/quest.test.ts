@@ -5,7 +5,7 @@ import { partnerMove, PARTNERS, partnerSeat } from '../../src/server/partner';
 import { challengeFor, createMatch, isOver, join, leave, ONLINE_CONFIG, replayMatch, spectatorView, submit, tick, toRecord, type Match } from '../../src/shared/games/match';
 import { quest, ROUNDS, TIDY, type Clue, type QuestEvent, type QuestShow, type QuestState } from '../../src/shared/games/quest';
 import { EXPEDITIONS, KIND_OF, KINDS } from '../../src/shared/games/quest-content';
-import { clueText, eventText, missingOf, momentOf, recapOf } from '../../src/shared/games/quest-show';
+import { clueText, eventText, flow, missingOf, momentOf, recapOf } from '../../src/shared/games/quest-show';
 import { dictionary, translate } from '../../src/shared/i18n';
 import { createRng } from '../../src/shared/rng';
 import { policy } from '../../src/shared/sim/policies/quest';
@@ -167,6 +167,10 @@ describe('scripted players', () => {
     const s = known(['scout', 'scholar', 'builder']); quest.act(s, 'a', work({}, 'T4 needs 3 less work. Next I take T1 and T3.')); quest.act(s, 'b', work({}, 'P3, please help at T3. One agent alone is enough for T5.')); quest.act(s, 'c', work({}, 'T2を1ラウンド目に終えると、T5が4少なくて済みます。次はT2に入ります。')); quest.step(s, 0, []);
     expect(understand(quest.observe(s, 'c', 'en'))).toMatchObject({ going: { P1: ['T1', 'T3'], P3: ['T3', 'T2'] }, less: { T4: 3 }, alone: ['T5'], hurry: { T2: 1 } });
   });
+  it('hear their name as well as their seat, but not inside another word', () => {
+    const s = known(['scout', 'scholar', 'builder']); s.crew[1]!.name = 'Al'; s.crew[2]!.name = 'あゆ (*)'; quest.act(s, 'a', work({}, 'Al, 3 on T3 please. All of us meet at T2. あゆ (*)はT4をお願いします。')); quest.step(s, 0, ['b', 'c']);
+    expect(understand(quest.observe(s, 'c', 'en')).going).toEqual({ P2: ['T3'], P1: ['T2'], P3: ['T4'] });
+  });
   it('pass on every kind of clue in words that another one understands', () => {
     const lines: [string, object][] = [['less', { less: { T3: 4 } }], ['solo', { alone: ['T3'] }], ['together', { all: { T3: 4 } }], ['early', { hurry: { T3: 2 } }], ['omen', { less: {}, all: {}, alone: [], hurry: {}, going: {} }]];
     for (const l of ['en', 'ja'] as Locale[]) for (const [key, want] of lines) for (const i of [0, 1]) { const s = known(['scout', 'scholar']); quest.act(s, 'a', work({}, translate(l, `quest.say.${key}.${i}`, { a: 'T3', b: 'T5', n: 4, round: 2, event: 'T4 “x” needs 3 more work.' }))); quest.step(s, 0, []); expect(understand(quest.observe(s, 'b', l)), `${l} ${key} ${i}`).toMatchObject(want); }
@@ -191,5 +195,6 @@ describe('one moment of the show', () => {
     for (const x of EXPEDITIONS) { const m = build(x.id), piece = m.parts.attributes.data!; expect(m.tag).toHaveLength(7); expect(new Set(Array.from({ length: piece.count }, (_, i) => piece.getX(i))).size).toBe(7); expect((m.land.attributes.position!.count + m.parts.attributes.position!.count) / 3, x.id).toBeLessThan(9000); m.land.dispose(); m.parts.dispose(); }
     const seen = new Set<string>(); for (let i = 0; i < 300; i++) for (const e of quest.setup(`sg${i}`, seats(2 + (i % 3)), {}).events) seen.add(`${e.e}.${e.look}`); for (const k of seen) expect(SIGN_KEYS, k).toContain(k); expect(seen.size).toBeGreaterThan(12); expect(sign('end.101').attributes.position!.count).toBeGreaterThan(0);
   });
+  it('puts sentences together the way each language does', () => { expect(flow('One.', 'Two.')).toBe('One. Two.'); expect(flow('ひとつ。', 'ふたつ！', 'みっつ。')).toBe('ひとつ。ふたつ！みっつ。'); });
   it('names a kind for every role', () => { expect(QUEST_ROLES.map((r) => KIND_OF[r]).sort()).toEqual([...KINDS].sort()); });
 });

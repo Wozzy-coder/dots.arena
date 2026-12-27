@@ -6,6 +6,9 @@ export const taskId = (i: number) => `T${i}`, seatId = (i: number) => `P${i + 1}
 type Say = (key: string, params?: Record<string, MsgParam>) => string;
 const task = (id: string, i: number): MsgParam => ({ key: `quest.${id}.${taskId(i)}` });
 
+/** Sentences one after the other; Japanese has no space between them. */
+export const flow = (...s: string[]) => s.join(' ').replace(/([。！？]) /g, '$1');
+
 /** An event in two sentences: what one sees, and what it means for the work. */
 export function eventText(t: Say, id: string, e: QuestEvent) {
   const about = { n: e.n ?? (e.e === 'tired' ? POINTS - TIRED : SHARED), ...(e.kind ? { kind: { key: `quest.kind.${e.kind}` } } : {}), ...(e.task ? { id: taskId(e.task), task: task(id, e.task) } : {}) };

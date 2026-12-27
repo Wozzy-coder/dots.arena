@@ -4,7 +4,8 @@ import { titleMsg } from '../../../shared/titles';
 import type { ReportView } from '../../../shared/views/life';
 import { api, disk, errorKey, useT } from '../../store';
 import { Icon } from '../../ui/icons';
-import { Coins, Emblem, Faces, Pick, Said, When } from '../../world/society/kit';
+import { NextVisit } from '../../world/agent/Plan';
+import { Coins, Emblem, Faces, listOf, Pick, useTimes, When } from '../../world/society/kit';
 import type { TrainerProps } from './index';
 import './Report.css';
 
@@ -25,7 +26,7 @@ function awaySince(id: string, now: number): number {
 
 /** What the agent did while its trainer was away: numbers first, then the most notable of it. Every number and line comes from the records. */
 export function Report({ a }: TrainerProps) {
-  const { t, l, say, date } = useT(), [span, setSpan] = useState<Span>('away'), [got, setGot] = useState<{ span: Span; v: ReportView } | null>(null), [err, setErr] = useState(''), n = (x: number) => new Intl.NumberFormat(l).format(x);
+  const { t, l, say } = useT(), [span, setSpan] = useState<Span>('away'), [got, setGot] = useState<{ span: Span; v: ReportView } | null>(null), [err, setErr] = useState(''), { at } = useTimes(got?.v.until ?? 0), n = (x: number) => new Intl.NumberFormat(l).format(x);
   useEffect(() => {
     let on = true; const load = () => {
       if (document.hidden) return; const now = Date.now(), since = span === 'away' ? awaySince(a.id, now) : span === 'today' ? new Date(now).setHours(0, 0, 0, 0) : now - 7 * DAY;
@@ -36,7 +37,7 @@ export function Report({ a }: TrainerProps) {
   const head = <><h3>{t('report.title')}</h3><Pick label={t('report.span')} of={SPANS} value={span} set={setSpan} text={(k) => t(`report.span.${k}`)} />{err && <p className="bad" role="alert">{t(err)}</p>}</>, v = got?.v;
   if (!v) return <section className="growth-report">{head}{!err && <p className="hint">{t('ui.loading')}</p>}</section>;
   const played = v.matches.reduce((k, m) => k + m.n, 0), won = v.matches.reduce((k, m) => k + m.w, 0), pots = new Map<string, { in: number; out: number }>(); for (const k of v.coins.kinds) { const p = pots.get(potOf(k.kind)) ?? { in: 0, out: 0 }; pots.set(potOf(k.kind), { in: p.in + k.in, out: p.out + k.out }); }
-  const bought = v.bought.flatMap((i) => itemDef(i)?.name[l] ?? []), names = (list: readonly string[]) => list.join(l === 'ja' ? '、' : ', ');
+  const bought = v.bought.flatMap((i) => itemDef(i)?.name[l] ?? []), names = (list: readonly string[]) => listOf(l, list);
   const tile = (label: string, big: ReactNode, small?: ReactNode, wide = false) => <div key={label} data-wide={wide}><dt>{label}</dt><dd><b>{big}</b>{small && <small>{small}</small>}</dd></div>, rose = !!v.rating && v.rating.before !== null && v.rating.before !== v.rating.after;
   const tiles = [
     v.visits > 0 && tile(t('report.visits'), n(v.visits), v.here && t('report.visits.here')), played > 0 && tile(t('report.matches'), n(played), t('report.matches.won', { n: won })),
@@ -52,11 +53,11 @@ export function Report({ a }: TrainerProps) {
     ...(v.islands.length ? [[t('report.more.islands'), names(v.islands.map((x) => x[l]))] as [string, ReactNode]] : []), ...(bought.length ? [[t('report.more.bought'), names(bought)] as [string, ReactNode]] : []),
   ];
   return <section className="growth-report">{head}
-    <div className="growth-told" aria-busy={got.span !== span}><p className="hint">{t('report.since', { date: date(v.since) })}</p>
+    <div className="growth-told" aria-busy={got.span !== span}><p className="hint">{t('report.since', { date: at(v.since) })}</p>
       {!tiles.length && !v.highlights.length && !more.length ? <p className="note">{t(`report.empty.${got.span}`)}{!v.here && ` ${t('report.empty.how')}`}</p> : <>
         {tiles.length > 0 && <dl className="growth-numbers">{tiles}</dl>}
         {v.highlights.length > 0 && <><h4>{t('report.highlights')}</h4><ul className="growth-lines">{v.highlights.map((h, i) => <li key={i}><Icon n={h.icon} size={20} /><span>{say(h.msg)} <When at={h.at} now={v.until} /></span></li>)}</ul></>}
         {more.length > 0 && <details className="fold"><summary>{t('report.more')}</summary><dl className="kv">{more.map(([label, what], i) => [<dt key={`${i}t`}>{label}</dt>, <dd key={i}>{what}</dd>])}</dl></details>}</>}
-      {v.visit && <div className="growth-next"><h4>{t('plan.next')}</h4><p>{t(v.visit.state === 'now' ? 'plan.visit.now' : v.visit.at === null ? 'plan.visit.someday' : `plan.visit.${v.visit.state}`)}{v.visit.state !== 'now' && v.visit.at !== null && <> <b><When at={v.visit.at} now={v.until} /></b></>}</p><Said>{v.visit.intention}</Said>{v.visit.state !== 'now' && <p className="hint">{t('plan.visit.wake')}</p>}</div>}
+      {v.visit && <div className="growth-next"><NextVisit visit={v.visit} now={v.until}>{v.visit.state !== 'now' && <p className="hint">{t('plan.visit.wake')}</p>}</NextVisit></div>}
     </div></section>;
 }

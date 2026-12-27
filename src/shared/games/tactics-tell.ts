@@ -21,7 +21,7 @@ function drawMap(r: Rules, s: TacticsState): string[] {
   return [`   ${cols.map((x) => String.fromCharCode(65 + x)).join(' ')}`, ...cols.map((y) => `${String(y + 1).padStart(2)} ${cols.map((x) => at(x, y)).join(' ')}`)];
 }
 /** One line per moment of a round: who did what and what came of it. */
-function story(frames: Frame[]): string[] {
+export function story(frames: Frame[]): string[] {
   return frames.map((f) => {
     const hurt = (h: Strike, now: Unit[]) => `${seatName(h.who)} ${h.by && h.by !== 'guard' ? KEPT[h.by] : `-${h.dmg}${h.spark ? ' by sparks' : ''}${h.by ? ' while guarding' : ''} (${now[h.who]!.hp} left)`}`;
     const said = f.did.flatMap((d, i) => {
@@ -54,7 +54,7 @@ export function observe(r: Rules, s: TacticsState, me: number, over: boolean, po
       ...(x.out ? { out: x.fell === undefined ? 'left the match' : `in round ${s.frames[x.fell]!.round}` } : {
         square: square(x.x, x.y), ...(here && i !== me ? { from_you: wayTo(here, [x.x, x.y]) } : {}), health: x.hp, energy: x.en,
         ...(x.cover ? { in_cover: true } : {}), ...(x.shield ? { shield: true } : {}), ...(x.tired ? { cannot_guard_in_beat_1: true } : {}),
-      }), ...(r.centre ? { points: points(x), damage_dealt: x.sum.dealt, centre_points: x.sum.centre } : {}), orders_so_far: ordersLine(x),
+      }), ...(r.centre ? { points: points(x), damage_dealt: x.sum.dealt, centre_points: x.sum.centre } : { damage_dealt: x.sum.dealt }), orders_so_far: ordersLine(x),
     })),
     ...(here && !over ? { if_you_shoot_now_and_nobody_moves: Object.fromEntries(DIRS.map((d) => [d, aim(s, me, d)])), pillar_beside_you: pillarNear(g, ...here) } : {}),
     ...(r.centre ? { centre: { squares: boxName(r.centre.box), points_per_round: r.centre.points, there_now: s.fighters.flatMap((x, i) => (!x.out && inside(r.centre!.box, x.x, x.y) ? [seatName(i)] : [])), ...walk((x, y) => inside(r.centre!.box, x, y)) } } : {}),

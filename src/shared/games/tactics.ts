@@ -7,7 +7,7 @@ import { ORDERS_PER_TURN, type Order, type OrderKind } from '../types';
 import { accept, refuse, type Beat, type GameModule, type RankLine, type Show } from './module';
 import { COST, ENERGY_PER_ROUND, HIT, inside, MAX_ENERGY, resolveBeat, square, type Body, type Box, type Deed, type Goods, type Ground, type Item, type Pos, type Shot, type Strike } from './tactics-beat';
 import { layout, placing, zonesOf } from './tactics-board';
-import { observe } from './tactics-tell';
+import { observe, story } from './tactics-tell';
 
 /** What the two games differ in. */
 export interface Rules {
@@ -130,7 +130,8 @@ export function tactics(r: Rules): GameModule<TacticsState, TacticsShow> {
     review(s, id) {
       const f = s.fighters[seatOf(s, id)]; if (!f) return undefined; const top = ranks(s).filter((x) => x.key !== null).sort((a, b) => b.key! - a.key!)[0], w = s.fighters[seatOf(s, top?.id ?? null)];
       const facts = (x: Fighter) => ({ shots: x.sum.shots, shots_that_hit: x.sum.hits, damage_dealt: x.sum.dealt, damage_taken: x.sum.taken, damage_avoided: x.sum.aimed - x.sum.taken, energy_spent: x.sum.spent, ...(r.centre ? { centre_points: x.sum.centre } : {}), health_left: x.hp, orders: x.sum.did });
-      return { ...facts(f), energy_left: f.en, ...(f.fell === undefined ? {} : { out_in_round: s.frames[f.fell]!.round }), ...(w && w !== f ? { winner: { name: w.name, ...facts(w) } } : {}) };
+      const end = s.frames[f.fell ?? s.frames.length - 1]?.round;
+      return { ...facts(f), energy_left: f.en, ...(f.fell === undefined ? {} : { out_in_round: s.frames[f.fell]!.round }), ...(w && w !== f ? { winner: { name: w.name, ...facts(w) } } : {}), ...(end ? { your_last_round: story(s.frames.filter((x) => x.round === end)) } : {}) };
     },
   };
 }

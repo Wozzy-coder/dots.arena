@@ -35,7 +35,7 @@ export class Life extends Feature {
   }
   /** A wish for the trainer to see. Nobody is woken up by it. */
   planVisit(id: string, at: number | null, intention: string, now = Date.now()): Visit {
-    if (at !== null && at <= now) throw new ArenaError('too_late', 422, { at: 'has to be in the future', now: new Date(now).toISOString() }); if (at !== null && at > now + AHEAD) throw new ArenaError('too_early', 422, { latest: new Date(now + AHEAD).toISOString() });
+    if (at !== null && at <= now) throw new ArenaError('too_late', 422, { note: 'The time has to be in the future.', now: new Date(now).toISOString() }); if (at !== null && at > now + AHEAD) throw new ArenaError('too_early', 422, { latest: new Date(now + AHEAD).toISOString() });
     this.db.tx(() => { this.arena.log(id, 'visit_planned', { intention }); this.keep(id, { ...this.plan(id), visitAt: at, intention, plannedAt: now, plannedLog: this.db.get<{ n: number }>('SELECT MAX(id) n FROM activity_log WHERE agent_id=?', id)!.n }, now); });
     return { state: 'ahead', at, intention, plannedAt: now };
   }

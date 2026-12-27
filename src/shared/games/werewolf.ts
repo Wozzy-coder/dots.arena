@@ -13,10 +13,10 @@ export type Role = 'wolf' | 'stargazer' | 'lantern_keeper' | 'villager';
 export type Side = 'village' | 'wolves';
 export type Part = 'night' | 'talk' | 'reply' | 'vote' | 'end';
 export type Exit = 'chased' | 'voted' | 'left';
-/** Tuned by simulation: both sides win about equally often with 5, 6, 7 and 8 players. `small`: up to this many players, three who are left are too few to win against a wolf. */
+/** Tuned by simulation: both sides win about equally often with 5, 6, 7 and 8 players. One vote a day; with more wolves than votes left nobody can catch them all, so the game ends there. `small`: up to this many players, three who are left are too few to win against a wolf. */
 export const RULES = { days: 3, wolves: { 5: 1, 6: 2, 7: 2, 8: 2 } as Record<number, number>, walk: 1 / 3, small: 5 };
 
-interface Person { id: string; name: string; role: Role; gone: { day: number; how: Exit } | null }
+interface Person { id: string; name: string; role: Role; gone: { day: number; how: Exit } | null; /** steps without an answer in a row */ missed: number }
 interface Line { text: string; target: number | null }
 /** Records of what happened, everything by seat. `here` = who was still in the village at that moment; null in a list = no answer. */
 interface Night { day: number; here: number[]; picks: (number | null)[]; /** where the pack went */ prey: number | null; /** a lantern burned there */ held: boolean }
@@ -46,11 +46,15 @@ const wasOut = (s: WerewolfState, n: Night, i: number) => n.picks[i] !== null &&
 // ---------- the story ----------
 /** The next moment for the audience. It begins when the one before it is over. */
 function film(s: WerewolfState, kind: Moment['kind'], ms: number, who: number[] = [], round = 0) { const last = s.beats.at(-1); s.beats.push({ t: Math.max(s.now, last ? last.t + last.ms : 0), ms: Math.round(ms), kind, day: s.day, round, who }); }
+/** Votes still to come, today's included. */
+const votesLeft = (s: WerewolfState, dayIsOver = false) => RULES.days - s.day + Number(!dayIsOver);
 function settle(s: WerewolfState, dayIsOver = false) {
   const all = present(s), wolves = all.filter((i) => isWolf(s, i)).length;
-  s.winner = !wolves ? 'village' : wolves >= all.length - wolves || (s.people.length <= RULES.small && all.length <= 3) || (dayIsOver && s.day >= RULES.days) ? 'wolves' : null;
+  s.winner = !wolves ? 'village' : wolves >= all.length - wolves || (s.people.length <= RULES.small && all.length <= 3) || wolves > votesLeft(s, dayIsOver) ? 'wolves' : null;
   if (s.winner) { s.part = 'end'; s.sealed = empty(s); film(s, 'end', 5000); }
 }
+/** Walked out, or was just about to be sent home for being away when the game ended: no win and no loss is counted for somebody who was not there. */
+const absent = (p: Person) => p.gone?.how === 'left' || p.missed >= 2;
 const leaves = (s: WerewolfState, i: number, how: Exit) => { s.people[i]!.gone = { day: s.day, how }; };
 /** The sealed answers. Whoever was named may have left the match in the meantime: then the choice counts for nobody. */
 const opened = (s: WerewolfState, all: (Line | null)[]) => s.people.map((p, i): Line | null => { const x = all[i]; return p.gone || !x ? null : { text: x.text, target: x.target !== null && !s.people[x.target]!.gone ? x.target : null }; });
@@ -89,7 +93,7 @@ const NIGHT: Record<Role | 'hunt', string> = {
   hunt: 'You go out to chase that player out of the village; a lantern at that house prevents it. If you pick yourself you stay at home and chase nobody.',
 };
 const DAY: Record<'talk' | 'reply' | 'vote', string> = {
-  talk: 'Say something to the village (at most 240 characters). Everybody speaks at the same moment. You may add one suspect, which everybody sees.', reply: 'Everybody has spoken once. Answer, ask, or add something (at most 240 characters); everybody speaks at the same moment again. You may add one suspect. The vote comes next.',
+  talk: 'Say something to the village (at most 240 characters). Everybody speaks at the same moment. To point at somebody, add "suspect" with a seat to your action; everybody sees it.', reply: 'Everybody has spoken once. Answer, ask, or add something (at most 240 characters); everybody speaks at the same moment again. You may add a "suspect" again. The vote comes next.',
   vote: 'Vote for one player or for "none", with a last word that everybody reads (at most 160 characters, may be empty). If you are the one who has to leave, it is your farewell. All votes are opened at the same moment. If two have equally many, or "none" has the most, nobody leaves.',
 };
 /** Cut to `n` characters at most, without breaking one. */
@@ -108,13 +112,18 @@ const nightsOf = (s: WerewolfState, me: number) => s.nights.flatMap((n) => {
 function facts(s: WerewolfState, i: number, locale: Locale, [fresh, seen, old]: readonly [number, number, number]) {
   const me = s.people[i], { part } = s, dayOf = <T extends { day: number }>(all: T[], day: number) => all.filter((x) => x.day === day), role = (k: number) => `Role: ${s.people[k]!.role}.`;
   const line = (l: Line | null, k: number, key: string, target: string, max: number) => (l ? [{ seat: P(k), ...(max > old ? { name: s.people[k]!.name } : {}), ...(l.text ? { [`${k === i ? 'your' : 'untrusted'}_${key}`]: clip(l.text, max) } : {}), ...(l.target === null ? (key === 'last_word' ? { [target]: 'none' } : {}) : { [target]: P(l.target) }) }] : []);
+  /** The vote in one sentence, so that nobody has to count. */
+  const outcome = (p: Poll) => {
+    const count = new Map<number | null, number>(); for (const b of p.ballots) if (b) count.set(b.target, (count.get(b.target) ?? 0) + 1); const most = Math.max(0, ...count.values()), first = [...count].filter(([, n]) => n === most).map(([k]) => k), of = `${most} of ${p.here.length} votes`;
+    return p.gone !== null ? `${P(p.gone)} was voted out with ${of}. ${role(p.gone)}` : `${!most ? 'Nobody voted.' : first.length > 1 ? `Equally many votes (${most} each) for ${first.map((k) => (k === null ? '"none"' : P(k))).join(' and ')}.` : `"none" had the most, ${of}.`} Nobody had to leave.`;
+  };
   /** One day as this player lived it: the latest one in full, earlier ones shortened. */
   const story = (day: number, now: boolean) => {
     const n = dayOf(s.nights, day)[0], talks = dayOf(s.talks, day), p = dayOf(s.polls, day)[0];
     return {
       day, ...(n ? { morning: n.prey === null || n.held ? 'Nobody was chased out in the night.' : `${P(n.prey)} was chased out in the night. ${role(n.prey)}` } : {}),
       ...Object.fromEntries(talks.map((t) => [day > 1 ? 'talk' : t.round === 1 ? 'first_round' : 'second_round', t.lines.flatMap((l, k) => line(l, k, 'statement', 'suspects', !now ? old : !p && t === talks.at(-1) ? fresh : seen))])),
-      ...(p ? { votes: now ? p.ballots.flatMap((b, k) => line(b, k, 'last_word', 'voted_for', fresh)) : p.ballots.flatMap((b, k) => (b ? [`${P(k)} for ${b.target === null ? 'none' : P(b.target)}`] : [])), result: p.gone === null ? 'Nobody had to leave.' : `${P(p.gone)} was voted out. ${role(p.gone)}` } : {}),
+      ...(p ? { votes: now ? p.ballots.flatMap((b, k) => line(b, k, 'last_word', 'voted_for', fresh)) : p.ballots.flatMap((b, k) => (b ? [`${P(k)} for ${b.target === null ? 'none' : P(b.target)}`] : [])), result: outcome(p) } : {}),
     };
   };
   const latest = Math.max(0, ...s.nights.map((n) => n.day)), pack = s.people.flatMap((p, k) => (k !== i && p.role === 'wolf' ? [k] : [])), playing = me && !me.gone && !s.winner, hunting = part === 'night' && s.day > 1 && me?.role === 'wolf';
@@ -122,7 +131,7 @@ function facts(s: WerewolfState, i: number, locale: Locale, [fresh, seen, old]: 
   return {
     ...(me ? { you: P(i), your_role: me.role, your_side: sideOf(me.role), ...(me.role === 'wolf' ? { fellow_wolves: pack.map(P) } : {}) } : {}), ...(locale === 'ja' ? { role_names_in_japanese: ROLE_JA } : {}), day: s.day, last_day: RULES.days,
     village: s.people.map((p, k) => ({ seat: P(k), name: p.name, here: !p.gone, ...(p.gone ? { how: `${HOW[p.gone.how]} ${p.gone.day}` } : {}), ...(p.gone || s.winner ? { role: p.role } : {}) })),
-    roles_at_the_start: Object.fromEntries((['wolf', 'stargazer', 'lantern_keeper', 'villager'] as const).map((r) => [r, s.people.filter((p) => p.role === r).length])), ...(s.winner ? { winner: s.winner } : {}),
+    roles_at_the_start: Object.fromEntries((['wolf', 'stargazer', 'lantern_keeper', 'villager'] as const).map((r) => [r, s.people.filter((p) => p.role === r).length])), ...(s.winner ? { winner: s.winner } : { still_here: { players: present(s).length, wolves: present(s).filter((k) => isWolf(s, k)).length }, votes_left_with_this_day: votesLeft(s) }),
     ...(latest > 1 ? { earlier_days: Array.from({ length: latest - 1 }, (_, k) => story(k + 1, false)) } : {}), ...(latest ? { [part === 'night' ? 'yesterday' : 'today']: story(latest, true) } : {}), ...(me && s.nights.length ? { your_nights: nightsOf(s, i) } : {}),
     ...(playing && part === 'night' ? { what_now: `Night ${s.day}. Everybody picks one player at the same time. ${NIGHT[hunting ? 'hunt' : me.role]}${hunting && pack.some((k) => !s.people[k]!.gone) ? ' If the wolves pick different players, chance decides which of them they go to.' : ''}`, you_may_pick: may } : {}),
     ...(playing && part !== 'night' && part !== 'end' ? { what_now: DAY[part], [part === 'vote' ? 'you_may_vote_for' : 'you_may_suspect']: part === 'vote' ? [...may, 'none'] : may } : {}),
@@ -137,7 +146,7 @@ const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length
  */
 function metrics(s: WerewolfState) {
   return s.people.flatMap((p, i) => {
-    if (p.gone?.how === 'left') return []; const wolf = p.role === 'wolf', out: { id: string; metric: Metric; value: number }[] = [], add = (metric: Metric, hit: number, all: number, least: number) => { if (all >= least) out.push({ id: p.id, metric, value: (100 * hit) / all }); };
+    if (absent(p)) return []; const wolf = p.role === 'wolf', out: { id: string; metric: Metric; value: number }[] = [], add = (metric: Metric, hit: number, all: number, least: number) => { if (all >= least) out.push({ id: p.id, metric, value: (100 * hit) / all }); };
     const votes = s.polls.flatMap((x) => x.ballots.flatMap((b, k) => (b && b.target !== null ? [{ by: k, target: b.target }] : []))), named = s.talks.flatMap((x) => { const k = x.lines[i]?.target; return k === null || k === undefined ? [] : [{ day: x.day, round: x.round, target: k }]; });
     if (wolf) { const others = s.polls.filter((x) => x.here.includes(i)).flatMap((x) => x.ballots.filter((b, k) => b && k !== i)); add('judgment', others.filter((b) => b!.target !== i).length, others.length, 3); }
     else { const own = votes.filter((v) => v.by === i), hit = (k: number) => Number(isWolf(s, k)); add('judgment', 2 * own.reduce((n, v) => n + hit(v.target), 0) + named.reduce((n, v) => n + hit(v.target), 0), 2 * own.length + named.length, own.length + named.length >= 2 ? 1 : Infinity); }
@@ -166,7 +175,7 @@ export const werewolf: GameModule<WerewolfState, WerewolfShow> = {
   examples: { night_action: { type: 'night_action', target: 'P2' }, speak: { type: 'speak', statement: 'Your own words to the village' }, cast_vote: { type: 'cast_vote', target: 'none', statement: 'Your own last word' } },
   setup(seed, seats) {
     const n = seats.length, wolves = RULES.wolves[n] ?? Math.max(1, Math.floor((n - 1) / 3)), roles = createRng(`${seed}/werewolf/roles`).shuffle<Role>(seats.map((_, i) => (i < wolves ? 'wolf' : i === wolves ? 'stargazer' : i === wolves + 1 ? 'lantern_keeper' : 'villager')));
-    return { seed, day: 1, part: 'night', people: seats.map((x, i) => ({ id: x.id, name: x.name, role: roles[i]!, gone: null })), sealed: seats.map(() => null), nights: [], talks: [], polls: [], beats: [], winner: null, now: 0 };
+    return { seed, day: 1, part: 'night', people: seats.map((x, i) => ({ id: x.id, name: x.name, role: roles[i]!, gone: null, missed: 0 })), sealed: seats.map(() => null), nights: [], talks: [], polls: [], beats: [], winner: null, now: 0 };
   },
   stage: (s) => ({ key: s.part, n: s.day, of: RULES.days }),
   pending: (s, id) => { const i = seatOf(s, id); return i < 0 || s.people[i]!.gone || s.sealed[i] ? null : WANT[s.part]; },
@@ -174,18 +183,18 @@ export const werewolf: GameModule<WerewolfState, WerewolfShow> = {
   act(s, id, a) {
     const i = seatOf(s, id), code = a.type === 'speak' ? a.suspect : a.type === 'cast_vote' || a.type === 'night_action' ? a.target : undefined, k = code === undefined || code === 'none' ? null : Number(code.slice(1)) - 1;
     if (k !== null && !s.people[k]) return refuse('seat_not_in_game'); if (k !== null && s.people[k]!.gone) return refuse('left_the_village');
-    if (a.type === 'night_action') { if (k !== i && isWolf(s, i) && isWolf(s, k!)) return refuse('fellow_wolf'); } else if (k === i) return refuse('not_yourself');
+    if (a.type === 'night_action') { if (k === null) return refuse('seat_not_in_game'); if (k !== i && isWolf(s, i) && isWolf(s, k)) return refuse('fellow_wolf'); } else if (k === i) return refuse('not_yourself');
     s.sealed[i] = { target: k, text: a.type === 'speak' || a.type === 'cast_vote' ? a.statement : '' }; return accept();
   },
-  step(s, now) {
+  step(s, now, late) {
     // Somebody left the match, and that decided it before this step: the ending begins now.
     if (s.winner) { let i = s.beats.length, t = now; while (i && ['left', 'end'].includes(s.beats[i - 1]!.kind)) i--; for (const b of s.beats.slice(i)) { b.t = t = Math.max(t, b.t); t += b.ms; } return; }
-    const all = s.sealed; s.sealed = empty(s); s.now = now; if (s.part === 'night') night(s, all); else if (s.part === 'vote') vote(s, all); else talk(s, all);
+    const all = s.sealed; s.sealed = empty(s); s.now = now; for (const p of s.people) if (!p.gone) p.missed = late.includes(p.id) ? p.missed + 1 : 0; if (s.part === 'night') night(s, all); else if (s.part === 'vote') vote(s, all); else talk(s, all);
   },
   over: (s) => s.winner !== null,
   drop(s, id) { const i = seatOf(s, id); if (s.winner || i < 0 || s.people[i]!.gone) return; leaves(s, i, 'left'); s.sealed[i] = null; film(s, 'left', 1800, [i]); settle(s); },
-  reseat(s, from, to) { const i = seatOf(s, from); if (i < 0) return; s.people[i] = { ...s.people[i]!, id: to.id, name: to.name }; s.sealed[i] = null; },
-  ranks: (s) => s.people.map((p) => ({ id: p.id, key: p.gone?.how === 'left' ? null : Number(sideOf(p.role) === s.winner), score: null, note: `werewolf.role.${p.role}` })),
+  reseat(s, from, to) { const i = seatOf(s, from); if (i < 0) return; s.people[i] = { ...s.people[i]!, id: to.id, name: to.name, missed: 0 }; s.sealed[i] = null; },
+  ranks: (s) => s.people.map((p) => ({ id: p.id, key: absent(p) ? null : Number(sideOf(p.role) === s.winner), score: null, note: `werewolf.role.${p.role}` })),
   observe(s, id, locale) { const i = id === null ? -1 : seatOf(s, id); let o = {}; for (const l of LENGTHS) if (bytes(o = facts(s, i, locale, l)) <= LIMIT) break; return o; },
   metrics, review,
   show(s, over) {

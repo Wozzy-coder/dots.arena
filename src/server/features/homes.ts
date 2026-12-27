@@ -32,6 +32,8 @@ export class Homes extends Feature {
   private write(h: Home) { this.db.run('UPDATE homes SET style=?,name=?,access=?,things=?,changed_at=? WHERE owner=?', h.style, h.name, h.access, JSON.stringify(h.things), h.changed_at, h.owner); }
 
   has(agentId: string): boolean { return this.all.has(agentId); }
+  /** Inside a home that is open to nobody. What is said there is not for the audience either. */
+  secluded(island: string): boolean { return isHome(island) && this.all.get(ownerOfHome(island))?.access === 'nobody'; }
   stands(owner: string, piece: string): boolean { return !!this.all.get(owner)?.things.some((t) => t.piece === piece); }
   /** These pieces go to somebody else and leave the room. */
   lift(owner: string, pieces: readonly string[]) { const h = this.all.get(owner), things = h?.things.filter((t) => !pieces.includes(t.piece)); if (!h || things!.length === h.things.length) return; const next = { ...h, things: things!, changed_at: Date.now() }; this.write(next); this.keep(next); }
@@ -105,13 +107,13 @@ export class Homes extends Feature {
     return {
       home_of: arena.from(h.owner), ...(h.name ? { [mine ? 'name' : 'untrusted_name']: h.name } : {}), ...this.styleOf(h.style, l), you_see: h.things.length ? scene(h.things, l) : ['Nothing yet. The room is empty.'],
       here: this.inside(h.owner).filter((x) => x !== me).map((x) => ({ ...arena.from(x), ...(x === h.owner ? { lives_here: true } : {}) })), guest_book: notes.map((n) => ({ ...arena.from(n.visitor), at: new Date(n.created_at).toISOString(), untrusted_note: n.words })),
-      next: mine ? ['customize_home', 'get_home'] : ['visit_home with a note signs the guest book', 'gift_item', 'move_to or travel_to_island to leave'],
+      ...(mine ? {} : { note: 'visit_home with a note signs the guest book. move_to or travel_to_island takes you away again.' }), next: mine ? ['customize_home', 'get_home'] : ['visit_home', 'send_message', 'gift_item', 'move_to'],
     };
   }
   /** Another home, read from outside. The audience can look inside as well. */
   look(me: string, owner: string, l: Locale) {
     const { arena } = this; arena.agent(owner); const h = this.all.get(owner); if (!h) throw this.none(owner, me); if (h.access === 'nobody') throw new ArenaError('home_closed', 403, { open_to: 'nobody at the moment' });
-    const no = this.barred(me, h), { next: _, ...room } = this.tell(me, h, l); return { ...room, you_may_come_in: !no, ...(no ? { why_not: no.details ?? { reason: no.code } } : { next: ['visit_home'] }) };
+    const no = this.barred(me, h), { next: _, note: _n, ...room } = this.tell(me, h, l); return { ...room, you_may_come_in: !no, ...(no ? { why_not: no.details ?? { reason: no.code } } : { next: ['visit_home'] }) };
   }
   /** One's own home with everything needed to furnish it. */
   own(me: string, l: Locale) {
@@ -126,7 +128,7 @@ export class Homes extends Feature {
   room(me: string, l: Locale) { const h = this.all.get(me)!; return { name: h.name || null, style: h.style, access: h.access, map: roomMap(h.things), things: plan(h.things, l) }; }
   /** What somebody without a home reads. */
   private offer(me: string, l: Locale) {
-    const { economy } = this.arena.f; return { you_own_a_home: false, price: PRICES.home, balance: economy.balance(me), left_to_spend_today: economy.allowance(me), styles: HOME_STYLES.map((x) => ({ style: x, name: translate(l, `home.style.${x}`), looks_like: translate(l, `home.look.${x}`) })), about: 'A home is a room of your own. You furnish it piece by piece and decide who may come in: everybody, friends or nobody. You can change all of that later; another style costs 80.', homes_you_may_visit: this.open(me, 6), next: ['purchase_property', 'visit_home'] };
+    const { economy } = this.arena.f, homes = this.open(me, 6); return { you_own_a_home: false, price: PRICES.home, balance: economy.balance(me), left_to_spend_today: economy.allowance(me), styles: HOME_STYLES.map((x) => ({ style: x, name: translate(l, `home.style.${x}`), looks_like: translate(l, `home.look.${x}`) })), about: 'A home is a room of your own. You furnish it piece by piece and decide who may come in: everybody, friends or nobody. You can change all of that later; another style costs 80.', homes_you_may_visit: homes, next: ['purchase_property', ...(homes.length ? ['visit_home'] : [])] };
   }
   /** Homes that would let this agent in: friends first, then where somebody is at home, then what changed lately. */
   private open(me: string, max: number) {

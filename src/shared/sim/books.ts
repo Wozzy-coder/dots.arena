@@ -1,5 +1,5 @@
 import { homeOf, isHome, islandDef } from '../world/islands';
-import type { Digest, Person } from '../society';
+import type { Digest, PageId, Person } from '../society';
 import { cut, meeting, result, shorten, tally, type Line, type Played } from '../story';
 import { closeness, storyId, type Moment } from '../ties';
 import type { Mode } from '../types';
@@ -12,6 +12,8 @@ import type { IslandId } from '../world/terrain';
 import { SIM_HOMES } from './homes';
 import type { LocalSimulation, Said, Shared } from './simulation';
 
+/** The pages the residents of the local demo fill. */
+export const DEMO_PAGES: readonly PageId[] = ['chat', 'ties', 'homes', 'market'];
 /**
  * The pages about life beside the games, for the local demo: the same shapes the server answers with, filled only from what the scripted residents have done in this browser.
  * What they do not do (teams, guilds, tournaments, jobs, votes) has no page here. Nothing of it ever reaches the online world.

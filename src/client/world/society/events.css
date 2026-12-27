@@ -1,9 +1,3 @@
-/* Events: the calendar, and one event from its head to those who came. */
-.evt { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); } .society > .evt:not(:first-child) { margin-top: 14px; } .evt > section { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); } .evt h2 { overflow-wrap: anywhere; } .evt .btn.small, .evt .who { min-height: 40px; }
-.evt-day { display: grid; gap: 7px; } .evt-day h4 { color: var(--ink-2); } .evt-day h4::first-letter { text-transform: uppercase; } .evt .soc-text .stamp { white-space: nowrap; vertical-align: 1px; } .evt-when { font-weight: 800; color: var(--ink); } .evt-nb { display: inline-block; max-width: 100%; } [data-on='true'] .evt-when { color: var(--coral-ink); }
-.evt-status { display: flex; align-items: center; gap: 9px; padding: 9px 14px; border-radius: 14px; background: #f4e5ca; font-weight: 800; line-height: 1.4; } .evt-status svg { flex: none; } .evt-status[data-status='running'] { background: #ffe7dd; } .evt-status[data-status='open'] { background: #dff3e6; }
-.evt-facts { display: grid; gap: 5px; } .evt-facts > div { display: flex; align-items: center; gap: 10px; min-height: 30px; } .evt-facts dt { flex: none; width: 76px; font-size: 12.5px; color: var(--ink-2); } .evt-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; min-width: 0; } .evt-facts .link { min-height: 40px; margin: 0; text-align: left; }
-.evt-people { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; } .evt-people .who { max-width: 100%; text-align: left; } .evt-people .who b { white-space: nowrap; }
+/* Events: the calendar of the next days, and what stands behind an event that is over. */
+.evt-day { display: grid; gap: 7px; } .evt-day h4 { color: var(--ink-2); } .evt-day h4::first-letter { text-transform: uppercase; } .evt-when { font-weight: 800; color: var(--ink); } [data-on='true'] .evt-when { color: var(--coral-ink); }
 .evt-prizes { display: grid; gap: 8px; } .evt-prizes > li { display: grid; gap: 4px; } .evt-prizes > li > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; }
-/* Japanese sentences break between phrases where the browser can do that. */
-.evt .soc-text, .evt .hint, .evt .note { word-break: auto-phrase; }

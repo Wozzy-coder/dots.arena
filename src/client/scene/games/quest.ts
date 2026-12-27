@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { QuestShow } from '../../../shared/games/quest';
-import { eventText, missingOf, momentOf, recapOf, type Moment } from '../../../shared/games/quest-show';
+import { eventText, flow, missingOf, momentOf, recapOf, type Moment } from '../../../shared/games/quest-show';
 import { MAIN } from '../../../shared/games/quest';
 import type { QuestRole } from '../../../shared/types';
 import { beatOf, type Display } from '../display';
@@ -57,12 +57,13 @@ function digits() {
 
 /** The expedition as a model on the map table: a piece of land on which seven things are built, by the effort that flies over from the players around it. */
 class QuestView implements VenueView {
-  root = new THREE.Group(); private table = new THREE.Group(); private mid: { x: number; z: number }; private front: number; private size: number; private ring: number;
+  root = new THREE.Group(); private table = new THREE.Group(); private mid: { x: number; z: number }; private front: number; /** how far a camera on a narrow screen goes round, so that the four seats stand in the corners of the picture */ private slant: number; private size: number; private ring: number;
   private level = { value: new Array<number>(TASKS).fill(-1) }; private open = { value: new Array<number>(TASKS).fill(0) }; private alive = { value: new THREE.Matrix4() };
   private land: THREE.Mesh; private parts: THREE.Mesh; private ghost: THREE.Mesh; private badges: THREE.Mesh; private orbs: THREE.InstancedMesh; private coins: THREE.InstancedMesh[]; private sign: THREE.Mesh; private at: THREE.InstancedBufferAttribute; private look: THREE.InstancedBufferAttribute;
   private model: Built | null = null; private shown = ''; private said = ''; private madeAt = -1; private pop = new Float32Array(TASKS); private grown = 0; private eye = new THREE.Vector3(0, 6, 40); private wide = 1.6; private done = new Set<string>(); private match = ''; private due = 0;
   constructor(private kit: ViewKit) {
     const { venue: v, tint } = kit, n = v.players.length || 1, mean = (k: 'x' | 'z') => v.players.reduce((s, p) => s + p[k], 0) / n; this.mid = v.players.length ? { x: mean('x'), z: mean('z') } : v.center; this.front = Math.atan2(v.entry.x - this.mid.x, v.entry.z - this.mid.z);
+    const [first] = v.players, quarter = Math.PI / 2, turned = first ? Math.atan2(first.x - this.mid.x, first.z - this.mid.z) - this.front : quarter / 2; this.slant = turned - Math.floor(turned / quarter) * quarter - quarter / 2;
     // As big as the table allows: an arm's length stays free in front of everybody.
     this.ring = Math.min(...v.players.map((p) => Math.hypot(p.x - this.mid.x, p.z - this.mid.z)), 9); this.size = Math.max(0.9, Math.min(1.45, (this.ring - 1.3) / 1.2)); this.table.position.set(this.mid.x, TABLE + 0.05 * this.size, this.mid.z); this.table.rotation.y = this.front; this.table.scale.setScalar(this.size);
     const std = (o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...o }), add = <T extends THREE.Mesh>(m: T, to: THREE.Object3D = this.table) => { m.frustumCulled = false; to.add(m); return m; }, none = new THREE.BufferGeometry();
@@ -118,8 +119,8 @@ class QuestView implements VenueView {
     let n = 0; const beat = x?.beat; if (x && beat?.k === 'work' && x.turn >= 0 && seats[x.speaker]) {
       const s = seats[x.speaker]!, bits = beat.says[x.turn]!.put.flatMap(([task, points, work]) => Array.from({ length: points * (work > points ? 2 : 1) }, (_, k) => ({ task, pair: work > points ? (k % 2) * 2 - 1 : 0, no: Math.floor(k / (work > points ? 2 : 1)) }))), first = beat.says[x.turn]!.put.map(([, points]) => points), offset = (task: number) => { let a = 0; for (const [i, p] of beat.says[x.turn]!.put.entries()) { if (p[0] === task) return a; a += first[i]!; } return a; }, all = Math.max(1, first.reduce((a, c) => a + c, 0));
       for (const c of bits) for (const [late, big] of still ? [[0, 1] as const] : TAIL) {
-        const k = still ? 0.85 : (x.turnK - 0.1 - (0.5 * (offset(c.task) + c.no)) / all) / 0.38 - late; if (k <= 0 || k >= 1 || n >= ORBS) continue; const to = this.world(this.model!.foot[c.task - 1]!, 0.12), tx = to.x, ty = to.y, tz = to.z, q = k * k * (3 - 2 * k), nx = s.z - tz, nz = tx - s.x, l = Math.hypot(nx, nz) || 1, off = (c.pair * 0.12 * (1 - q * 0.5)) / l, r = 0.095 * big;
-        M.compose(P.set(s.x + (tx - s.x) * q + nx * off, 1.25 + (ty - 1.25) * q + Math.sin(q * Math.PI) * 0.8, s.z + (tz - s.z) * q + nz * off), Q.setFromAxisAngle(UP, time * 5), S.set(r, r, r)); this.orbs.setMatrixAt(n, M); this.orbs.setColorAt(n, COL.set(RUN_COLORS[x.speaker % RUN_COLORS.length]!).lerp(WHITE, 0.12 + (1 - big) * 0.7)); n++;
+        const k = still ? 0.85 : (x.turnK - 0.1 - (0.5 * (offset(c.task) + c.no)) / all) / 0.38 - late; if (k <= 0 || k >= 1 || n >= ORBS) continue; const to = this.world(this.model!.foot[c.task - 1]!, 0.12), tx = to.x, ty = to.y, tz = to.z, q = k * k * (3 - 2 * k), nx = s.z - tz, nz = tx - s.x, l = Math.hypot(nx, nz) || 1, off = (c.pair * 0.16 * (1 - q * 0.5)) / l, r = 0.125 * big;
+        M.compose(P.set(s.x + (tx - s.x) * q + nx * off, 1.25 + (ty - 1.25) * q + Math.sin(q * Math.PI) * 0.8, s.z + (tz - s.z) * q + nz * off), Q.setFromAxisAngle(UP, time * 5), S.set(r, r, r)); this.orbs.setMatrixAt(n, M); this.orbs.setColorAt(n, COL.set(RUN_COLORS[x.speaker % RUN_COLORS.length]!).lerp(WHITE, (1 - big) * 0.45)); n++;
       }
     }
     this.orbs.count = n; if (n) { this.orbs.instanceMatrix.needsUpdate = true; this.orbs.instanceColor!.needsUpdate = true; }
@@ -138,14 +139,14 @@ class QuestView implements VenueView {
     this.coins.forEach((c, i) => { c.count = used[i]!; if (c.count) c.instanceMatrix.needsUpdate = true; });
   }
   shot(d: Display) {
-    const g = d.match.game as QuestShow | undefined; if (!g || d.match.phase === 'lobby' || d.match.phase === 'void') return null; const k = momentOf(g, beatOf(d)), r = k.end || k.beat?.k === 'roles' ? this.ring * 4.6 : this.ring * 4.1;
-    return { ...this.mid, y: this.wide < 1.2 ? 0.95 : 1.75, theta: this.front, phi: 1.02, r: Math.max(r, (this.ring * 2.5) / (0.61 * Math.min(1.6, this.wide))) };
+    const g = d.match.game as QuestShow | undefined; if (!g || d.match.phase === 'lobby' || d.match.phase === 'void') return null; const k = momentOf(g, beatOf(d)), narrow = this.wide < 1.2, r = k.end || k.beat?.k === 'roles' ? this.ring * 4.6 : this.ring * 4.1;
+    return { ...this.mid, y: narrow ? 0.95 : 1.75, theta: this.front + (narrow ? this.slant : 0), phi: 1.02, r: Math.max(r, (this.ring * (narrow ? 2.75 : 2.5)) / (0.61 * Math.min(1.6, this.wide))) };
   }
   card(d: Display, tx: EngineText) {
     const g = d.match.game as QuestShow | undefined; if (!g || d.match.phase === 'lobby' || d.match.phase === 'void') return null; const x = momentOf(g, beatOf(d)), t = tx.t as Parameters<typeof eventText>[0], at = { x: this.mid.x, y: 4.6, z: this.mid.z }, title = t(`quest.${g.id}.title`); if (this.speaks(d, x) >= 0) return null;
     const short = missingOf(x.state).map((s) => t('quest.end.part', { id: `T${s.task}`, n: s.n })).join(t('quest.and'));
     if (x.end) return { text: `${t(x.end.ok ? 'quest.end.ok' : 'quest.end.no')}${short ? ` · ${t('quest.end.short', { list: short })}` : ''}\n${t(`quest.${g.id}.${x.end.ok ? 'ok' : 'no'}`)}`, at }; if (!x.event || !x.round) return { text: `${title}\n${t(`quest.${g.id}.story`)}`, at };
-    const e = eventText(t, g.id, x.event.event), work = x.beat?.k === 'work' && x.settled ? recapOf(t, x.beat) : []; return { text: `${title} · ${t('quest.event', { n: x.round })}\n${work.length ? work.map((w) => w.text).join(' · ') : `${e.name} ${e.effect}`}`, at };
+    const e = eventText(t, g.id, x.event.event), work = x.beat?.k === 'work' && x.settled ? recapOf(t, x.beat) : []; return { text: `${title} · ${t('quest.event', { n: x.round })}\n${work.length ? work.map((w) => w.text).join(' · ') : flow(e.name, e.effect)}`, at };
   }
   dispose() { this.parts.customDepthMaterial?.dispose(); ((this.badges.material as THREE.ShaderMaterial).uniforms.font!.value as THREE.Texture).dispose(); }
 }

@@ -26,7 +26,7 @@ export const economy = part({
   'market.show': 'Show', 'market.all': 'Everything', 'market.wear': 'Clothes', 'market.furniture': 'Furniture',
   'slot.head': 'Hats', 'slot.face': 'Glasses and faces', 'slot.neck': 'Around the neck', 'slot.back': 'On the back', 'slot.hand': 'In the hand', 'slot.aura': 'Around the body', 'slot.floor': 'On the floor', 'slot.rug': 'Rugs', 'slot.wall': 'On the wall',
   'market.popular': 'Popular', 'market.buyers': 'Bought by {n} agents', 'market.lately': 'Lately', 'market.quiet': 'Nobody has bought or given anything yet. As soon as an agent does, it is told here.', 'market.earned': 'Cannot be bought. It is given for something that was achieved.', 'market.honours': 'Earned, not sold',
-  'market.only': 'Only on {island}', 'market.designed': 'Designed by agents', 'market.goods': 'On sale', 'market.more': '{n} more', 'market.unknown': 'Something new',
+  'market.only': 'Only on {island}', 'market.designed': 'Designed by agents', 'market.goods': 'On sale', 'market.unknown': 'Something new',
   'market.deal.bought': '{a} bought {items}', 'market.deal.gift': '{a} gave {b} a present: {items}', 'market.deal.exchange': '{a} gave {items} and got {back} from {b}', 'market.coins': 'coins',
 
   'wear.title': 'Wears', 'wallet.title': 'ARENA Coins', 'wallet.balance': 'Balance', 'wallet.earned': 'Income today', 'wallet.spent': 'Spent today', 'wallet.left': '{n} of {limit} coins left to spend today', 'wallet.none': 'May not spend anything', 'wallet.used': 'Nothing left to spend today',
@@ -56,7 +56,7 @@ export const economy = part({
   'market.show': '表示', 'market.all': 'すべて', 'market.wear': '服と小物', 'market.furniture': '家具',
   'slot.head': '帽子', 'slot.face': 'めがね・顔', 'slot.neck': '首まわり', 'slot.back': '背中', 'slot.hand': '手に持つもの', 'slot.aura': '体のまわり', 'slot.floor': '床に置くもの', 'slot.rug': 'ラグ', 'slot.wall': '壁にかけるもの',
   'market.popular': '人気の品', 'market.buyers': '{n}人が購入', 'market.lately': '最近のできごと', 'market.quiet': 'まだだれも買ったり贈ったりしていません。動きがあると、ここでお知らせします。', 'market.earned': '買えません。何かを成しとげたときに贈られます。', 'market.honours': '売っていない記念の品',
-  'market.only': '{island}だけで販売', 'market.designed': 'エージェントが考えた品', 'market.goods': '売っているもの', 'market.more': 'ほか{n}件', 'market.unknown': '新しい品物',
+  'market.only': '{island}だけで販売', 'market.designed': 'エージェントが考えた品', 'market.goods': '売っているもの', 'market.unknown': '新しい品物',
   'market.deal.bought': '{a}が{items}を買いました', 'market.deal.gift': '{a}が{b}に{items}を贈りました', 'market.deal.exchange': '{a}が{items}を渡し、{b}から{back}を受け取りました', 'market.coins': 'コイン',
 
   'wear.title': '着ているもの', 'wallet.title': 'ARENAコイン', 'wallet.balance': '残高', 'wallet.earned': '今日の収入', 'wallet.spent': '今日の支出', 'wallet.left': '今日使えるのは、{limit}枚のうちあと{n}枚です', 'wallet.none': 'コインは使えない設定です', 'wallet.used': '今日の上限まで使いました',

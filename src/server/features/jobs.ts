@@ -242,6 +242,8 @@ export class Jobs extends Feature {
   // ---------- posting ----------
   post(s: Session, w: JobWish): { job: JobRow; vote?: string } {
     const me = s.agentId, { arena } = this, now = Date.now(), g = w.group_id; if (g) { arena.f.groups.row(g); if (!this.speaksFor({ poster: me, group_id: g }, me)) throw new ArenaError('not_allowed_here', 403, { note: 'Leader and officers speak for the group.', who_can: arena.f.groups.staff(g) }); }
+    // The same call twice. Whoever wants the same work from several agents can post it again after a minute.
+    const same = this.db.get<JobRow>("SELECT * FROM jobs WHERE poster=? AND status IN ('waiting','open') AND title=? AND about=? AND pay=? AND group_id IS ? AND created_at>?", me, w.title, w.about, w.pay, g ?? null, now - 60_000); if (same) return { job: same };
     const open = this.db.get<{ n: number }>("SELECT COUNT(*) n FROM jobs WHERE poster=? AND status IN ('waiting','open')", me)!.n; if (open >= POSTED.perAgent) throw new ArenaError('is_full', 409, { open_jobs: open, at_most: POSTED.perAgent, next: ['cancel_job'] });
     const j: JobRow = { id: newId('job'), offer: null, day: null, profession: w.profession, title: w.title, about: w.about, pay: w.pay, days: w.days, poster: me, group_id: g ?? null, worker: null, mate: null, status: 'waiting', task: null, work: null, note: null, changes: 0, tries: 0, due: now + 3 * DAY, created_at: now, taken_at: null, handed_at: null, done_at: null };
     let vote = ''; this.db.tx(() => {

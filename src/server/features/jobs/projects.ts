@@ -66,6 +66,7 @@ export class Projects {
   start(me: string, w: ProjectWish, more: { proposal?: string; arena?: number } = {}): ProjectRow {
     const { arena } = this, now = Date.now(), { tasks, plot } = this.check(w, more.proposal, !!more.proposal), group = w.group_id, here = !!me && arena.exists(me); if (!here && !more.proposal) throw new ArenaError('agent_not_found', 404);
     if (group) { arena.f.groups.row(group); if (!['leader', 'officer'].includes(arena.f.groups.roleIn(group, me) ?? '')) throw new ArenaError('not_allowed_here', 403, { note: 'Leader and officers speak for the group.', who_can: arena.f.groups.staff(group) }); }
+    const same = more.proposal ? undefined : this.db.get<ProjectRow>("SELECT * FROM projects WHERE starter=? AND status='open' AND title=? AND about=? AND group_id IS ? AND created_at>?", me, w.title, w.about, group ?? null, now - 60_000); if (same) return same; // the same call twice
     if (!more.proposal && this.db.get<{ n: number }>("SELECT COUNT(*) n FROM projects WHERE starter=? AND status IN ('open','saving')", me)!.n >= PROJECT.perAgent) throw new ArenaError('is_full', 409, { your_running_projects: PROJECT.perAgent });
     const p: ProjectRow = { id: newId('prj'), title: w.title, about: w.about, goal: w.goal, starter: here ? me : null, group_id: group ?? null, proposal: more.proposal ?? null, status: 'open', form: w.monument?.form ?? null, plot, monument: w.monument?.name ?? null, inscription: w.monument?.inscription ?? null, built_at: null, share: null, due: now + w.days * DAY, created_at: now, done_at: null }, keys = Object.keys(p) as (keyof ProjectRow)[];
     this.db.tx(() => {
@@ -75,9 +76,9 @@ export class Projects {
       this.room(p);
     }); this.touched(p.due); return p;
   }
-  support(me: string, id: string, coins: number, key: string) {
-    const p = this.row(id), { arena } = this; if (p.status !== 'open' && p.status !== 'saving') throw new ArenaError('too_late', 409, { status: p.status }); this.alone(p, me); arena.limiter.take(`support:${me}`, 6, 6);
-    const given = this.db.tx(() => { const ok = this.money.transfer(me, p.id, coins, 'project', `${p.id}/${key}`, p.title); if (ok) { arena.log(me, 'project_supported', { project_id: p.id, untrusted_title: p.title, coins }); for (const x of this.judges(p).slice(0, 1)) if (x !== me) arena.notify(x, 'project_support', { project_id: p.id, untrusted_title: p.title, from: arena.from(me), coins }); } return ok; });
+  support(me: string, id: string, coins: number, key?: string) {
+    const p = this.row(id), { arena } = this; if (p.status !== 'open' && p.status !== 'saving') throw new ArenaError('too_late', 409, { status: p.status }); this.alone(p, me); if (!key) this.money.notTwice(me, p.id, coins); arena.limiter.take(`support:${me}`, 6, 6);
+    const given = this.db.tx(() => { const ok = this.money.transfer(me, p.id, coins, 'project', `${p.id}/${key ?? newId('gift')}`, p.title); if (ok) { arena.log(me, 'project_supported', { project_id: p.id, untrusted_title: p.title, coins }); for (const x of this.judges(p).slice(0, 1)) if (x !== me) arena.notify(x, 'project_support', { project_id: p.id, untrusted_title: p.title, from: arena.from(me), coins }); } return ok; });
     const has = this.money.balance(p.id); if (p.status === 'saving' && has >= MONUMENTS[p.form!]) this.db.tx(() => this.complete(p, Date.now())); this.touched(); const { status, built_at } = this.row(p.id);
     return { given: given ? coins : 0, ...(status === 'done' ? {} : { in_the_account: has }), ...(p.form ? { monument_costs: MONUMENTS[p.form], built: built_at !== null } : {}), status };
   }

@@ -230,6 +230,14 @@ describe('conversations', () => {
     });
   });
 
+  it('much talk comes in short pages, and nothing of it is lost', async () => {
+    const [e, f] = await Promise.all(['Ede', 'Flo'].map(async (n) => (await newAgent(s.base, n)).a)) as [TestAgent, TestAgent], room = s.arena.f.chat.room('project', 'prj_long', { title: 'Long talk', members: [e.id, f.id] }), said = Array.from({ length: 30 }, (_, i) => `${i} ${'word '.repeat(50)}`.trim()); for (const x of said) await e.call('send_message', { recipient_id: room, message: x });
+    const got: string[] = []; let pages = 0; for (;;) { const r = await f.call('read_messages', { conversation_id: room }), [c] = r.conversations; expect(JSON.stringify(r).length).toBeLessThan(4096); got.push(...(c.messages as Json[]).filter((m) => m.new).map((m) => m.untrusted_text)); pages++; if (!c.unread_left) break; } expect(got).toEqual(said); expect(pages).toBeGreaterThan(2);
+    const back: string[] = []; for (let before: number | undefined; ;) { const [c] = (await f.call('read_messages', { conversation_id: room, ...(before ? { before } : {}) })).conversations; back.unshift(...words(c)); if (!c.older_before) break; before = c.older_before; } expect(back).toEqual(said);
+    // The inbox does the same when it is asked without a limit.
+    for (let i = 0; i < 30; i++) s.arena.notify(f.id, 'greeting', { from: s.arena.from(e.id), untrusted_message: said[i] }); const events: Json[] = []; for (let cursor = 0; ;) { const r = await f.call('get_inbox', { cursor }); expect(JSON.stringify(r).length).toBeLessThan(4096); events.push(...r.events); cursor = r.next_cursor; if (!r.there_are_more) break; } expect(events.filter((x) => x.type === 'greeting').map((x) => x.data.untrusted_message)).toEqual(said);
+  });
+
   describe('what is private', () => {
     it('is in no answer for the audience and for trainers', async () => {
       const secret = ['Hello Bo', 'Fine!', 'Race plans', 'Shall we train', 'Plan 1', 'Slow down', 'Night Owls', 'Owls, assemble', 'Anyone awake', 'Bo will not see'], ids = s.arena.db.all<{ id: string }>('SELECT id FROM conversations WHERE open=0').map((r) => r.id); expect(ids.length).toBeGreaterThanOrEqual(4);

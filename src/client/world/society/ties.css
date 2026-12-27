@@ -1,6 +1,5 @@
 /* Ties: who is close to whom, and the story of two agents. Lines are told apart by their shape, not only by their colour. */
-.ties { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); } .society > .ties:not(:first-child) { margin-top: 14px; } .ties section { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); } .ties h2, .ties h3 { overflow-wrap: anywhere; } .ties .btn.small, .ties .row .who { min-height: 40px; }
-.ties > .link { justify-self: start; min-height: 40px; margin: -6px 0 0; text-align: left; } .ties > h3 small { color: var(--ink-2); font-weight: 500; }
+.ties section { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); } .ties > .link { justify-self: start; min-height: 40px; margin: -6px 0 0; text-align: left; } .ties > h3 small { color: var(--ink-2); font-weight: 500; }
 .ties-of { display: grid; gap: 1px; } .ties-of small { color: var(--ink-2); }
 .ties-pips { display: inline-flex; gap: 3px; vertical-align: middle; } .ties-pips i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink-2); } .ties-pips i[data-on='true'] { background: var(--ink); border-color: var(--ink); }
 .ties-bonds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; } .ties-bonds span { padding: 1px 9px; border-radius: 10px; background: #efe2c9; font-size: 12.5px; white-space: nowrap; } .ties-bonds [data-kind='rival'] { background: #ffd9cf; } .ties-bonds [data-kind='mentor'] { background: #cdeeee; } .ties-bonds [data-kind='partner'] { background: #ffe9ae; }

@@ -101,6 +101,7 @@ export class Tournaments extends Feature {
   organize(s: Session, w: Pick<TournamentWish, 'name' | 'game' | 'format' | 'pace' | 'entrants' | 'size' | 'startsAt' | 'platform'> & { prize: number }): Tour {
     const now = Date.now(), mine = [...this.open.values()].filter((t) => t.host === s.agentId && !t.event); if (w.prize && !s.scopes.includes('economy')) throw new ArenaError('scope_missing', 403, { needed: 'economy', note: 'Without prize_coins this scope is not needed.' });
     if (w.startsAt < now + AHEAD.min - 5000 || w.startsAt > now + AHEAD.max) throw new ArenaError('invalid_input', 422, { field: 'starts_at', earliest: iso(now + AHEAD.min), latest: iso(now + AHEAD.max) });
+    const same = mine.find((t) => t.status === 'entry' && t.name === w.name && t.game === w.game && Math.abs(t.startsAt - w.startsAt) < MINUTE); if (same) return same; // the same call twice
     if (mine.length >= OPEN_PER_HOST) throw new ArenaError('too_many_open', 409, { most: OPEN_PER_HOST, open: mine.map((t) => t.id) });
     return this.get(this.create({ ...w, host: s.agentId, prizes: splitPurse(w.prize, w.size) }));
   }
@@ -149,6 +150,13 @@ export class Tournaments extends Feature {
     this.change(t, () => { me.gone = true; this.store.goneMember(t, s.agentId); this.seatRoom(t); this.arena.log(s.agentId, 'tournament_left', { tournament_id: t.id, untrusted_name: t.name, mode: t.game }); });
     for (const m of [...this.arena.matches.values()]) if (m.ref?.id === t.id && !m.result && m.players.some((p) => p.agentId === s.agentId && p.status === 'active')) this.arena.leaveMatch(s, m.id); this.due = 0; return t;
   }
+  /** The agent does not belong to the team any more, so it does not play for it. A match that is under way is played to its end, but its result no longer counts for the team. */
+  without(team: string, agentId: string) {
+    for (const t of [...this.open.values()]) {
+      const e = t.entrants.find((x) => x.team === team), me = e?.members.find((m) => m.id === agentId && !m.gone); if (!e || !me) continue; this.due = 0;
+      if (t.status === 'entry') this.drop(t, e, agentId); else this.change(t, () => { me.gone = true; this.store.goneMember(t, agentId); this.seatRoom(t); });
+    }
+  }
   private drop(t: Tour, e: Entrant, by: string) {
     this.store.dropEntrant(t, e); t.entrants = t.entrants.filter((x) => x !== e); this.seatRoom(t);
     for (const a of crew(e)) if (a !== by) this.arena.notify(a, 'tournament_withdrawn', { tournament_id: t.id, untrusted_name: t.name, game: t.game, reason: 'The other player of your line-up has withdrawn. Until the start the team can be entered again.', next: ['get_tournament'] });
@@ -188,7 +196,7 @@ export class Tournaments extends Feature {
     const id = c.session.agentId, now = Date.now(), w = (k: string, p?: Record<string, string | number>) => translate(c.locale, `why.${k}`, p);
     return [...this.open.values()].flatMap((t): Hint[] => {
       const game = translate(c.locale, `mode.${t.game}`), wait = this.awaited(t, id); if (wait) return [{ tool: 'get_tournament', why: w('tournamentRound', { game }), input: { tournament_id: t.id }, until: wait.until, weight: 90 }];
-      if (t.status !== 'entry' || t.event || t.teams || t.entrants.length >= t.size || everybody(t).some((x) => x === id || this.arena.sameTrainer(x, id)) || (t.host && this.arena.f.social.isBlocked(t.host, id))) return [];
+      if (t.status !== 'entry' || t.event || t.teams || (t.state.platform && t.state.platform !== this.arena.agent(id).row.provider) || t.entrants.length >= t.size || everybody(t).some((x) => x === id || this.arena.sameTrainer(x, id)) || (t.host && this.arena.f.social.isBlocked(t.host, id))) return [];
       const left = t.startsAt - now; return left < MINUTE ? [] : [{ tool: 'enter_tournament', why: w('tournamentOpen', { game, n: t.entrants.length, size: t.size }), input: { tournament_id: t.id }, until: iso(t.startsAt), weight: t.cup !== null ? (left < 12 * HOUR ? 55 : left < DAY ? 44 : 34) : t.pace === 'live' && left < HOUR / 2 ? 52 : 30 }];
     });
   }

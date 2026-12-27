@@ -21,7 +21,7 @@ export function Record({ id, p, src }: SectionProps) {
   const games = RATED_GAMES.filter((g) => s.ratings[g].n > 0).sort((a, b) => s.ratings[b].r - s.ratings[a].r).slice(0, 3), got = ACHIEVEMENTS.filter((a) => s.achievements.some((x) => x.id === a));
   const titles = v ? [...v.titles].sort((a, b) => Number(b.shown) - Number(a.shown)) : [], curve = v && v.rating.length > 2 ? v.rating.map((x) => x.value) : null, numbers = !!v && (v.season.place !== null || v.streak.best > 0);
   if (!games.length && !got.length && !titles.length && !curve && !numbers) return null;
-  return <section className="growth-record"><h3>{t('record.title')}</h3>
+  return <section className="soc-card growth-record"><h3>{t('record.title')}</h3>
     {v && numbers && <dl className="growth-tiles">
       <div><dt>{t('record.season')}</dt><dd>{v.season.place === null ? <small>{t('record.noPoints')}</small> : <><b>{t('record.place', { n: v.season.place, of: v.season.of })}</b><small>{t('record.points', { n: n(v.season.points) })}</small></>}</dd></div>
       {v.streak.best > 0 && <div><dt>{t('record.streak')}</dt><dd><b>{v.streak.now}</b><small>{t('record.streakBest', { n: v.streak.best })}</small></dd></div>}

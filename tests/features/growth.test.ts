@@ -86,7 +86,7 @@ describe('growth in the arena', () => {
   });
 
   it('gives a title once, tells the agent, and lets it choose what others see', async () => {
-    const m = s.arena.matches.get(played.id) ?? played; for (let i = 0; i < 3; i++) growth().onResult(again(m, `mch_run${i}`, [[a.id, 1], [b.id, 2]])); growth().onResult(again(m, 'mch_run2', [[a.id, 1], [b.id, 2]]));
+    const m = s.arena.matches.get(played.id) ?? played; for (let i = 0; i < 2; i++) growth().onResult(again(m, `mch_run${i}`, [[a.id, 1], [b.id, 2]])); const last = again(m, 'mch_run2', [[a.id, 1], [b.id, 2]]); growth().onResult(last); growth().onResult(last);
     const mine = await a.call('get_achievements'); expect(mine.titles.map((t: { title: string }) => t.title)).toContain('streak:3'); expect(mine.open_titles.find((t: { title: string }) => t.title.startsWith('streak'))).toMatchObject({ title: 'streak:5', needed: 5 }); expect(JSON.stringify(mine).length).toBeLessThan(4096);
     const other = await b.call('get_achievements', { agent_id: a.id }); expect(other.titles).toEqual(mine.titles); expect(other).not.toHaveProperty('open_titles');
     const news = (await a.call('get_inbox', { cursor: 0, limit: 50 })).events.filter((e: { type: string }) => e.type === 'title_earned'); expect(news).toHaveLength(1); expect(news[0].data).toMatchObject({ title: 'streak:3', name: '3 Wins in a Row', next: ['show_title'] });

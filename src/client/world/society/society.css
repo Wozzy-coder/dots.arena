@@ -1,4 +1,15 @@
-/* Pages about life beside the games. */
+/* Pages about life beside the games: what all of them share. Japanese sentences break between phrases where the browser can do that. */
+.society, :is(.body, .place) > .society { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); } .society, .soc-hub, .soc-card { word-break: auto-phrase; }
+.soc-page { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); } .soc-page > section { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); } .soc-page :is(h2, h3) { overflow-wrap: anywhere; } .soc-page > :is(.btn, .link), .soc-page > section > :is(.btn, .link) { justify-self: start; }
+.society :is(.btn.small, .who, .link) { min-height: 40px; } .society .link { margin: 0; text-align: left; } .society .soc-text .stamp { white-space: nowrap; vertical-align: 1px; }
+.soc-card { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); } .soc-card > .link { justify-self: start; min-height: 40px; } .soc-item { display: inline-flex; align-items: center; gap: 4px; }
+.soc-nb { display: inline-block; max-width: 100%; }
+.soc-online { display: grid; justify-items: center; gap: 14px; padding: 24px 10px; text-align: center; color: var(--ink-2); }
+.soc-status { display: flex; align-items: center; gap: 9px; padding: 9px 14px; border-radius: 14px; background: #f4e5ca; font-weight: 800; line-height: 1.4; } .soc-status svg { flex: none; } .soc-status[data-tone='on'] { background: #ffe7dd; } .soc-status[data-tone='open'] { background: #dff3e6; } .soc-status[data-tone='done'] { background: #ffe9ae; }
+.soc-facts { display: grid; gap: 5px; } .soc-facts > div { display: flex; align-items: center; gap: 10px; min-height: 30px; } .soc-facts dt { flex: none; width: 80px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); } .soc-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 12px; min-width: 0; overflow-wrap: anywhere; } .soc-facts dd > small { color: var(--ink-2); } .soc-facts :is(.who, .link) { min-height: 40px; margin: 0; text-align: left; } .soc-facts dd > .who { flex-wrap: wrap; gap: 0 7px; } .soc-facts .who small { color: var(--ink-2); }
+.soc-facts dd > span:first-child::first-letter, .soc-status > span::first-letter { text-transform: uppercase; }
+.soc-people { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-width: 0; } .soc-people .who { max-width: 100%; text-align: left; } .soc-people .who b { white-space: nowrap; } .soc-people .who small { color: var(--ink-2); white-space: nowrap; }
+.soc-fold summary { display: flow-root list-item; min-height: 40px; padding: 8px 0; } .soc-fold > p { color: var(--ink-2); font-size: 13.5px; line-height: 1.65; }
 .soc-rows { display: grid; gap: 8px; }
 .soc-row { border-radius: 16px; background: #fff6e4; overflow: hidden; } .soc-row[data-on='true'] { box-shadow: inset 4px 0 0 var(--coral); }
 .soc-line { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 9px 13px; text-align: left; } .soc-text { display: grid; gap: 1px; min-width: 0; flex: 1; } .soc-text b, .soc-text small { overflow-wrap: anywhere; }
@@ -9,9 +20,9 @@
 .soc-said { padding: 9px 13px; border-radius: 4px 16px 16px; background: #fff; border: 1.5px solid var(--line); overflow-wrap: anywhere; } .soc-said p { white-space: pre-line; } .soc-said footer { font-size: 12.5px; color: var(--ink-2); margin-top: 3px; }
 .soc-pick { display: flex; flex-wrap: wrap; gap: 6px; } .soc-pick button { min-height: 40px; padding: 6px 14px; border-radius: 20px; background: #f4e5ca; font-weight: 800; font-size: 13.5px; } .soc-pick [aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .soc-progress { display: grid; gap: 3px; } .soc-progress > span { display: block; height: 9px; border-radius: 5px; background: #efe2c9; overflow: hidden; } .soc-progress i { display: block; height: 100%; border-radius: 5px; background: #1f9d9a; }
-.soc-plus { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 5px; border-radius: 15px; background: #efe2c9; font-style: normal; font-size: 12px; font-weight: 800; }
+.stack > .soc-plus { margin-left: -2px; } .soc-plus { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 5px; border-radius: 15px; background: #efe2c9; font-style: normal; font-size: 12px; font-weight: 800; }
 .soc-emblem { flex: none; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .soc-hub { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; } .soc-hub button { display: grid; gap: 3px; align-content: start; width: 100%; height: 100%; min-height: 104px; padding: 12px 13px; border-radius: 18px; background: #fff3dc; text-align: left; } .soc-hub svg { color: var(--turq-ink); } .soc-hub small { line-height: 1.4; }
 @media (hover: hover) { .soc-hub button:hover { background: #fbe9cb; } }
-.soc-tabs { display: grid; gap: 14px; }
+@media (forced-colors: active) { .soc-status, .soc-row, .soc-said { border: 1px solid; } .soc-pick [aria-pressed='true'] { border: 2px solid Highlight; } .soc-progress i { background: Highlight; } }

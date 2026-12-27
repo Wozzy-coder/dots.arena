@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Role } from '../../../shared/games/werewolf';
 import type { Emote } from '../../../shared/world/world';
 import type { Display } from '../display';
@@ -10,19 +11,19 @@ import { pieceAt, pieces } from './debate-moment';
 import { flight, LEAVES, momentOf, ROLES, tally, TURNS, whyOf, type Moment } from './werewolf-moment';
 
 const PI = Math.PI, SEATS = 8, BEADS = 22, WOOD = '#8f6440', DARK = '#4a3628', IRON = '#5a3f2b', LIT = '#ffcf5e', OUT = '#6d655c';
-/** Beside every seat a post with a lantern on it and a card that shows the role as soon as it is known. */
-const SIDE = 1.12, LAMP = 1.94, CARD = 1.18, SIZE = 0.52, WIDE = 0.4, APART = 6.5;
+/** Beside every seat, as the viewer sees it, a post with a lantern on it and a card that shows the role as soon as it is known. */
+const SIDE = 1.02, LAMP = 1.94, CARD = 1.18, SIZE = 0.52, WIDE = 0.4, APART = 6;
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), C = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
 const ease = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 const CELLS = ['secret', 'wolf', 'stargazer', 'lantern_keeper', 'villager', 'moon'] as const;
 
 /** The faces of the cards, side by side: the back, the four roles, and the moon. */
 function faces() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d')!, w = 512 / CELLS.length;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 110; const g = c.getContext('2d')!, w = 512 / CELLS.length, h = 110;
   CELLS.forEach((k, i) => {
-    g.save(); g.translate(i * w, 0); if (k === 'moon') { const x = w / 2, r = 34, glow = g.createRadialGradient(x, 64, r * 0.8, x, 64, 42); glow.addColorStop(0, 'rgba(255,244,205,.75)'); glow.addColorStop(1, 'rgba(255,244,205,0)'); g.fillStyle = glow; g.fillRect(0, 0, w, 128); g.fillStyle = '#fff6d8'; g.beginPath(); g.arc(x, 64, r, 0, 7); g.fill(); g.fillStyle = '#ecdcae'; for (const [a, b, q] of [[-10, -9, 8], [12, 4, 6], [-3, 15, 5]] as const) { g.beginPath(); g.arc(x + a, 64 + b, q, 0, 7); g.fill(); } g.restore(); return; }
-    const role = k === 'secret' ? null : ROLES[k], card = (m: number, r: number, color: string) => { g.fillStyle = color; g.beginPath(); g.roundRect(m, m, w - 2 * m, 128 - 2 * m, r); g.fill(); }; card(3, 13, role ? role.color : '#7a5535'); card(8, 9, role ? '#fffaf0' : '#2c3566'); if (role) card(11, 7, role.pale);
-    if (role) { const s = 62 / 24; g.translate(w / 2 - 31, 33); g.scale(s, s); g.fillStyle = role.color; g.fill(new Path2D(role.sign), 'evenodd'); } else { g.fillStyle = '#e8c46a'; g.font = '800 58px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', w / 2, 68); for (const [x, y] of [[20, 24], [w - 20, 24], [20, 104], [w - 20, 104]] as const) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } }
+    g.save(); g.translate(i * w, 0); if (k === 'moon') { const x = w / 2, y = h / 2, r = 34; g.fillStyle = '#fff6d8'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#ecdcae'; for (const [a, b, q] of [[-10, -9, 8], [12, 4, 6], [-3, 15, 5]] as const) { g.beginPath(); g.arc(x + a, y + b, q, 0, 7); g.fill(); } g.restore(); return; }
+    const role = k === 'secret' ? null : ROLES[k], card = (m: number, r: number, color: string) => { g.fillStyle = color; g.beginPath(); g.roundRect(m, m, w - 2 * m, h - 2 * m, r); g.fill(); }; card(3, 13, role ? role.color : '#7a5535'); card(8, 9, role ? '#fffaf0' : '#2c3566'); if (role) card(11, 7, role.pale);
+    if (role) { const s = 60 / 24; g.translate(w / 2 - 30, h / 2 - 30); g.scale(s, s); g.fillStyle = role.color; g.fill(new Path2D(role.sign), 'evenodd'); } else { g.fillStyle = '#e8c46a'; g.font = '800 56px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', w / 2, h / 2 + 4); for (const [x, y] of [[19, 21], [w - 19, 21], [19, h - 21], [w - 19, h - 21]] as const) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } }
     g.restore();
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
@@ -50,7 +51,7 @@ class WerewolfView implements VenueView {
   private turned = new Float32Array(SEATS); private face = new Uint8Array(SEATS); private said = new Map<string, string[]>(); private key = ''; private done = new Set<string>();
   constructor(private kit: ViewKit) {
     const { venue: v } = kit, c = v.facing, /* what glows is drawn after the night (order 3), for which it has to count as transparent */ add = <T extends THREE.Mesh>(m: T, order = 0) => { m.frustumCulled = false; m.renderOrder = order; this.root.add(m); return m; }; this.hub = { x: c.x, z: c.z }; this.front = Math.atan2(v.entry.x - c.x, v.entry.z - c.z);
-    this.seats = v.players.map((p) => { const l = Math.hypot(p.x - c.x, p.z - c.z) || 1, ux = (p.x - c.x) / l, uz = (p.z - c.z) / l, k = Math.sin(Math.atan2(ux, uz) - this.front) >= 0 ? 1 : -1; return { x: p.x, z: p.z, ux, uz, px: p.x + uz * SIDE * k - ux * 0.12, pz: p.z - ux * SIDE * k - uz * 0.12 }; }); this.far = Math.max(...this.seats.map((s) => Math.hypot(s.x - c.x, s.z - c.z)));
+    this.seats = v.players.map((p) => { const l = Math.hypot(p.x - c.x, p.z - c.z) || 1, ux = (p.x - c.x) / l, uz = (p.z - c.z) / l, a = Math.atan2(ux, uz) - this.front, k = (Math.sin(a) >= 0 ? 1 : -1) * (Math.cos(a) > 0.8 ? SIDE : -SIDE); return { x: p.x, z: p.z, ux, uz, px: p.x + Math.cos(this.front) * k, pz: p.z - Math.sin(this.front) * k }; }); this.far = Math.max(...this.seats.map((s) => Math.hypot(s.x - c.x, s.z - c.z)));
     this.posts = add(new THREE.InstancedMesh(post(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), SEATS)); this.posts.castShadow = this.posts.receiveShadow = true;
     this.lamps = add(new THREE.InstancedMesh(lamp(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true }), SEATS), 5); for (let i = 0; i < SEATS; i++) this.lamps.setColorAt(i, C.set(LIT));
     const quad = new THREE.InstancedBufferGeometry(); quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); quad.setIndex([0, 1, 2, 0, 2, 3]); quad.instanceCount = SEATS + 1; this.at = new THREE.InstancedBufferAttribute(new Float32Array((SEATS + 1) * 4), 4); this.look = new THREE.InstancedBufferAttribute(new Float32Array((SEATS + 1) * 4), 4); quad.setAttribute('at', this.at); quad.setAttribute('look', this.look);
@@ -59,16 +60,20 @@ class WerewolfView implements VenueView {
     this.cards.onBeforeRender = (_r, _s, cam) => { const p = cam as THREE.PerspectiveCamera; this.eye.copy(p.position); this.wide = Math.tan((p.fov * PI) / 360) * p.aspect; };
     this.beads = add(new THREE.InstancedMesh(ball(0), new THREE.MeshBasicMaterial({ transparent: true }), SEATS * BEADS), 5); this.beads.count = 0; for (let i = 0; i < SEATS * BEADS; i++) this.beads.setColorAt(i, C.set('#fff'));
     this.sky = add(new THREE.Mesh(new THREE.SphereGeometry(1, 36, 14, 0, PI * 2, 0, PI / 2), new THREE.ShaderMaterial({ vertexShader: NIGHT.vert, fragmentShader: NIGHT.frag, uniforms: { dark: this.dark }, transparent: true, depthWrite: false, side: THREE.DoubleSide })), 3); this.sky.position.set(c.x, 0, c.z); this.sky.scale.set(12.5, 9, 12.5);
-    const disc = circle(6.4, 40), col = new Float32Array(42 * 3); col.set([1, 0.62, 0.24]); disc.setAttribute('color', new THREE.BufferAttribute(col, 3)); this.glow = add(new THREE.Mesh(disc, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })), 4); this.glow.rotation.x = -PI / 2; this.glow.position.set(c.x, 0.075, c.z);
+    // The light of the fire: a disc on the ground and three flames, so that it burns on in the dark.
+    const light = [circle(6.4, 40).rotateX(-PI / 2), ...[[0, 0, 1.75, 3], [0.6, 0.3, 1.2, 2.1], [-0.55, 0.35, 1.25, 2.3]].map(([x, z, r, h]) => new THREE.LatheGeometry([[0.12, 0.1], [0.42, 0.24], [0.26, 0.66], [0, 1]].map(([p, q]) => new THREE.Vector2(p! * r!, q! * h!)), 9).translate(x!, 0.2, z!))].map((g, i) => { const p = g.attributes.position!, col = new Float32Array(p.count * 3), high = i ? 3.1 : 1; for (let n = 0; n < p.count; n++) { const k = i ? Math.max(0, 1 - p.getY(n) / high) : n ? 0 : 1; col.set(i ? [0.75 + k * 0.25, 0.22 + k * 0.4, 0.03 + k * 0.1] : [k, k * 0.62, k * 0.24], n * 3); } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g; });
+    this.glow = add(new THREE.Mesh(mergeGeometries(light)!, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })), 4); this.glow.position.set(c.x, 0.075, c.z); light.forEach((g) => g.dispose());
   }
   /** With fewer players the places in front of the viewer stay free, so that every face can be seen. */
   private places(n: number) { const near = (s: Seat) => s.ux * Math.sin(this.front) + s.uz * Math.cos(this.front); const free = [...this.seats].sort((a, b) => near(b) - near(a) || a.x + a.z - b.x - b.z).slice(0, Math.max(0, this.seats.length - n)); return this.seats.filter((s) => !free.includes(s)); }
+  /** How far to the right of the fire, as the viewer sees it. */
+  private across(s: Seat) { return (s.x - this.hub.x) * Math.cos(this.front) - (s.z - this.hub.z) * Math.sin(this.front); }
   private once(key: string, f: () => void) { if (!this.done.has(key)) { this.done.add(key); f(); } }
 
   update(d: Display | null, f: ViewFrame) {
     const m = d && d.match.phase !== 'lobby' && d.match.phase !== 'void' ? momentOf(d) : null, { still, time } = f, key = m ? `${d!.match.id}${d!.replay}` : '', fresh = key !== this.key; if (fresh) { this.key = key; this.done.clear(); this.said.clear(); }
-    const night = m?.night ? 1 : 0; this.dark.value = still || fresh ? night * 0.6 : this.dark.value + (night * 0.6 - this.dark.value) * (1 - Math.exp(-f.dt * 3.2)); const dusk = this.dark.value / 0.6; this.sky.visible = this.glow.visible = dusk > 0.02; (this.glow.material as THREE.MeshBasicMaterial).color.setScalar(dusk * (still ? 0.5 : 0.5 + Math.sin(time * 9) * 0.03 + Math.sin(time * 5.3) * 0.04));
-    const moon = Math.max(0.001, ease(dusk)), side = this.front - 1.95; this.at.setXYZW(SEATS, this.hub.x + Math.sin(side) * 6.6, 2.2 + moon * 2.7, this.hub.z + Math.cos(side) * 6.6, dusk > 0.02 ? 1.5 * moon : 0); this.look.setXYZW(SEATS, 5, 1.28, 1, 0);
+    const night = m?.night ? 1 : 0; this.dark.value = still || fresh ? night * 0.6 : this.dark.value + (night * 0.6 - this.dark.value) * (1 - Math.exp(-f.dt * 3.2)); const dusk = this.dark.value / 0.6; this.sky.visible = this.glow.visible = dusk > 0.02; (this.glow.material as THREE.MeshBasicMaterial).color.setScalar(dusk * (still ? 0.55 : 0.55 + Math.sin(time * 9) * 0.03 + Math.sin(time * 5.3) * 0.04)); if (!still) this.glow.scale.y = 1 + Math.sin(time * 8.3) * 0.08 + Math.sin(time * 13.7) * 0.06;
+    const moon = Math.max(0.001, ease(dusk)), side = this.front - 1.95; this.at.setXYZW(SEATS, this.hub.x + Math.sin(side) * 6.6, 2.2 + moon * 2.7, this.hub.z + Math.cos(side) * 6.6, dusk > 0.02 ? 1.5 * moon : 0); this.look.setXYZW(SEATS, 5, 1, 1, 0);
     const list = d?.match.players ?? [], places = m ? this.places(list.length) : this.seats, seat = new Map(list.map((p, i) => [p.agentId, places[i % places.length]!])), arcs: Arc[] = []; if (m) this.lines(m, seat, arcs); this.draw(arcs, still, time);
     for (let i = 0; i < SEATS; i++) {
       const s = places[i], p = m ? list[i] : undefined, there = !!s && (!m || !!p), role = p && m ? m.roles.get(p.agentId) : undefined, want = role ? CELLS.indexOf(role) : 0, out = !!p && !!m?.gone.has(p.agentId);
@@ -100,13 +105,13 @@ class WerewolfView implements VenueView {
     this.beads.count = n; if (n) { this.beads.instanceMatrix.needsUpdate = true; this.beads.instanceColor!.needsUpdate = true; }
   }
   private people(d: Display, m: Moment, seat: Map<string, Seat>, f: ViewFrame, fresh: boolean) {
-    const { match, replay } = d, { scene: s, k } = m, { still } = f, t = f.tx.t, waiting = !replay && match.phase === 'playing' && !s, votes = s?.kind === 'vote' ? tally(s, still ? 1 : k) : [], news = s && 'gone' in s ? s.gone : null, turned = news && k >= TURNS ? m.roles.get(news) : undefined;
+    const { match, replay } = d, { scene: s, k } = m, { still } = f, t = f.tx.t, waiting = !replay && match.phase === 'playing' && !s, votes = s?.kind === 'vote' ? tally(s, still ? 1 : k) : [], news = s && 'gone' in s ? s.gone : null, turned = news && k >= TURNS ? m.roles.get(news) : undefined, /* narrow screens have no card above the fire: one of the winners says it */ herald = match.players.filter((p) => !m.gone.has(p.agentId) && (m.roles.get(p.agentId) === 'wolf') === (m.winner === 'wolves')).sort((a, b) => Math.abs(this.across(seat.get(a.agentId)!)) - Math.abs(this.across(seat.get(b.agentId)!)))[0]?.agentId;
     match.players.forEach((p) => {
       const id = p.agentId, q = seat.get(id)!, out = m.gone.has(id), walk = id === news ? ease((k - LEAVES) / 0.55) : out ? 1 : 0, r = walk * (APART - this.far), inward = Math.atan2(-q.ux, -q.uz), line = s?.kind === 'talk' ? s.lines.find((x) => x.by === id) : undefined, won = m.winner && (m.roles.get(id) === 'wolf') === (m.winner === 'wolves'), moving = walk > 0 && walk < 1;
       let says = '', emote: Emote | null = null, look = inward; if (line) { says = this.piece(id, line.text, k); if (line.suspect && seat.has(line.suspect)) { const to = seat.get(line.suspect)!; look = Math.atan2(to.x - q.x, to.z - q.z); } }
       const got = votes.find((v) => v.target === id); if (got) says = t('werewolf.votes', { n: got.by.length });
       if (id === news) says = turned ? t('werewolf.was', { name: p.name, role: { key: `werewolf.role.${turned}` } }) : s!.kind === 'verdict' && k < LEAVES ? (s as { word: string }).word || '…' : s!.kind === 'dawn' ? t('werewolf.gone.chased', { n: s!.day }) : '';
-      else if (turned && !out && k < 0.95) emote = turned === 'wolf' ? 'cheer' : 'surprised'; if (s?.kind === 'dawn' && m.open && s.held === id) says = t('werewolf.held', { name: p.name }); if (waiting && !out && !p.submitted && !p.free) emote = 'think';
+      else if (turned && !out && k < 0.95) emote = turned === 'wolf' ? 'cheer' : 'surprised'; if (s?.kind === 'dawn' && m.open && s.held === id) says = t('werewolf.held', { name: p.name }); if (waiting && !out && !p.submitted && !p.free) emote = 'think'; if (m.winner && this.wide < 0.3 && id === herald) says = t(`werewolf.win.${m.winner}`);
       f.place(id, { x: q.x + q.ux * r, y: 0, z: q.z + q.uz * r, heading: moving ? inward + PI : look, scale: 1, glide: true, stage: true, ...(says ? { says } : {}), pose: { moving: moving && !still, emote: m.winner ? null : emote, mood: m.winner ? (won ? 'win' : 'sad') : null, seated: walk === 0 && !emote && !m.winner } });
     });
     if (fresh || still) return; const { fx } = this.kit; if (turned && news) this.once(`${m.i}`, () => { const q = seat.get(news)!; fx.sparks(q.px, CARD, q.pz, ROLES[turned as Role].light, 16); });
@@ -116,7 +121,7 @@ class WerewolfView implements VenueView {
   /** The whole circle, from the side where nobody sits when there is room; closer while two of them speak. */
   shot(d: Display): Partial<Shot> | null {
     const m = momentOf(d); if (!m || d.match.phase === 'lobby' || d.match.phase === 'void') return null; const talk = m.scene?.kind === 'talk' && m.scene.lines.length > 0;
-    return { ...this.hub, y: this.wide < 0.3 ? 1 : 1.5, theta: this.front, phi: m.night ? 1.1 : talk ? 1.13 : 1.06, r: Math.max(talk ? 19.5 : 21.5, 5.9 / this.wide) };
+    return { ...this.hub, y: this.wide < 0.3 ? 1 : 1.5, theta: this.front, phi: m.night ? 1.1 : talk ? 1.13 : 1.06, r: Math.max(talk ? 19.5 : 21.5, 6.5 / this.wide) };
   }
   card(d: Display, tx: EngineText) {
     const m = momentOf(d); if (!m) return null; const t = tx.t, s = m.scene, name = (id: string) => d.match.players.find((p) => p.agentId === id)?.name ?? '', { key, n = 0, of = 0 } = d.match.stage ?? { key: 'end' }, was = (id: string) => (m.roles.has(id) ? t('werewolf.was', { name: name(id), role: { key: `werewolf.role.${m.roles.get(id)}` } }) : '…');

@@ -1,7 +1,3 @@
 /* Today's matches: the daily ones, who looks for an opponent, challenges and the last results. */
-.today { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); } .society > .today:not(:first-child) { margin-top: 14px; } .today > section { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
 .today-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; } .today-head time { font-size: 13.5px; font-weight: 800; color: var(--coral-ink); }
-.today-quiet { padding: 12px 14px; border-radius: 16px; border: 2px dashed var(--line); font-size: 13.5px; color: var(--ink-2); line-height: 1.6; }
-.today-first { color: var(--ink); } .today-nb { white-space: nowrap; } .today .soc-text .stamp { white-space: nowrap; vertical-align: 1px; }
-/* Japanese sentences break between phrases where the browser can do that. */
-.today .soc-text, .today-quiet, .today .hint { word-break: auto-phrase; }
+.today-first { color: var(--ink); font-weight: 800; }

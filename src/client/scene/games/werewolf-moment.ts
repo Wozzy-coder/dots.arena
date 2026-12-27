@@ -17,7 +17,7 @@ export interface Moment {
   game: WerewolfShow; /** the scene that is on; null = everybody is thinking */ scene: Scene | null; /** its number, and how far it is, 0..1 */ i: number; k: number;
   /** Scenes that are over. */ past: Scene[]; /** Dark: the night is being decided or shown. */ night: boolean; /** Night 2 comes before day 2. */ day: number;
   gone: Map<string, Gone>; /** roles the audience knows by now */ roles: Map<string, Role>;
-  /** Wolves nobody has found yet, everybody who is still here, and how many of the others may still go before the wolves have won. */ hidden: number; here: number; margin: number;
+  /** Wolves nobody has found yet, everybody who is still here, and how many of the others may still go before the wolves have won. */ hidden: number; here: number; margin: number; /** Votes still to come, the one that is on included. */ votes: number; /** The next vote is the last chance to stop them. */ must: boolean;
   /** Secrets are open: the game is over, or a replay is watched that way. */ open: boolean; winner: Side | null;
 }
 /** Somebody leaves in this part of a scene, and the role is turned over in that one. */
@@ -27,8 +27,8 @@ export function momentOf(d: Pick<Display, 'match' | 't' | 'now' | 'replay'>, rev
   const on = beatOf(d), i = on?.i ?? -1, all = game.beats, last = i >= 0 ? all[i]! : null, ended = last?.kind === 'end', scene = last && (d.replay || on!.k < 1 || ended) ? last : null, k = scene ? on!.k : 1, past = all.slice(0, scene ? i : i + 1);
   const gone = new Map<string, Gone>(), roles = new Map<string, Role>(), leaves = (s: Scene, at: number) => { if (!('gone' in s) || !s.gone || at < LEAVES) return; gone.set(s.gone, { day: s.day, how: s.kind === 'dawn' ? 'chased' : s.kind === 'left' ? 'left' : 'voted' }); if (at >= TURNS) roles.set(s.gone, s.role!); }; past.forEach((s) => leaves(s, 1)); if (scene) leaves(scene, k);
   const open = !!game.roles && (ended || (d.replay && reveal)); if (open) for (const [id, r] of Object.entries(game.roles!)) roles.set(id, r);
-  const n = m.players.length, here = n - gone.size, hidden = game.wolves - [...gone.keys()].filter((id) => roles.get(id) === 'wolf').length;
-  return { game, scene, i, k, past, gone, roles, open, here, hidden, day: scene?.day ?? game.day, night: scene ? scene.kind === 'night' || (scene.kind === 'dawn' && k < 0.12) : game.part === 'night', margin: Math.max(0, Math.min(here - 2 * hidden, n <= RULES.small ? here - 3 : n)), winner: ended ? last.winner : null };
+  const votes = ended ? 0 : game.days - (scene?.day ?? game.day) + Number(scene?.kind !== 'verdict'), n = m.players.length, here = n - gone.size, hidden = game.wolves - [...gone.keys()].filter((id) => roles.get(id) === 'wolf').length;
+  return { game, scene, i, k, past, gone, roles, open, here, hidden, day: scene?.day ?? game.day, night: scene ? scene.kind === 'night' || (scene.kind === 'dawn' && k < 0.12) : game.part === 'night', margin: Math.max(0, Math.min(here - 2 * hidden, n <= RULES.small ? here - 3 : n)), votes, must: !ended && scene?.kind !== 'verdict' && hidden >= votes, winner: ended ? last.winner : null };
 }
 export type VoteScene = Extract<Scene, { kind: 'vote' }>;
 /** When a vote is on its way, and when it lands, as shares of the scene. */
@@ -41,5 +41,5 @@ export function tally(s: VoteScene, k = 1) {
 /** Why the game ended, told from the scenes. */
 export function whyOf(m: Moment): string {
   const before = m.past.at(-1); if (m.winner === 'village') return before?.kind === 'left' ? 'werewolf.why.gone' : 'werewolf.why.found';
-  return m.here <= 2 * m.hidden ? 'werewolf.why.many' : before?.kind === 'verdict' && m.day >= m.game.days ? 'werewolf.why.time' : 'werewolf.why.few';
+  return m.here <= 2 * m.hidden ? 'werewolf.why.many' : m.hidden > m.game.days - m.day && before?.kind === 'verdict' ? (m.hidden > 1 ? 'werewolf.why.days' : 'werewolf.why.time') : 'werewolf.why.few';
 }

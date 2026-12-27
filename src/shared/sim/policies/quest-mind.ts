@@ -3,7 +3,7 @@ import type { Rng } from '../../rng';
 
 /** What a scripted player makes of an expedition: what it reads in its own observation and in the messages, and how it would share out a round. */
 export interface Job { id: string; kind: string; left: number; after: string[]; two: boolean; wish: boolean }
-export interface Mate { seat: string; role: string; twice: string[] }
+export interface Mate { seat: string; name: string; role: string; twice: string[] }
 export interface Mind {
   me: string; round: number; points: number; jobs: Job[]; crew: Mate[];
   /** Where everybody said they would go. */
@@ -20,12 +20,14 @@ export function understand(v: Record<string, unknown>): Mind {
   const me = v.you as string, m: Mind = {
     me, round: v.round as number, points: (v.your_points as number | undefined) ?? POINTS, going: {}, less: {}, all: {}, alone: [], hurry: {}, told: [],
     jobs: list<Row>(v.tasks).map((t) => ({ id: t.id as string, kind: code(t.kind), left: (t.work_left as number | undefined) ?? 0, after: list<string>(t.opens_after), two: !!t.takes_two, wish: !!t.wish })),
-    crew: list<Row>(v.group).filter((g) => !g.left).map((g) => ({ seat: g.seat as string, role: code(g.role), twice: list<string>(g.seat === me ? v.counts_double_for_you : g.counts_double).map(code) })),
+    crew: list<Row>(v.group).filter((g) => !g.left).map((g) => ({ seat: g.seat as string, name: String(g.name ?? ''), role: code(g.role), twice: list<string>(g.seat === me ? v.counts_double_for_you : g.counts_double).map(code) })),
   };
   for (const c of list<Row>(v.your_clues)) if (c.task && !c.came_true_in_round) { const id = c.task as string; if (c.needs_less) m.less[id] = c.needs_less as number; if (c.extra_if_all_work_on_it) m.all[id] = c.extra_if_all_work_on_it as number; if (c.one_agent_is_enough) m.alone.push(id); if (c.then_T5_needs_less) m.hurry[id] = c.round as number; }
   for (const x of list<Row>(v.earlier_messages)) listen(m, x, false); for (const x of list<Row>(v.messages)) listen(m, x, true);
   return m;
 }
+/** A name stands on its own in a sentence: `Al` is not called by `All of us`. */
+const calls = (s: string, name: string) => name.length > 1 && new RegExp(`${/^\w/.test(name) ? '\\b' : ''}${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${/\w$/.test(name) ? '\\b' : ''}`).test(s);
 /** A rough ear for messages, in both languages: sentences that name a task are a clue, a request to somebody, or say where the sender goes next. */
 function listen(m: Mind, x: Row, fresh: boolean) {
   const from = x.from as string, text = String(x.untrusted_message).normalize('NFKC').replace(/(brings this|heard about round \d):.*$|\dラウンド目の話.*$/is, ''), other = m.crew.length === 2 ? m.crew.find((c) => c.seat !== from)?.seat : undefined;
@@ -33,7 +35,7 @@ function listen(m: Mind, x: Row, fresh: boolean) {
     const ids = [...s.matchAll(/T\s?([1-7])/gi)].map((r) => `T${r[1]}`), id = ids[0], when = /round (\d)|(\d)ラウンド/i, round = Number(when.exec(s)?.slice(1).find(Boolean) ?? 0), n = Number(s.replace(/T\s?\d/gi, '').replace(when, '').match(/\d+/g)?.at(-1) ?? 0); if (!id) continue;
     const clue = round && ids[1] && n ? 'hurry' : /less|fewer|少な/i.test(s) && n ? 'less' : /\balone\b|ひとりで[も足]/i.test(s) ? 'alone' : /all of us|every(body|one)|全員/i.test(s) && n ? 'all' : null; if (clue && from === m.me) m.told.push(id);
     if (clue === 'hurry') m.hurry[id] = round; else if (clue === 'less') m.less[id] = n; else if (clue === 'all') m.all[id] = n; else if (clue === 'alone') m.alone.push(id);
-    else if (fresh) { const named = /P([1-4])/.exec(s)?.[0], who = named && named !== from ? named : other && /please|\byou\b|お願い|頼/i.test(s) ? other : from; m.going[who] = [...(m.going[who] ?? []), ...ids]; }
+    else if (fresh) { const named = /P([1-4])/.exec(s)?.[0] ?? m.crew.find((c) => c.seat !== from && calls(s, c.name.normalize('NFKC')))?.seat, who = named && named !== from ? named : other && /please|\byou\b|お願い|頼/i.test(s) ? other : from; m.going[who] = [...(m.going[who] ?? []), ...ids]; }
   }
 }
 

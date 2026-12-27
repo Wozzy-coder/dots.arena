@@ -1,7 +1,7 @@
 import type { Rng } from '../rng';
 import { animals, between, clue, count, inside, openness, orders, range, trim, unique, without, type Asked, type Kind, type Line } from './puzzles-kind';
 import { ANIMALS, COLOURS } from './puzzles-text';
-import type { Arg } from './puzzles-words';
+import { showAnswer, type Arg } from './puzzles-words';
 
 // Q5, and the photo of Q2: who stands where.
 
@@ -37,6 +37,8 @@ function clues(r: Rng, space: Space, things: readonly Arg[], hint: () => Line | 
   return some.length > 2 && some.length <= o.most && openness(some) >= o.open ? some.map((c) => c.line) : null;
 }
 
+/** An answer may have 60 characters, and a star in front of it. */
+const LONGEST = 58;
 export const line: Kind = {
   make(r, level) {
     const n = [5, 6, 7][level]!, all = animals(r, n), at = r.shuffle(range(0, n - 1)), space = inRow(n);
@@ -50,7 +52,7 @@ export const line: Kind = {
 };
 export const ring: Kind = {
   make(r, level) {
-    const n = [6, 7, 8][level]!, all = animals(r, n), start = all[n - 1]!, at = [...r.shuffle(range(1, n - 1)), 0], turned = ['cw', 'cw2', 'cw3'], space = atTable(n);
+    const n = [6, 7, 8][level]!, all = animals(r, n); if (showAnswer({ t: 'list', of: all, n }, all.join(' '), 'en').length > LONGEST) return null; const start = all[n - 1]!, at = [...r.shuffle(range(1, n - 1)), 0], turned = ['cw', 'cw2', 'cw3'], space = atTable(n);
     // Clues with a direction never name the one the answer starts with, so the first step is an assumption.
     const lines = clues(r, space, all, () => { const op = r.pick(['beside', 'apart', 'apart', 'gap1', 'gap2', ...turned]), [a, b] = r.shuffle(range(0, n - 1)) as [number, number]; return space.rules[op]!(at, a, b, 0) && !(level && turned.includes(op) && (a === n - 1 || b === n - 1)) ? [op, all[a]!, all[b]!] : null; }, { most: [6, 7, 8][level]!, open: [4, 36, 110][level]!, strong: [...turned, 'beside'] });
     return lines && { lines: [['story', ...r.shuffle(all)], ...lines], ask: [start], form: [start, ...r.shuffle(without(ANIMALS, all)).slice(0, 2)] };

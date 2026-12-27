@@ -80,7 +80,7 @@ export function furniture(item: ItemDef): THREE.Object3D {
   const live = new Movers(p); root.add(live.root); root.userData.tick = (t: number) => live.update(t); return root;
 }
 /** Puts a thing where `p` is at. Whatever has no model yet is a parcel, so that nobody walks around thin air. */
-export function furnish(p: Parts, item: ItemDef) { const make = MODELS[item.base ?? item.id]; if (make) make(p, ...item.colors, createRng(item.id)); else p.add(soft(0.8, 0.6, 0.8, 0.05), item.colors[0], 0, 0.3, 0).add(soft(0.83, 0.61, 0.16, 0.03), item.colors[1], 0, 0.3, 0); }
+export function furnish(p: Parts, item: ItemDef) { const make = MODELS[item.base ?? item.id]; if (make) make(p, ...item.colors, createRng(item.base ?? item.id)); else p.add(soft(0.8, 0.6, 0.8, 0.05), item.colors[0], 0, 0.3, 0).add(soft(0.83, 0.61, 0.16, 0.03), item.colors[1], 0, 0.3, 0); }
 /** Higher than a window sill: nothing to put in front of a window. */
 export const TALL = new Set(['bookshelf', 'fireplace', 'arcade', 'trophy_case', 'aquarium']);
 /** Hangs above the heads of people instead of at eye height. */
@@ -121,7 +121,7 @@ const MODELS: Record<string, Maker> = {
     for (const [i, c] of ['#4f9f6a', '#ffc857', '#8d6cc9'].entries()) p.add(soft(0.36 - i * 0.03, 0.06, 0.26, 0.015), c, 0.66, 0.92 + i * 0.06, -0.12, { ry: 0.15 - i * 0.16 });
   },
   bed: (p, a, b) => {
-    p.add(soft(1.88, 0.3, 1.94, 0.06), WOOD, 0, 0.25).add(soft(1.9, 0.98, 0.14, 0.07, 2), WOOD, 0, 0.62, -0.9).add(soft(1.5, 0.5, 0.05, 0.025), tone(WOOD, 0.2), 0, 0.82, -0.82).add(soft(1.9, 0.5, 0.12, 0.06, 2), WOOD, 0, 0.36, 0.92);
+    feet(p, 0.84, 0.86, 0.14, DARK, 0.07); p.add(soft(1.88, 0.3, 1.94, 0.06), WOOD, 0, 0.25).add(soft(1.9, 0.98, 0.14, 0.07, 2), WOOD, 0, 0.62, -0.9).add(soft(1.5, 0.5, 0.05, 0.025), tone(WOOD, 0.2), 0, 0.82, -0.82).add(soft(1.9, 0.5, 0.12, 0.06, 2), WOOD, 0, 0.36, 0.92);
     p.add(soft(1.76, 0.26, 1.74, 0.1, 2), b, 0, 0.48, 0.02).add(soft(1.85, 0.24, 1.2, 0.1, 2), a, 0, 0.53, 0.27).add(soft(1.86, 0.1, 0.34, 0.05, 2), mix(a, b, 0.72), 0, 0.63, -0.26);
     for (const x of both) p.add(soft(0.72, 0.2, 0.44, 0.1, 2), tone(b, 0.2), x * 0.42, 0.69, -0.58, { rx: 0.22 }).add(ball(1), WOOD, x * 0.88, 1.16, -0.9, { s: 0.09 }); for (let i = 0; i < 10; i++) p.add(ball(1), tone(a, 0.5), -0.66 + (i % 5) * 0.33 + (i > 4 ? 0.16 : 0), 0.647, 0.12 + (i > 4 ? 0.36 : 0), { s: [0.06, 0.012, 0.06], shade: 0 }); p.add(soft(0.36, 0.3, 0.14, 0.07, 2), tone(a, -0.15), 0.05, 0.76, -0.4, { rx: -0.5, rz: 0.1 });
   },

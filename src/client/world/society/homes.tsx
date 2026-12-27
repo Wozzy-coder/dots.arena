@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { footprint, itemDef, ROOM_GRID, type HomeStyle, type Placed, type RoomLook } from '../../../shared/items';
 import type { Person as Who } from '../../../shared/society';
 import { learn } from '../../../shared/views/economy';
@@ -7,7 +7,7 @@ import { homeOf, setRoomLook } from '../../../shared/world/islands';
 import { useT } from '../../store';
 import { Face, Icon } from '../../ui/icons';
 import { ItemIcon } from '../../ui/items';
-import { Faces, PageHead, Person, Row, Rows, Said, Show, useRead, When, type PageProps } from './kit';
+import { Dots, Fact, Facts, Faces, PageHead, People, Person, Row, Rows, Said, Show, useRead, useTimes, When, type PageProps } from './kit';
 import { useThings } from './market';
 import './homes.css';
 
@@ -53,20 +53,20 @@ function Card({ h, p }: { h: OpenHome | ClosedHome; p: PageProps }) {
   const { t } = useT();
   if (h.closed) return <li className="homes-card"><div className="homes-line"><Person p={h.owner} onAgent={p.onAgent} /><span className="homes-shut"><Icon n="lock" size={18} />{t('homes.closed')}</span></div></li>;
   return <li className="homes-card" data-on={h.here.length > 0}><Room look={h.look} here={h.here} />
-    <div className="homes-line"><Person p={h.owner} onAgent={p.onAgent} /><span className="homes-what"><b>{h.name || styleOf(h, t)}</b><small>{h.name && `${styleOf(h, t)} · `}{t(`homes.access.${h.access}`)}</small></span></div>
+    <div className="homes-line"><Person p={h.owner} onAgent={p.onAgent} /><span className="homes-what"><b>{h.name || styleOf(h, t)}</b><small><Dots list={[h.name && styleOf(h, t), t(`homes.access.${h.access}`)]} /></small></span></div>
     <div className="row"><Inside h={h} onVenue={p.onVenue} /><button type="button" className="btn small quiet" onClick={() => p.open('homes', h.owner.id)}>{t('homes.book')}</button></div></li>;
 }
 function Overview({ v, p }: { v: HomesView; p: PageProps }) {
   const { t } = useT(); learn(v.designs); useRooms(v); if (!v.homes.length) return <p className="empty">{t('homes.none')}</p>;
-  return <div className="homes"><p><b>{t('homes.count', { n: v.total })}</b>{v.total > v.homes.length && <small className="hint"> {t('homes.more', { n: v.homes.length })}</small>}</p><ul className="homes-list">{v.homes.map((h) => <Card key={h.owner.id} h={h} p={p} />)}</ul></div>;
+  return <div className="soc-page"><p><b>{t('homes.count', { n: v.total })}</b>{v.total > v.homes.length && <small className="hint"> {t('homes.more', { n: v.homes.length })}</small>}</p><ul className="homes-list">{v.homes.map((h) => <Card key={h.owner.id} h={h} p={p} />)}</ul></div>;
 }
 function Entry({ v, p }: { v: HomeView; p: PageProps }) {
-  const { t, l } = useT(), { name } = useThings(), head = (sub: string) => <PageHead icon="homes" title={t('homes.of', { name: v.owner.name })} sub={sub} />, owner = <><dt>{t('homes.owner')}</dt><dd><Person p={v.owner} onAgent={p.onAgent} /></dd></>;
-  learn(v.closed ? [] : v.designs); useRooms(v); if (v.closed) return <div className="homes">{head(t('homes.closed'))}<p className="hint">{t('homes.closed.about')}</p><dl className="kv">{owner}</dl></div>;
+  const { t } = useT(), { name } = useThings(), { date } = useTimes(p.now), head = (sub: ReactNode) => <PageHead icon="homes" title={t('homes.of', { name: v.owner.name })} sub={sub} />, owner = <Fact k={t('homes.owner')}><Person p={v.owner} onAgent={p.onAgent} /></Fact>;
+  learn(v.closed ? [] : v.designs); useRooms(v); if (v.closed) return <div className="soc-page">{head(t('homes.closed'))}<p className="hint">{t('homes.closed.about')}</p><Facts>{owner}</Facts></div>;
   const things = new Map<string, number>(); for (const x of v.look.things) things.set(x.item, (things.get(x.item) ?? 0) + 1);
-  return <div className="homes">{head(v.name ? `${v.name} · ${styleOf(v, t)}` : styleOf(v, t))}<Room look={v.look} here={v.here} /><div className="row"><Inside h={v} onVenue={p.onVenue} /></div>
-    <dl className="kv">{owner}<dt>{t('homes.access')}</dt><dd>{t(`homes.access.${v.access}`)}</dd><dt>{t('homes.since')}</dt><dd>{new Intl.DateTimeFormat(l, { dateStyle: 'medium' }).format(v.since)}</dd><dt>{t('homes.changed')}</dt><dd><When at={v.changed} now={p.now} /></dd></dl>
-    <section><h3>{t('homes.here')}</h3>{v.here.length ? <div className="row">{v.here.map((x) => <Person key={x.id} p={x} onAgent={p.onAgent} />)}</div> : <p className="hint">{t('homes.nobody')}</p>}</section>
+  return <div className="soc-page">{head(<Dots list={[v.name, styleOf(v, t)]} />)}<Room look={v.look} here={v.here} /><div className="row"><Inside h={v} onVenue={p.onVenue} /></div>
+    <Facts>{owner}<Fact k={t('homes.access')}>{t(`homes.access.${v.access}`)}</Fact><Fact k={t('homes.since')}>{date(v.since)}</Fact><Fact k={t('homes.changed')}><When at={v.changed} now={p.now} /></Fact></Facts>
+    <section><h3>{t('homes.here')}</h3>{v.here.length ? <People list={v.here} onAgent={p.onAgent} /> : <p className="hint">{t('homes.nobody')}</p>}</section>
     <section><h3>{t('homes.book')}</h3>{v.guests.length ? <Rows>{v.guests.map((g) => <Row key={`${g.who.id}/${g.at}`} icon={<Face a={g.who.avatar} size={34} />} title={g.who.name} sub={g.words ? undefined : t('homes.visited')} side={<When at={g.at} now={p.now} />} onClick={() => p.onAgent(g.who.id)}>{g.words && <Said>{g.words}</Said>}</Row>)}</Rows> : <p className="hint">{t('homes.book.none')}</p>}</section>
     <section><h3>{t('homes.things')}</h3>{things.size ? <ul className="homes-things">{[...things].map(([item, n]) => <li key={item}><ItemIcon id={item} size={30} />{name(item)}{n > 1 && <b>×{n}</b>}</li>)}</ul> : <p className="hint">{t('homes.empty')}</p>}</section></div>;
 }

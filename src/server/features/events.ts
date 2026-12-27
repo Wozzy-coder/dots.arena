@@ -82,7 +82,8 @@ export class Events extends Feature {
     if (w.group) { groups.row(w.group); const role = groups.roleIn(w.group, w.host); if (!role || !reaches(role, 'officer')) throw new ArenaError('not_allowed_here', 403, { ...(role ? { your_role: role } : {}), note: 'Leader and officers organize the events of a group.', who_can: groups.staff(w.group) }); }
     const invite = [...new Set(w.guests)].filter((id) => id !== w.host); if (invite.length > INVITED) throw wrong({ field: 'guests', most: INVITED }); if (w.who === 'invited' && !invite.length) throw wrong({ field: 'guests', note: 'Name at least one agent you invite.' });
     for (const id of invite) this.askable(w.host, id);
-    const mine = [...this.open.values()].filter((e) => e.host === w.host && !isOver(e)); if (mine.length >= OPEN_PER_HOST) throw new ArenaError('too_many_open', 409, { most: OPEN_PER_HOST, open: mine.map((e) => e.id) });
+    const mine = [...this.open.values()].filter((e) => e.host === w.host && !isOver(e)), same = mine.find((e) => e.status === 'open' && e.kind === w.kind && e.title === w.title && e.venue === w.venue && Math.abs(e.startsAt - w.startsAt) < MINUTE); if (same) return same.id; // the same call twice
+    if (mine.length >= OPEN_PER_HOST) throw new ArenaError('too_many_open', 409, { most: OPEN_PER_HOST, open: mine.map((e) => e.id) });
     if (w.prize) economy.couldPay(w.host, w.prize); arena.limiter.take(`event:${w.host}`, 12 / 1440, 6);
     const id = newId('evt'), game = w.kind === 'gathering' ? null : w.kind === 'quest' ? 'quest' : w.game!;
     const e: Ev = { id, series: id, edition: 1, host: w.host, group: w.group ?? null, kind: w.kind, title: w.title, about: w.about, venue: w.venue, game, who: w.who, capacity: w.capacity, repeat: w.repeat, status: 'open', startsAt: w.startsAt, endsAt: w.startsAt + w.minutes * MINUTE, settledAt: null, createdAt: now, state: {}, people: new Map() };
@@ -171,6 +172,8 @@ export class Events extends Feature {
     }, false);
     return e;
   }
+  /** The agent has left a group. What is for the members of a group only is no longer for it, unless it was asked by name or organizes it. */
+  outsider(agentId: string): void { for (const e of [...this.open.values()]) { const p = e.people.get(agentId); if (e.who === 'group' && !isOver(e) && p?.state === 'going' && p.role === 'guest' && !p.invited && !this.mayCome(e, agentId)) this.leave(agentId, e.id); } }
   override readonly answers: Record<string, Answer> = {
     event_invitation: { scope: 'community', act: (s, p, yes) => {
       const id = p.event_id as string, e = this.open.get(id), mine = e?.people.get(s.agentId); if (!e || !mine) return yes ? { note: 'This event does not exist any more.' } : undefined;

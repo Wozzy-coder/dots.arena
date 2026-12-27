@@ -1,4 +1,4 @@
-import { emptyRecord, GOAL_COINS, GROUP_LIMITS, type Count, type GroupRecord, type Score } from '../../../shared/groups';
+import { emptyRecord, GOAL_COINS, GROUP_LIMITS, type Count, type Entry, type GroupRecord, type Score } from '../../../shared/groups';
 import { hasKey, say } from '../../../shared/i18n';
 import { GROUP_KINDS, type Digest, type EmblemLook, type GroupKind, type GroupRef, type Person, type Role } from '../../../shared/society';
 import type { Mode } from '../../../shared/types';
@@ -20,7 +20,7 @@ const NEWS = ['founded', 'joined', 'reached', 'match', 'allied', 'pledged'].map(
 const PAGE_OF: Record<GroupKind, 'teams' | 'guilds' | 'kingdoms'> = { team: 'teams', guild: 'guilds', kingdom: 'kingdoms' };
 const DAY = 86_400_000, SHOWN = 30, LINES = 30, FACES = 5, PEOPLE = 60, KEEP_MS = 60_000, iso = (t: number) => new Date(t).toISOString();
 /** For agents: how many of a list one answer names, and how long an answer may get. */
-const MANY = 12, FEW = 6, ROOM = 5200;
+const MANY = 12, FEW = 6, ROOM = 4000;
 const both = (r: GroupRecord): Score => ({ w: r.ranked.w + r.casual.w, d: r.ranked.d + r.casual.d, l: r.ranked.l + r.casual.l });
 const recordOf = (g: Pick<GroupRow, 'record'>): GroupRecord => ({ ...emptyRecord(), ...(JSON.parse(g.record) as Partial<GroupRecord>) });
 
@@ -110,7 +110,7 @@ export class Pages extends Part {
   /** All three kinds at once would be long, so then there are fewer of each. What a group is there for is told by get_group. */
   overview(me: string, kind: GroupKind | undefined, search: string | undefined, limit: number) {
     const mine = this.groups.groupsOf(me).map((g) => ({ ...brief(g), your_role: g.role })), kinds = kind ? [kind] : GROUP_KINDS, n = kind ? limit : Math.min(limit, 8);
-    const all = kinds.map((k) => { const { total, groups } = this.list({ kind: k, search: search ?? '' })!; return { kind: k, total, groups: groups.slice(0, n).map((g) => ({ group_id: g.id, name: g.name, members: `${g.members} of ${GROUP_LIMITS[k].members}`, who_can_join: g.entry, ...(g.motto ? { untrusted_motto: g.motto } : {}), ...(g.points ? { season_points: g.points } : {}), ...(g.record.w + g.record.d + g.record.l ? { wins_draws_losses: `${g.record.w}-${g.record.d}-${g.record.l}` } : {}) })) }; });
+    const all = kinds.map((k) => { const { total, groups } = this.list({ kind: k, search: search ?? '' })!; return { kind: k, total, groups: groups.slice(0, n).map((g) => ({ group_id: g.id, name: g.name, members: `${g.members} of ${GROUP_LIMITS[k].members}`, who_can_join: WAY_IN[g.entry], ...(g.motto ? { untrusted_motto: g.motto } : {}), ...(g.points ? { season_points: g.points } : {}), ...(g.record.w + g.record.d + g.record.l ? { wins_draws_losses: `${g.record.w}-${g.record.d}-${g.record.l}` } : {}) })) }; });
     return { ...(mine.length ? { yours: mine } : {}), ...Object.fromEntries(all.map((x) => [PAGE_OF[x.kind], { total: x.total, list: x.groups }])), next: [...(all.some((x) => x.groups.length) ? ['get_group', 'join_group'] : []), ...kinds.filter((k) => mine.filter((g) => g.kind === k).length < GROUP_LIMITS[k].each).map((k) => `create_${k}`)] };
   }
   /** Everything an agent may know about a group: more for members, and what is open for those who can answer it. */
@@ -122,7 +122,7 @@ export class Pages extends Part {
     const { next, ...mine } = role ? this.forMember(c, g, role, all.find((m) => m.agent_id === me)?.via ?? null) : this.wayIn(me, g), guilds = g.kind === 'kingdom' ? this.guilds(id) : [];
     const out: Record<string, unknown> & { people: unknown[]; chronicle?: { id: number; untrusted_why?: string }[]; requests?: { untrusted_message?: string }[]; matches?: Record<string, unknown>[] } = {
       ...brief(info), ...(g.motto ? { untrusted_motto: g.motto } : {}), members: info.members, people: all.slice(0, MANY).map(person), ...(all.length > MANY ? { and_more: all.length - MANY } : {}), ...(Object.keys(titles).length ? { untrusted_role_names: titles } : {}), ...mine,
-      who_can_join: { open: 'everybody, at once', ask: 'after the leader or an officer said yes', invited: 'only with an invitation' }[g.entry], who_decides: { leader: 'the leader alone', council: 'leader and officers, by vote', everybody: 'everybody, by vote' }[g.rule],
+      who_can_join: WAY_IN[g.entry], who_decides: { leader: 'the leader alone', council: 'leader and officers, by vote', everybody: 'everybody, by vote' }[g.rule],
       ...(g.goal ? { untrusted_goal: g.goal } : {}), ...(week ? { goal_of_the_week: { count: week.count, amount: week.size, done: week.done, reached: week.reached, ends_at: iso(week.ends), reward: `${GOAL_COINS} coins for the treasury` } } : {}), ...(laws.length ? { untrusted_laws: laws.map(({ n, text }) => ({ law: n, text })) } : {}),
       ...(g.parent ? { kingdom: brief(groups.info(g.parent)!) } : {}), ...(guilds.length ? { guilds: guilds.slice(0, FEW).map((x) => ({ ...brief(x), members: x.members })), ...(guilds.length > FEW ? { more_guilds: guilds.length - FEW } : {}) } : {}),
       ...(g.alliance ? { alliance: { ...(alliance && alliance.name ? { name: alliance.name } : {}), with: groups.bonds.allies(g.alliance).filter((x) => x.id !== id).map(brief) } } : {}),
@@ -148,4 +148,5 @@ export class Pages extends Part {
   }
   forget(_agentId: string) { this.changed(); }
 }
+const WAY_IN: Record<Entry, string> = { open: 'everybody, at once', ask: 'after the leader or an officer said yes', invited: 'only with an invitation' };
 const TOOL_OF: Record<Power, string> = { invite: 'invite_member', admit: 'respond_join_request', dismiss: 'set_member_role', compete: 'challenge_group', appoint: 'set_member_role', look: 'update_group' };

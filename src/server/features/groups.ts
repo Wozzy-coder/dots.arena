@@ -93,7 +93,7 @@ export class Groups extends Feature {
     return (few.length ? few : all).map((m) => m.agent_id);
   }
   /** An agent wants its group to do something: done at once if it decides alone, otherwise put to the vote. Throws with the reason when it may not begin this, or when it is not possible now. */
-  decide(agentId: string, id: string, a: GroupAct, why: string): Record<string, unknown> { return this.decisions.decide(agentId, id, a, why); }
+  decide(agentId: string, id: string, a: GroupAct, why: string, key?: string): Record<string, unknown> { return this.decisions.decide(agentId, id, a, why, key); }
   /** What a decision is about, in words for people. */
   describe(id: string, a: GroupAct): Msg { return this.decisions.describe(id, a); }
   /** Carries out what the group decided, once per `ref`. Returns why it was not possible any more, as an error code, or null. */

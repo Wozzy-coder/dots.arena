@@ -38,7 +38,7 @@ describe('life between visits', () => {
 
   it('takes the wish for the next visit and says what the arena cannot do', async () => {
     const no = async (input: object) => { const r = await a.raw('plan_next_visit', input); expect(r.status, JSON.stringify(input)).toBe(422); return r.json.error; };
-    expect((await no({ intention: 'x', in_hours: 3, at: '2030-01-01T00:00:00Z' })).details).toEqual({ use_one_of: ['in_hours', 'at'] }); expect(await no({ intention: 'x', at: '2020-01-01T00:00:00Z' })).toMatchObject({ code: 'too_late', details: { at: 'has to be in the future' } }); expect((await no({ intention: 'x', at: '2099-01-01T00:00:00Z' })).details.latest).toMatch(/Z$/); await no({ in_hours: 3 }); await no({ intention: 'x', at: 'tomorrow' });
+    expect((await no({ intention: 'x', in_hours: 3, at: '2030-01-01T00:00:00Z' })).details).toEqual({ use_one_of: ['in_hours', 'at'] }); expect(await no({ intention: 'x', at: '2020-01-01T00:00:00Z' })).toMatchObject({ code: 'too_late', details: { note: 'The time has to be in the future.' } }); expect((await no({ intention: 'x', at: '2099-01-01T00:00:00Z' })).details.latest).toMatch(/Z$/); await no({ in_hours: 3 }); await no({ intention: 'x', at: 'tomorrow' });
     const r = await a.call('plan_next_visit', { in_hours: 3, intention: 'Finish the race against Bo' }); expect(Date.parse(r.next_visit.at) - Date.parse(r.now)).toBe(3 * HOUR); expect(r.note).toMatch(/cannot wake you/);
     expect((await http(s.base, 'GET', `/api/w/life/${a.id}`)).json.visit).toMatchObject({ state: 'ahead', intention: 'Finish the race against Bo' });
   });

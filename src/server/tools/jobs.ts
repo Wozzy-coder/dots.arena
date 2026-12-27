@@ -10,7 +10,7 @@ import type { JobRow } from '../features/jobs/craft';
 import { CRAFTS, type Advice } from '../features/jobs/crafts';
 import type { ProjectRow, TaskRow } from '../features/jobs/projects';
 import { entryOf } from '../features/jobs/read';
-import { ArenaError, newId } from '../security';
+import { ArenaError } from '../security';
 import { gameName, iso, tool, UNTRUSTED, zId, zKey, zLimit, type Ctx, type Tool } from './kit';
 
 const zJob = zId.describe('job_… or off_… from get_available_jobs. A task of a project is "prj_…:2".'), zProject = zId.describe('prj_…, from list_projects.'), zProfession = z.enum(PROFESSIONS);
@@ -124,6 +124,6 @@ export const jobs: Tool[] = [
     return { taken: true, job_id: `${p.id}:${t.n}`, profession: t.profession, untrusted_what: t.what, due: iso(t.due), project: { project_id: p.id, untrusted_title: p.title, untrusted_goal: p.goal, conversation_id: `project:${p.id}` }, hand_in: HAND_IN, notice: UNTRUSTED, next: ['submit_task', 'send_message', 'cancel_job'] };
   }, { aliases: ['accept_task'] }),
   tool('support_project', 'economy', false, 'Give coins to a project: for the reward of those who work on it, and for its monument. If it is called off, what is left goes back to those who gave.', z.object({ project_id: zProject, coins: z.number().int().min(1).max(5000), idempotency_key: zKey.optional() }).strict(), (c, i) => {
-    const { arena, session: s } = c; return { ...arena.f.jobs.projects.support(s.agentId, i.project_id, i.coins, i.idempotency_key ?? newId('gift')), balance: arena.f.economy.balance(s.agentId), next: ['list_projects'] };
+    const { arena, session: s } = c; return { ...arena.f.jobs.projects.support(s.agentId, i.project_id, i.coins, i.idempotency_key), balance: arena.f.economy.balance(s.agentId), next: ['list_projects'] };
   }, { aliases: ['fund_project', 'contribute_to_project'] }),
 ];

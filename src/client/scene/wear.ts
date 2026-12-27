@@ -284,7 +284,7 @@ const MODELS: Record<string, (k: Kit) => Model> = {
     }));
   },
   butterfly_wings({ f, a, b, mesh }) {
-    const z = f.bulk, y = f.back + 0.14 * z, x = f.picture ? max(0.05, broad(f, y - 0.1 * z, y + 0.2 * z) - 0.32 * z) : 0.05, g = new THREE.Group(), node = new THREE.Group(); g.position.z = f.on(PI, y)[2] - 0.06 * z; g.scale.setScalar(z); node.add(g);
+    const z = f.bulk, y = f.back + 0.14 * z, x = f.picture ? max(0.05, broad(f, y - 0.1 * z, y + 0.2 * z) - 0.32 * z) : 0.05, g = new THREE.Group(), node = new THREE.Group(); g.position.z = f.on(PI, y)[2] + 0.02 * z; g.scale.setScalar(z); node.add(g);
     // One wing: a large upper and a smaller lower half that meet in a notch, seen from its root.
     const lobe = (q: number, at: number, wide: number, long: number) => long * max(0, cos(clamp((q - at) / wide, -1, 1) * PI / 2)) ** 0.62, edge = (q: number) => max(0.05, lobe(q, 0.86, 0.86, 1.02), lobe(q, 2.12, 0.62, 0.7)), rim = deep(a, 0.45);
     const w = [1, -1].map((k) => { const m = mesh('wing', () => {
@@ -338,14 +338,14 @@ interface Spring { q: number; v: number }
 const lag = (s: Spring, x: number, dt: number) => { s.v += ((x - s.q) * 90 - s.v * 7) * dt; s.q += s.v * dt; return clamp(s.q - x, -0.8, 0.8); };
 /** Follows the list of items from outside. Something new grows out of the place where it is worn, something put away shrinks into it. */
 export class Outfit {
-  private on = new Map<Slot, Worn>(); private off: Worn[] = []; private ids: readonly string[] = []; private fresh = true; private m: Motion = { t: 0, dt: 0, still: false, run: 0, sit: 0, sx: 0, sz: 0, joy: 0 }; private front: Spring = { q: 0, v: 0 }; private aside: Spring = { q: 0, v: 0 }; private x = NaN; private z = 0; private f?: Figure;
+  private on = new Map<Slot, Worn>(); private off: Worn[] = []; private ids: readonly string[] = []; /** how many of them the catalogue did not know yet: designs of agents may arrive later */ private strange = 0; private fresh = true; private m: Motion = { t: 0, dt: 0, still: false, run: 0, sit: 0, sx: 0, sz: 0, joy: 0 }; private front: Spring = { q: 0, v: 0 }; private aside: Spring = { q: 0, v: 0 }; private x = NaN; private z = 0; private f?: Figure;
   /** The body is measured when the first item is put on. */
   constructor(private figure: () => Figure, private hips: THREE.Object3D, private root: THREE.Object3D) {}
   has(slot: Slot) { return this.on.has(slot); }
   /** Height of the highest hat, measured like the figure. */
   get top() { return this.on.get('head')?.model.top ?? -Infinity; }
   set(ids: readonly string[]) {
-    if (ids.length === this.ids.length && ids.every((x, i) => x === this.ids[i])) return; this.ids = [...ids]; const next = new Map<Slot, string>();
+    if (ids.length === this.ids.length && ids.every((x, i) => x === this.ids[i]) && (!this.strange || this.ids.filter((x) => !itemDef(x)).length === this.strange)) return; this.ids = [...ids]; this.strange = ids.filter((x) => !itemDef(x)).length; const next = new Map<Slot, string>();
     for (const id of ids) { const d = itemDef(id); if (d?.slot && MODELS[d.base ?? id]) next.set(d.slot, id); }
     for (const [slot, w] of this.on) if (next.get(slot) !== w.id) { this.on.delete(slot); this.off.push(w); }
     for (const [slot, id] of next) { if (this.on.has(slot)) continue; const d = itemDef(id)!, model = MODELS[d.base ?? id]!(kit(d.base ?? id, (this.f ??= this.figure()), d.colors)), pop = new THREE.Group(); pop.position.set(...model.at); pop.add(model.node); if (slot === 'hand' && this.f.picture) model.node.scale.setScalar(clamp(this.f.bulk, 0.8, 1.3)); (slot === 'aura' ? this.root : this.hips).add(pop); this.on.set(slot, { id, pop, model, grow: this.fresh ? 1 : 0 }); }

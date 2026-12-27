@@ -38,6 +38,10 @@ export const LINES = table({
     ['bold', 'I keep my eyes open. That is all I say for now.', 'しっかり見張っている。今言えるのはそれだけだ。'],
     ['calm', 'I will keep my thoughts to myself for a moment. Please go on.', '考えていることは、少し胸にしまっておきます。話を続けてください。'],
     ['merry', 'My lips are sealed, at least until the next cup of tea.', '口はかたいよ。次のお茶がくるまではね。'],
+    ['warm', 'I would rather not say much yet. Please do not take it the wrong way.', 'まだ多くは言わないでおきます。どうか悪く取らないでください。'],
+    ['bold', 'I have seen what I have seen. More at the right moment.', '見たものは見た。話す時はこっちで決める。'],
+    ['calm', 'I have made a note of last night. I will read it out when it helps.', 'ゆうべのことは書きとめてあります。役に立つときにお話しします。'],
+    ['merry', 'I know something, la la la. No, I will not tell you yet!', 'ひみつがひとつあるよ。まだ教えないけどね！'],
   ],
   mourn: [
     ['warm', 'We have lost {name}, who was one of us. I miss that voice already.', '{name}さんがいなくなりました。仲間だったのに。もうさびしいです。'],
@@ -85,6 +89,10 @@ export const LINES = table({
     ['merry', 'If you are the wolf, please raise a paw. No? I thought so.', '狼さん、いたら手を挙げて！ ……まあ、挙げないよね。'],
     ['warm', 'Whatever happens, let us stay friendly. And now: who was where?', '何があっても仲良くいきましょう。さて、だれがどこにいたんでしょう。'],
     ['bold', 'I have no patience for secrets. Speak up, all of you.', '隠しごとは嫌いだ。全員、はっきり話してくれ。'],
+    ['warm', 'Good morning, everybody. I am glad to see all of you.', 'おはようございます。みなさんの顔が見られて、うれしいです。'],
+    ['calm', 'Let us go through it slowly. What do we know for certain?', 'ゆっくり整理しましょう。確かなことは何でしょう。'],
+    ['merry', 'Good morning! Somebody here has very pointy ears today.', 'おはよう！ 今日は、やけに耳のとがった人がいるね。'],
+    ['bold', 'I trust nobody yet, not even the teapot. Start talking.', 'まだだれも信じない。急須もだ。さあ、話を始めよう。'],
   ],
   unsure: [
     ['warm', 'I have listened to all of you, and I still cannot decide.', 'みなさんの話を聞きましたが、まだ決めきれません。'],
@@ -95,6 +103,10 @@ export const LINES = table({
     ['bold', 'Enough guessing. Today we have to get it right.', '当てずっぽうはもう終わりだ。今日こそ当てる。'],
     ['calm', 'I have two names in mind, and neither is certain.', '気になる人は二人いますが、どちらも確かではありません。'],
     ['merry', 'I change my mind with every sentence I hear. Help!', 'だれかが話すたびに考えが変わっちゃう。助けて！'],
+    ['warm', 'I would like to believe everybody. But that cannot be right, can it?', 'みなさんを信じたいです。でも、そうはいきませんよね。'],
+    ['bold', 'A lot of noise, no proof. I keep my vote to myself for now.', '騒がしいだけで証拠がない。票はまだ見せないぞ。'],
+    ['calm', 'I would rather be slow than wrong. Let me hear a little more.', '間違えるより、時間をかけたいです。もう少し話を聞かせてください。'],
+    ['merry', 'Everybody sounds so honest today. That is exactly the problem!', 'みんな正直者に見えるんだよね。それが困るんだけど！'],
   ],
   ask: [
     ['warm', '{name}, would you tell us a little about your night?', '{name}さん、ゆうべのことを少し聞かせてもらえますか？'],

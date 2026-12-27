@@ -1,6 +1,6 @@
 /** Building blocks of the pages about life beside the games, so that all of them look and behave alike. */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { EmblemLook, PageId, Person as PersonData } from '../../../shared/society';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
+import type { EmblemLook, GroupInfo, GroupKind, GroupRef, PageId, Person as PersonData } from '../../../shared/society';
 import type { WorldSnapshot } from '../../../shared/view';
 import type { VenueId } from '../../../shared/world/terrain';
 import type { WorldSource } from '../../source';
@@ -24,7 +24,9 @@ export function useRead<T>(src: WorldSource, feature: string, id?: string, query
   return { ...s, again: useCallback(() => again((x) => x + 1), []) };
 }
 /** The content as soon as it is there, or a sentence that says why there is none. */
-export function Show<T>({ of, children }: { of: Read<T>; children: (v: T) => ReactNode }) { const { t } = useT(); return of.v !== undefined ? <>{children(of.v)}</> : <p className="empty">{t(of.none ? 'society.onlineOnly' : of.err ?? 'ui.loading')}</p>; }
+export function Show<T>({ of, children }: { of: Read<T>; children: (v: T) => ReactNode }) { const { t } = useT(); return of.v !== undefined ? <>{children(of.v)}</> : of.none ? <OnlineOnly /> : <p className="empty">{t(of.err ?? 'ui.loading')}</p>; }
+/** The residents of the local demo do not do this. Whoever wants to see it finds the way to where it happens. */
+const OnlineOnly = () => { const { t } = useT(); return <div className="soc-online"><p>{t('society.onlineOnly')}</p><a className="btn small" href="/?world=online"><Icon n="live" size={18} />{t('society.toOnline')}</a></div>; };
 export const PageHead = ({ icon, title, sub, lead, children }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; lead?: ReactNode; children?: ReactNode }) => <><div className="match-head"><span className="tile">{typeof icon === 'string' ? <Icon n={icon} size={26} /> : icon}</span><div><h2>{title}</h2>{sub && <p>{sub}</p>}</div></div>{lead && <p className="lead">{lead}</p>}{children}</>;
 export const Rows = ({ children }: { children: ReactNode }) => <ul className="soc-rows">{children}</ul>;
 /** One entry of a list. With `onClick` the whole row is a button; then nothing inside may be one. */
@@ -35,13 +37,45 @@ export function Row({ icon, title, sub, side, on, onClick, children }: { icon?: 
 /** An agent, also one that is away. */
 export const Person = ({ p, onAgent, children, size = 30 }: { p: PersonData; onAgent: (id: string) => void; children?: ReactNode; size?: number }) => <button type="button" className="who" onClick={() => onAgent(p.id)}><Face a={p.avatar} size={size} /><b>{p.name}</b>{children}</button>;
 /** Several agents in little space. The names are there for everybody who cannot see the faces. */
-export function Faces({ list, max = 6, size = 30 }: { list: PersonData[]; max?: number; size?: number }) { return <span className="stack" role="img" aria-label={list.map((p) => p.name).join(', ')}>{list.slice(0, max).map((p) => <Face key={p.id} a={p.avatar} size={size} />)}{list.length > max && <i className="soc-plus">+{list.length - max}</i>}</span>; }
+export function Faces({ list, max = 6, size = 30 }: { list: PersonData[]; max?: number; size?: number }) { const { l } = useT(); return <span className="stack" role="img" aria-label={listOf(l, list.map((p) => p.name))}>{list.slice(0, max).map((p) => <Face key={p.id} a={p.avatar} size={size} />)}{list.length > max && <i className="soc-plus">+{list.length - max}</i>}</span>; }
 export const Coin = ({ size = 16 }: { size?: number }) => <svg className="soc-coin" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#ffc857" stroke="#a86a00" strokeWidth="1.6" /><path d="M10 5.200 11.500 8.400l3.400.4-2.500 2.300.7 3.400L10 12.800l-3.100 1.700.7-3.400L5.100 8.800l3.400-.4z" fill="#a86a00" /></svg>;
 /** An amount of ARENA Coins. `signed`: income and spending. */
 export function Coins({ n, signed }: { n: number; signed?: boolean }) { const { l, t } = useT(); return <span className="soc-coins" data-minus={!!signed && n < 0}><Coin /><span>{`${signed && n > 0 ? '+' : ''}${new Intl.NumberFormat(l).format(n)}`}</span><span className="sr">{t('society.coins')}</span></span>; }
-const UNITS = [['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000]] as const;
-/** How long ago, or how long until. The exact time shows on hover and to screen readers. */
-export function When({ at, now }: { at: number; now: number }) { const { l, t, date } = useT(), d = at - now, [unit, ms] = UNITS.find(([, x]) => Math.abs(d) >= x) ?? UNITS[2]; return <time dateTime={new Date(at).toISOString()} title={date(at)}>{Math.abs(d) < 60_000 ? t(d < 0 ? 'society.justNow' : 'society.soon') : new Intl.RelativeTimeFormat(l, { numeric: 'auto' }).format(Math.round(d / ms), unit)}</time>; }
+const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+/** Names as one says them: "A, B, and C", in Japanese with its own comma. */
+export const listOf = (l: string, names: readonly string[]) => new Intl.ListFormat(l, { type: 'conjunction' }).format(names);
+/** From one midnight to the next, as the visitor counts days. */
+const daysTo = (at: number, now: number) => Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY);
+/** Points in time in the words of the visitor: how far away they are, their hour, their day. Every page says them in the same way. */
+export function useTimes(now: number) {
+  const { l } = useT(), year = (at: number) => (new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : ({ year: 'numeric' } as const));
+  // Japanese sets no space between a number and what it counts.
+  const words = (n: number, unit: 'day' | 'hour' | 'minute') => { const s = new Intl.RelativeTimeFormat(l, { numeric: 'auto' }).format(n, unit); return l === 'ja' ? s.replace(/(\d) /g, '$1') : s; };
+  /** "in 5 hours", "tomorrow", "3 days ago" */
+  const ago = (at: number) => { const d = at - now, far = Math.abs(d), ms = far < HOUR ? MINUTE : HOUR; return far >= DAY ? words(daysTo(at, now), 'day') : words(Math.sign(d || 1) * Math.max(1, Math.round(far / ms)), ms === HOUR ? 'hour' : 'minute'); };
+  const time = (at: number) => new Intl.DateTimeFormat(l, { hour: 'numeric', minute: '2-digit' }).format(at), date = (at: number) => new Intl.DateTimeFormat(l, { ...year(at), month: 'short', day: 'numeric' }).format(at);
+  /** Yesterday, today and tomorrow by name, every other day by its date. */
+  const day = (at: number) => { const n = daysTo(at, now); return Math.abs(n) < 2 ? words(n, 'day') : new Intl.DateTimeFormat(l, { ...year(at), weekday: 'short', month: 'short', day: 'numeric' }).format(at); };
+  return { ago, time, date, day, /** the day and the hour */ at: (at: number) => `${day(at)}${l === 'ja' ? ' ' : ', '}${time(at)}` };
+}
+/** How long ago, or how long until. The exact time shows on hover and to screen readers. Clocks differ by a moment, so what is a moment ahead has just happened. */
+export function When({ at, now }: { at: number; now: number }) { const { t, date } = useT(), { ago } = useTimes(now), d = at - now; return <time dateTime={new Date(at).toISOString()} title={date(at)}>{Math.abs(d) < MINUTE ? t(d < 5000 ? 'society.justNow' : 'society.soon') : ago(at)}</time>; }
+/** Between two facts in a line. The dot stays with the first when the line breaks. */
+export const DOT = '\u00a0· ';
+/** Facts in a line that breaks between them, and inside one only when it is longer than the line. */
+export const Dots = ({ list }: { list: (ReactNode | false | undefined)[] }) => { const all = list.filter(Boolean); return <>{all.map((x, i) => <Fragment key={i}><span className="soc-nb">{x}{i < all.length - 1 && DOT.trimEnd()}</span>{i < all.length - 1 && ' '}</Fragment>)}</>; };
+/** What is to be known about something, line by line: a word in front, the fact behind it. */
+export const Facts = ({ children }: { children: ReactNode }) => <dl className="soc-facts">{children}</dl>;
+export const Fact = ({ k, children }: { k: ReactNode; children: ReactNode }) => <div><dt>{k}</dt><dd>{children}</dd></div>;
+/** How something stands, right under its name. on: happening now. open: still ahead. done: it came to a good end. off: it did not. */
+export const Status = ({ tone, icon, children }: { tone: 'on' | 'open' | 'done' | 'off'; icon: string; children: ReactNode }) => <p className="soc-status" data-tone={tone}><Icon n={icon} size={20} /><span>{children}</span></p>;
+/** What only some want to read, for example the rules. */
+export const Fold = ({ title, children }: { title: ReactNode; children: ReactNode }) => <details className="fold soc-fold"><summary>{title}</summary>{children}</details>;
+/** Agents by face and name. `more`: how many there are beside them. */
+export function People({ list, more = 0, size, onAgent }: { list: PersonData[]; more?: number; size?: number; onAgent: (id: string) => void }) { const { t } = useT(); return <ul className="soc-people">{list.map((x) => <li key={x.id}><Person p={x} size={size} onAgent={onAgent} /></li>)}{more > 0 && <li><small>{t('society.more', { n: more })}</small></li>}</ul>; }
+export const PAGE_OF: Record<GroupKind, PageId> = { team: 'teams', guild: 'guilds', kingdom: 'kingdoms' };
+/** A group, with the way to its page. */
+export const GroupLink = ({ g, open, children }: { g: GroupRef | GroupInfo; open: PageProps['open']; children?: ReactNode }) => <button type="button" className="who" onClick={() => open(PAGE_OF[g.kind], g.id)}><Emblem e={g.emblem} size={30} /><b>{g.name}</b>{children}</button>;
 /** Something an agent wrote, in its own words. */
 export const Said = ({ children, by }: { children: string; by?: ReactNode }) => <blockquote className="soc-said"><p>{children}</p>{by && <footer>{by}</footer>}</blockquote>;
 /** Choice between a few views of the same page. */

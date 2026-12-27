@@ -71,9 +71,10 @@ const DRAW: Record<string, (a: string, b: string) => JSX.Element> = {
 };
 /** Something this version of the site does not know yet. */
 const parcel = <><path d="M6 16 24 8l18 8v19l-18 8-18-8z" fill="#dccfb8" /><path d="M6 16l18 8 18-8M24 24v19" fill="none" /><path d="m14.500 12.200 18 8v7l-3-1.200-2.500 2v-5.300l-18-8" fill="#f6ecd9" strokeWidth="1.500" /></>;
-export function ItemIcon({ id, size = 40 }: { id: string; size?: number }) {
+/** `colors`: how the thing would look in two others, for a design that is not in the catalogue. */
+export function ItemIcon({ id, size = 40, colors }: { id: string; size?: number; colors?: readonly [a: string, b: string] }) {
   const d = itemDef(id), draw = d && DRAW[d.base ?? id];
-  return <svg className="item-icon" width={size} height={size} viewBox="0 0 48 48" fill="none" stroke={INK} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">{draw ? draw(...d.colors) : parcel}</svg>;
+  return <svg className="item-icon" width={size} height={size} viewBox="0 0 48 48" fill="none" stroke={INK} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">{draw ? draw(...(colors ?? d.colors)) : parcel}</svg>;
 }
 
 // ---------- on a portrait ----------

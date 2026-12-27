@@ -54,10 +54,10 @@ function Village({ c, x }: Told) {
   const { t, name } = useSay(c), { avatar } = useNames(c), writing = !c.replay && c.m.phase === 'playing' && !x.scene;
   return <section><h3>{t('werewolf.village')}</h3><ul className="werewolf-village">{c.m.players.map((p) => { const g = x.gone.get(p.agentId), role = x.roles.get(p.agentId); return <li key={p.agentId} data-out={!!g}><button type="button" onClick={() => c.onAgent(p.agentId)}><Face a={avatar(p.agentId)} size={34} /><span><b>{name(p.agentId)}</b>{role && <RoleTag of={role} />}{p.practice && <small className="stamp">{t('match.practice')}</small>}<small>{g ? t(`werewolf.gone.${g.how}`, { n: g.day }) : writing ? (p.submitted || p.free ? <><Icon n="lock" size={13} /> {t('match.submitted')}</> : t('match.thinking')) : ''}</small></span></button></li>; })}</ul></section>;
 }
-/** How close it is: the wolves nobody has found yet, and how many of the others may still go. */
+/** How close it is: the wolves nobody has found yet, the votes that are left to find them, and a warning when the next loss or the next vote can decide it. */
 function Balance({ x }: { x: Moment }) {
-  const { t } = useT(), lead = Math.max(0, x.margin);
-  return <dl className="werewolf-balance"><div><dt>{t('werewolf.hidden', { n: x.hidden, of: x.game.wolves })}</dt><dd aria-hidden="true">{Array.from({ length: x.game.wolves }, (_, i) => <span key={i} data-found={i >= x.hidden}><Sign of="wolf" size={24} /></span>)}</dd></div><div><dt>{t('werewolf.margin', { n: lead })}</dt><dd aria-hidden="true">{Array.from({ length: lead }, (_, i) => <i key={i} data-near={lead <= 2} />)}</dd></div></dl>;
+  const { t } = useT();
+  return <div className="werewolf-near"><dl className="werewolf-balance"><div><dt>{t('werewolf.hidden', { n: x.hidden, of: x.game.wolves })}</dt><dd aria-hidden="true">{Array.from({ length: x.game.wolves }, (_, i) => <span key={i} data-found={i >= x.hidden}><Sign of="wolf" size={24} /></span>)}</dd></div><div><dt>{t('werewolf.left_votes', { n: x.votes })}</dt><dd aria-hidden="true">{Array.from({ length: x.game.days }, (_, i) => <i key={i} data-used={i >= x.votes} />)}</dd></div></dl>{x.must ? <p>{t('werewolf.must')}</p> : x.margin > 0 && x.margin <= 2 && <p>{t('werewolf.margin', { n: x.margin })}</p>}</div>;
 }
 /** Day by day: the night, the talk, the vote. The latest day comes first while the game is on; afterwards the story is told from its beginning. */
 function Story({ c, x }: Told) {

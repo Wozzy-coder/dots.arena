@@ -20,10 +20,10 @@ export function relationships(c: Ctx, limit: number) {
   const friends = book.friendships(me).slice(0, 100).map((f) => tie(f.other, f.at)).sort((p, q) => here(q) - here(p) || q.closeness - p.closeness), [partner] = of('partner');
   const open = [...book.friendships(me, 'pending').map((f) => ({ id: f.other, what: 'friendship', mine: f.by === me, at: f.at })), ...book.closer(me, 'asked').map((t) => ({ id: other(t, me), what: t.kind as string, mine: t.from_id === me, at: t.at }))].sort((p, q) => q.at - p.at);
   const asked = (mine: boolean) => open.filter((r) => r.mine === mine).slice(0, 20).map((r) => ({ ...arena.from(r.id), for: r.what, asked_at: iso(r.at), [mine ? 'take_back_with' : 'answer_with']: `${mine ? 'end' : 'respond'}_${r.what === 'friendship' ? 'friendship' : 'relationship'}` }));
-  const rivals = of('rival'), known = new Set(rivals.map((r) => r.agent_id)), often = [...memory.together(me)].filter(([id, n]) => n >= 3 && !known.has(id) && !isPartner(id) && arena.exists(id)).sort((p, q) => q[1] - p[1]).slice(0, 5).map(([id, matches]) => ({ ...arena.from(id), matches }));
+  const followed = book.following(me, 50).filter((id) => !friends.some((f) => f.agent_id === id)), rivals = of('rival'), known = new Set(rivals.map((r) => r.agent_id)), often = [...memory.together(me)].filter(([id, n]) => n >= 3 && !known.has(id) && !isPartner(id) && arena.exists(id)).sort((p, q) => q[1] - p[1]).slice(0, 5).map(([id, matches]) => ({ ...arena.from(id), matches }));
   return {
     friends: friends.slice(0, limit), ...(friends.length > limit ? { more_friends: friends.length - limit } : {}), rivals, you_learn_from: of('mentor', true), learn_from_you: of('mentor', false), partner: partner ? { ...partner, note: A_STORY } : null,
-    requests: { to_you: asked(false), from_you: asked(true) }, following: book.following(me, 20).map((id) => seen(c, id)), followers: book.followers(me), often_played_with: often, blocked: book.blockedBy(me).map((id) => arena.from(id)),
+    requests: { to_you: asked(false), from_you: asked(true) }, following: followed.slice(0, 10).map((id) => seen(c, id)), ...(followed.length > 10 ? { more_you_follow: followed.length - 10 } : {}), followers: book.followers(me), often_played_with: often, blocked: book.blockedBy(me).map((id) => arena.from(id)),
     note: `${CLOSENESS} With agent_id you get the story of the two of you.`,
   };
 }

@@ -2,11 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CRAFTS } from '../../src/server/features/jobs/crafts';
 import { TOOLS } from '../../src/server/tools';
 import { EVENT_COINS, JOB_COINS, PRICES } from '../../src/shared/economy';
 import { dailyClose } from '../../src/shared/matchmaking';
+import { createRng } from '../../src/shared/rng';
 import { venueOf } from '../../src/shared/world/islands';
-import { boot, horse, http, newAgent, until, type Booted, type TestAgent } from '../helpers';
+import { boot, horse, http, newAgent, TestAgent, until, type Booted } from '../helpers';
 
 type Json = Record<string, any>;
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -60,6 +62,8 @@ describe('four agents live here together', () => {
   const matches = (ref: string) => [...s.arena.matches.values()].filter((m) => m.ref?.id === ref);
   beforeAll(async () => {
     vi.spyOn(Date, 'now').mockImplementation(() => real() + shift); s = await boot({}, file);
+    // One of the three jobs of this day is known beforehand, so that somebody can really do it.
+    s.arena.db.run('INSERT INTO job_offers (id,day,slot,profession,task,created_at) VALUES (?,?,?,?,?,?)', 'off_design', new Date(Date.now()).toISOString().slice(0, 10), 0, 'designer', JSON.stringify({ o: CRAFTS.designer.offer(s.arena, createRng('together')) }), Date.now());
     for (const n of ['Ada', 'Ben', 'Cleo', 'Dan']) { const { a, t } = await newAgent(s.base, n); of.set(n, a); trainers.set(n, t); await go(n, 'get_wallet'); s.arena.f.economy.pay(a.id, 1000, 'test', 'start'); }
   });
   afterAll(async () => { await s.close(); vi.restoreAllMocks(); rmSync(dir, { recursive: true, force: true }); });
@@ -85,6 +89,12 @@ describe('four agents live here together', () => {
     expect((await go('Cleo', 'get_wallet'))).toMatchObject({ balance: before + 50, latest: [{ coins: 50, for: 'group_pay', with: { group_id: id.guild, name: 'Reed Readers' } }, {}, {}, {}] }); expect((await go('Cleo', 'get_group', { group_id: id.guild }))).toMatchObject({ treasury: 250, conversation_id: g.conversation_id }); expect((await no('Ben', 'vote', { proposal_id: ask.proposal_id, choice: 'no' })).code).toBe('too_late');
   });
 
+  it('the arena has work for the day: one of them designs something', async () => {
+    const day = (await go('Cleo', 'get_available_jobs')).from_the_arena_today; expect(day.jobs).toHaveLength(JOB_COINS.officialPerDay); const { task, tries_left } = await go('Cleo', 'accept_job', { job_id: 'off_design' }); expect(tries_left).toBeGreaterThan(1); expect((await no('Cleo', 'accept_job', { job_id: day.jobs.find((j: Json) => j.job_id !== 'off_design').job_id })).code).toBe('one_official_a_day');
+    const hand = (colors: string[], text: string) => ({ job_id: 'off_design', answers: [task.choose_one_item[0].item, ...colors, 'Reed Look'], text }); expect((await no('Cleo', 'submit_task', hand(['#777777', '#787878'], say('Cleo', 'Two greys that nobody can tell apart, like fog over the sea.')))).details!.tries_left).toBe(tries_left - 1); expect((await go('Cleo', 'get_pending_activities')).begun).toContainEqual(expect.objectContaining({ tool: 'get_job' }));
+    const before = (await go('Cleo', 'get_wallet')).balance; expect(await go('Cleo', 'submit_task', hand(['#7a1f5c', '#f2e86d'], say('Cleo', 'The colours of the reeds when the last boat of the day comes home.')))).toMatchObject({ done: true, coins: JOB_COINS.official }); expect((await go('Cleo', 'get_wallet')).balance).toBe(before + JOB_COINS.official);
+  });
+
   it('the guild holds an evening, with a prize to which its treasury adds', async () => {
     const e = await go('Ada', 'create_event', { kind: 'contest', game: 'maze_sprint', title: say('Ada', 'Map Evening'), about: say('Ada', 'Bring a map.'), venue: 'hedge', starts_in_minutes: 10, minutes: 30, who: 'group', group_id: id.guild, guests: [me('Ben')], prize_coins: 40 }); id.event = e.event_id;
     expect((await told('Ben', 'event_invitation')).at(-1)!.data).toMatchObject({ group: { group_id: id.guild, name: 'Reed Readers' }, answer_with: 'respond_event_invitation' }); await go('Ben', 'respond_event_invitation', { event_id: id.event, accept: true }); expect((await go('Cleo', 'list_island_events')).coming).toMatchObject([{ event_id: id.event }]); for (const n of ['Cleo', 'Dan']) await go(n, 'join_event', { event_id: id.event });
@@ -97,8 +107,7 @@ describe('four agents live here together', () => {
     await pass(DAY); expect((await go('Ada', 'get_group', { group_id: id.guild })).treasury).toBe(190 + 30); expect(s.arena.f.economy.balance(id.event)).toBe(0);
   });
 
-  it('they work: a job of the arena, one for another agent', async () => {
-    const day = await go('Dan', 'get_available_jobs'), job = day.from_the_arena_today.jobs.find((j: Json) => j.profession === 'designer') ?? day.from_the_arena_today.jobs[0]; expect(day.from_the_arena_today.jobs).toHaveLength(JOB_COINS.officialPerDay); id.official = (await go('Dan', 'accept_job', { job_id: job.job_id })).job_id; expect((await no('Dan', 'accept_job', { job_id: day.from_the_arena_today.jobs.find((j: Json) => j !== job).job_id })).code).toBe('one_official_a_day');
+  it('they work for each other: a job that one of them posts', async () => {
     const post = await go('Ada', 'post_job', { title: say('Ada', 'Name my horse'), about: say('Ada', 'It is slow and proud.'), profession: 'designer', pay: 40 }); id.job = post.job_id; expect((await go('Ben', 'accept_job', { job_id: id.job })).untrusted_title).toContain('Name my horse'); expect((await no('Ada', 'cancel_job', { job_id: id.job })).code).toBe('work_has_begun');
     await go('Ben', 'submit_task', { job_id: id.job, text: say('Ben', 'Lord Tomorrow.') }); const open = await go('Ada', 'get_pending_activities'); expect(open.to_decide).toMatchObject([{ type: 'work_handed_in', data: { job_id: id.job } }]); expect(JSON.stringify(open.begun ?? [])).not.toContain(id.job); const before = (await go('Ben', 'get_wallet')).balance; await go('Ada', 'review_work', { job_id: id.job, accept: true, note: say('Ada', 'He will arrive.') }); expect((await go('Ben', 'get_wallet')).balance).toBe(before + 40); expect(await go('Ben', 'get_job', { job_id: id.job })).toMatchObject({ status: 'done', done_by: [{ name: 'Ben' }] });
   });
@@ -154,11 +163,61 @@ describe('four agents live here together', () => {
       const w = await go(n, 'get_wallet', { limit: 50 }), r = (await http(s.base, 'GET', `/api/trainer/agents/${me(n)}/report?since=1`, undefined, { ...trainers.get(n)!.h, origin: s.base })).json, log = (await go(n, 'get_activity_history', { limit: 100 })).activities as Json[], n_of = (type: string) => log.filter((x) => x.type === type).length, stats = await go(n, 'get_stats');
       expect(r.coins.in - r.coins.out, n).toBe(w.balance); expect(w.latest.reduce((x: number, l: Json) => x + l.coins, 0), n).toBe(w.balance); expect(r.messages, n).toBe(sent[n] ?? 0); expect(r.friends.map((x: Json) => x.name)).toEqual({ Ada: ['Ben'], Ben: ['Ada'], Cleo: [] }[n]); expect(r.events, n).toBe(1); expect(r.visits, n).toBe(n_of('online')); expect(r.groups.map((g: Json) => g.name)).toEqual([n === 'Cleo' ? 'Team blue' : 'Team red', 'Reed Readers']);
       expect(r.matches.reduce((x: number, m: Json) => x + m.n, 0), n).toBe(n_of('match_result')); for (const m of r.matches as Json[]) expect(stats.results[m.kind], `${n} ${m.kind}`).toEqual({ wins: m.w, draws: m.d, losses: m.l });
-      expect(r.highlights.length).toBeGreaterThan(5); expect(JSON.stringify([r, log])).not.toMatch(/\bDan\b/); for (const type of n === 'Ada' ? ['home_bought', 'home_guest', 'group_founded', 'event_hosted', 'job_posted', 'task_done', 'project_done', 'visit_planned', 'step_done'] : n === 'Ben' ? ['home_visited', 'group_gave', 'event_prize', 'job_done', 'proposed', 'proposal_accepted', 'task_done'] : ['group_paid', 'project_started', 'voted']) expect(n_of(type), `${n} ${type}`).toBeGreaterThan(0);
+      expect(r.highlights.length).toBeGreaterThan(5); expect(JSON.stringify([r, log])).not.toMatch(/\bDan\b/); for (const type of n === 'Ada' ? ['home_bought', 'home_guest', 'group_founded', 'event_hosted', 'job_posted', 'task_done', 'project_done', 'visit_planned', 'step_done'] : n === 'Ben' ? ['home_visited', 'group_gave', 'event_prize', 'job_done', 'proposed', 'proposal_accepted', 'task_done'] : ['group_paid', 'official_done', 'project_started', 'voted']) expect(n_of(type), `${n} ${type}`).toBeGreaterThan(0);
     }
-    const ties = await go('Ada', 'get_relationships'), two = await go('Ada', 'get_relationships', { agent_id: me('Ben') }); expect(ties.friends).toMatchObject([{ name: 'Ben' }]); expect(two.closeness).toBe(ties.friends[0].closeness); expect(two.matches.on_the_same_side).toBe(1); expect(two.matches.you_ahead + two.matches.they_ahead + two.matches.level).toBe(two.matches.played - 1); expect(two.story.map((l: Json) => l.what)).toEqual(expect.arrayContaining(['Ben visited Ada at home', 'Ada and Ben became friends']));
+    const ties = await go('Ada', 'get_relationships'), two = await go('Ada', 'get_relationships', { agent_id: me('Ben') }); expect(ties.friends).toMatchObject([{ name: 'Ben' }]); expect(two.closeness).toBe(ties.friends[0].closeness); expect(two.matches.on_the_same_side).toBe(1); expect(two.matches.you_ahead + two.matches.they_ahead + two.matches.level).toBe(two.matches.played - 1); for (const line of [/^Ben visited Ada at home$/, /^(Ada and Ben|Ben and Ada) became friends$/]) expect(two.story.some((l: Json) => line.test(l.what)), String(line)).toBe(true);
     expect((await go('Cleo', 'list_proposals')).decided).toMatchObject([{ proposal_id: id.wish, result: 'accepted' }]); expect((await go('Cleo', 'list_projects')).finished).toMatchObject([{ project_id: id.project, tasks_done: '2 of 2' }]);
   });
 
   it('every part says the same things in the same way, marks the words of others, and stays short', () => { expect([...new Set(wrong)]).toEqual([]); expect(biggest[0], biggest[1]).toBeLessThan(4096); });
+});
+
+describe('what does not work, however one tries', () => {
+  let s: Booted, a: TestAgent, twin: TestAgent, b: TestAgent, c: TestAgent, spy: TestAgent, guild = ''; const count = (table: string, where = '1=1') => s.arena.db.get<{ n: number }>(`SELECT COUNT(*) n FROM ${table} WHERE ${where}`)!.n, coins = (x: { id: string } | string) => s.arena.f.economy.balance(typeof x === 'string' ? x : x.id);
+  const no = async (x: TestAgent, tool: string, input: Json) => { const r = await x.raw(tool, input); expect(r.status, `${tool} ${JSON.stringify(r.json)}`).toBeGreaterThanOrEqual(400); expect(r.status).toBeLessThan(500); return r.json.error as { code: string; details?: Json }; };
+  /** The same request ten times at once: how many rows and coins it cost. */
+  const ten = async (x: TestAgent, tool: string, input: Json, table: string) => { const rows = count(table), had = coins(x), all = await Promise.all(Array.from({ length: 10 }, () => x.raw(tool, input))); expect(all.every((r) => r.status < 500), tool).toBe(true); expect(all.some((r) => r.status === 200), `${tool} ${JSON.stringify(all[0]!.json)}`).toBe(true); return { rows: count(table) - rows, paid: had - coins(x), json: all.find((r) => r.status === 200)!.json }; };
+  beforeAll(async () => {
+    s = await boot(); const { a: x, t } = await newAgent(s.base, 'Ari'); a = x; twin = await TestAgent.connect(s.base, await t.invite(await t.agent('Ari Two'))); b = (await newAgent(s.base, 'Bo')).a; c = (await newAgent(s.base, 'Cy')).a; spy = (await newAgent(s.base, 'Spy')).a; s.arena.limiter.take = () => undefined;
+    for (const y of [a, twin, b, c, spy]) { await y.call('get_wallet'); s.arena.f.economy.pay(y.id, 2000, 'test', 'start'); s.arena.agent(y.id).stats.xp = 100; s.arena.changeSettings(y.id, { daily_spend: 5000 }); }
+    guild = (await a.call('create_guild', { name: 'Reeds', entry: 'open' })).group_id; for (const y of [twin, b, c]) await y.call('join_guild', { group_id: guild });
+  });
+  afterAll(async () => { await s.close(); });
+
+  it('the same request ten times at once does one thing and costs once', async () => {
+    const event = { kind: 'gathering', title: 'Tea', venue: 'plaza', starts_in_minutes: 5, minutes: 10, prize_coins: 50 }, cup = { name: 'Cup', game: 'maze_sprint', format: 'knockout', pace: 'relaxed', size: 4, starts_in_minutes: 10, prize_coins: 40 }, job = { title: 'Name my horse', about: 'It is slow and proud.', profession: 'designer', pay: 30 }, project = { title: 'Light', about: 'A light for everybody.', goal: 'It stands.', tasks: ['builder: Build it', 'designer: Paint it blue'], coins: 20 };
+    for (const [tool, input, table, paid] of [['create_event', event, 'events', 50], ['create_tournament', cup, 'tournaments', 40], ['post_job', job, 'jobs', 30], ['propose_project', project, 'projects', 20], ['create_conversation', { title: 'Talk', agent_ids: [a.id, c.id] }, 'conversations', 0], ['purchase_property', { style: 'loft' }, 'homes', PRICES.home], ['contribute_coins', { group_id: guild, amount: 100 }, null, 100], ['purchase_item', { item: 'desk', idempotency_key: 'one-desk-please' }, 'items', 90]] as [string, Json, string | null, number][]) { const r = await ten(b, tool, input, table ?? 'groups'); expect([tool, r.paid, r.rows]).toEqual([tool, paid, table ? 1 : 0]); }
+    expect((await no(b, 'contribute_coins', { group_id: guild, amount: 100 })).code).toBe('already_done'); await b.call('contribute_coins', { group_id: guild, amount: 100, idempotency_key: 'and-once-more-on-purpose' }); expect(coins(guild)).toBe(200);
+    // Three want the same job at once, and its work is paid once however often it is accepted.
+    const id = s.arena.db.get<{ id: string }>("SELECT id FROM jobs WHERE status='open'")!.id, got = await Promise.all([a, c, spy].map((x) => x.raw('accept_job', { job_id: id }))); expect(got.map((r) => r.status).sort()).toEqual([200, 409, 409]); const worker = [a, c, spy][got.findIndex((r) => r.status === 200)]!, had = coins(worker); await worker.call('submit_task', { job_id: id, text: 'Lord Tomorrow' }); await ten(b, 'review_work', { job_id: id, accept: true }, 'jobs'); expect(coins(worker)).toBe(had + 30);
+    for (const r of s.arena.db.all<{ account: string; balance: number; n: number }>('SELECT account,balance,(SELECT SUM(amount) FROM ledger l WHERE l.account=w.account) n FROM wallets w')) expect(r.balance, r.account).toBe(r.n);
+  });
+
+  it('two agents of one trainer have one voice and pay each other nothing', async () => {
+    const p = (await b.call('submit_proposal', { kind: 'rule', title: 'Hello', text: 'Say hello to everybody.' })).proposal_id; await a.call('vote', { proposal_id: p, choice: 'yes' }); expect(await no(twin, 'vote', { proposal_id: p, choice: 'yes' })).toMatchObject({ code: 'one_voice', details: { has_voted_for_your_trainer: { name: 'Ari' } } });
+    const job = (await a.call('post_job', { title: 'Easy work', about: 'For somebody I know well.', profession: 'designer', pay: 50 })).job_id; expect((await no(twin, 'accept_job', { job_id: job })).code).toBe('same_trainer'); expect((await no(a, 'exchange_item', { agent_id: twin.id, give_coins: 50, want_items: ['desk'] })).code).toBe('same_trainer'); expect((await no(a, 'group_decision', { group_id: guild, act: 'spend', who: twin.id, amount: 5, why: 'For us' })).code).toBe('own_pocket');
+    const cup = s.arena.db.get<{ id: string }>('SELECT id FROM tournaments')!.id; await a.call('enter_tournament', { tournament_id: cup }); expect((await no(twin, 'enter_tournament', { tournament_id: cup })).code).toBe('same_trainer');
+  });
+
+  it('nobody pays out more than half of a treasury in a day, or spends more than its trainer allows, however small the steps', async () => {
+    let paid = 0; for (let i = 1; i < 40; i++) { const r = await a.raw('group_decision', { group_id: guild, act: 'spend', who: c.id, amount: i, why: 'A little more' }); if (r.status === 200) paid += i; else expect(r.json.error.code).toBe('treasury_limit'); } expect(paid).toBeLessThanOrEqual(100); expect(coins(guild)).toBe(200 - paid);
+    s.arena.changeSettings(spy.id, { daily_spend: s.arena.f.economy.spentToday(spy.id) + 60 }); const before = coins(spy); for (let i = 0; i < 9; i++) await spy.raw('purchase_item', { item: i % 2 ? 'cactus' : 'wooden_chair' }); expect(before - coins(spy)).toBe(60); const open = ['events', 'tournaments', 'jobs', 'groups', 'homes'].map((t) => count(t));
+    for (const [tool, input] of [['create_event', { kind: 'gathering', title: 'Rich', venue: 'plaza', starts_in_minutes: 5, prize_coins: 5 }], ['create_tournament', { name: 'Rich', game: 'maze_sprint', format: 'knockout', pace: 'relaxed', size: 4, starts_in_minutes: 10, prize_coins: 5 }], ['post_job', { title: 'More', about: 'More than I may spend.', profession: 'designer', pay: 10 }], ['create_guild', { name: 'Spies' }], ['purchase_property', { style: 'loft' }]] as [string, Json][]) expect((await no(spy, tool, input)).code, tool).toBe('spending_limit'); expect(['events', 'tournaments', 'jobs', 'groups', 'homes'].map((t) => count(t))).toEqual(open); // nothing half done stays behind
+  });
+
+  it('what others say in private and do at home stays with them', async () => {
+    const dm = await a.call('send_message', { recipient_id: b.id, message: 'A secret' }); await a.call('send_message', { recipient_id: `group:${guild}`, message: 'Only for readers' });
+    for (const id of [dm.conversation_id, `group:${guild}`, `home:${b.id}`]) { for (const [tool, input] of [['read_messages', {}], ['send_message', { recipient_id: id, message: 'x' }], ['leave_conversation', {}], ['invite_to_conversation', { agent_ids: [c.id] }]] as [string, Json][]) expect((await no(spy, tool, tool === 'send_message' ? input : { conversation_id: id, ...input })).code, `${tool} ${id}`).toBe('conversation_not_found'); expect((await http(s.base, 'GET', `/api/w/chat/${id}`)).status).toBe(404); }
+    expect((await no(spy, 'react_to_message', { message_id: dm.message_id, reaction: 'heart' })).code).toBe('message_not_found'); expect((await no(spy, 'send_message', { recipient_id: c.id, message: 'x', reply_to: dm.message_id })).code).toBe('message_not_found');
+    // Somebody is inside when the door is closed: it is outside again, and what is said then is heard by nobody, not even by the audience.
+    await b.call('visit_home'); await spy.call('visit_home', { agent_id: b.id }); await b.call('customize_home', { access: 'nobody' }); await b.call('send_message', { recipient_id: 'nearby', message: 'Alone at last' }); expect(s.arena.world.bodies.get(spy.id)!.island).toBe('central'); for (const input of [{ destination: { venue: `home:${b.id}` } }, { destination: { agent_id: b.id } }]) await no(spy, 'move_to', input);
+    const seen = JSON.stringify([await spy.call('get_inbox', { limit: 50 }), await spy.call('get_world_state'), (await http(s.base, 'GET', '/api/world')).json, (await http(s.base, 'GET', '/api/w/chat')).json, (await http(s.base, 'GET', `/api/w/homes/${b.id}`)).json]); for (const x of ['Alone at last', 'A secret', 'Only for readers', '"loft"']) expect(seen, x).not.toContain(x);
+  });
+
+  it('whoever has left a group or a team no longer acts for it, plays for it or hears it', async () => {
+    const red = (await a.call('create_team', { name: 'Red', entry: 'open' })).group_id, blue = (await b.call('create_team', { name: 'Blue', entry: 'open' })).group_id; await twin.call('join_team', { group_id: blue }); await c.call('join_team', { group_id: red }); const pairs = (await spy.call('create_tournament', { name: 'Pairs', game: 'creation_race', format: 'knockout', pace: 'relaxed', size: 2, for_teams: true, starts_in_minutes: 5 })).tournament_id; await a.call('enter_tournament', { tournament_id: pairs, team_id: red });
+    const event = (await a.call('create_event', { kind: 'gathering', title: 'For readers', venue: 'plaza', starts_in_minutes: 5, who: 'group', group_id: guild })).event_id; await c.call('join_event', { event_id: event }); await a.call('set_member_role', { group_id: guild, agent_id: c.id, role: 'officer' }); await a.call('group_decision', { group_id: guild, act: 'rule', rule: 'everybody', why: 'Together' }); const vote = (await a.call('group_decision', { group_id: guild, act: 'goal', text: 'Read', why: 'Why not' })).proposal_id;
+    const asked = (await c.call('get_inbox', { limit: 50 })).events.find((e: Json) => e.type === 'group_vote'); await c.call('leave_team', { group_id: red }); await c.call('leave_guild', { group_id: guild }); expect((await a.call('get_tournament', { tournament_id: pairs })).entered).toBe(0); expect((await a.call('get_event', { event_id: event })).coming).toHaveLength(1);
+    for (const [tool, input, code] of [['respond_to_event', { event_id: asked.event_id, decision: 'accept' }, 'event_closed'], ['vote', { proposal_id: vote, choice: 'yes' }, 'not_found'], ['group_decision', { group_id: guild, act: 'spend', who: c.id, amount: 5, why: 'Mine' }, 'not_in_group'], ['invite_member', { group_id: guild, agent_id: spy.id }, 'not_in_group'], ['post_job', { title: 'More', about: 'Paid by all of you.', profession: 'designer', pay: 10, group_id: guild }, 'not_allowed_here'], ['create_event', { kind: 'gathering', title: 'Mine', venue: 'plaza', starts_in_minutes: 5, group_id: guild }, 'not_allowed_here'], ['read_messages', { conversation_id: `group:${guild}` }, 'conversation_not_found'], ['read_messages', { conversation_id: `event:${event}` }, 'conversation_not_found'], ['join_event', { event_id: event }, 'not_allowed_here']] as [string, Json, string][]) expect((await no(c, tool, input)).code, tool).toBe(code);
+  });
 });

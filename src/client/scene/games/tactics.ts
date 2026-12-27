@@ -13,7 +13,7 @@ import type { VenueView, ViewFrame, ViewKit } from '../view';
 import { BACK, endLines, FALL, FLY, linesOf, momentOf, orderText, outcomeOf, popOf, SEAT_COLORS, showOf, standing, WALK, type Figure, type Flying, type Moment } from './tactics-moment';
 
 const FLOOR = 0.11, SEATS = 8, MARKS = 48, BALLS = 160, SHELLS = 24, PILLARS = 40, WHITE = '#ffffff';
-const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color();
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), COL = new THREE.Color(), PURE = new THREE.Color(WHITE);
 const share = (k: number, a: number, b: number) => Math.max(0, Math.min(1, (k - a) / (b - a)));
 /** Colours of the game itself; everything else comes from the island. */
 export interface Look { rules: Rules; tiles: [string, string]; gap: string; /** height a pillar has above the floor */ tall: number }
@@ -29,12 +29,12 @@ const GROUND = {
   glow: `float rim=has(centre)*smoothstep(.09,.03,abs(into(cell,centre)+.04)), line=has(next)*smoothstep(.075,.03,abs(into(cell,next)))*step(.42,fract((cell.x-cell.y)*1.1+now*.25*(1.-still)));
     totalEmissiveRadiance+=mix(gold,holder,held)*rim*.55+vec3(1.,.95,.7)*line*.85+danger*off*(.1+.05*sin(now*3.)*(1.-still));`,
 };
-/** Flat marks on the floor: 0 = the disc under a player, 1 = the way of a bolt, 2 = a ring that spreads from a hit, 3 = a light below something to pick up. */
+/** Flat marks on the floor: 0 = the disc under a player (square for the second team), 1 = the way of a bolt, 2 = a ring that spreads from a hit, 3 = a light below something to pick up. */
 const MARK = {
   vert: 'attribute vec3 tone; attribute vec3 rim; attribute vec3 look; varying vec2 v; varying vec3 a; varying vec3 b; varying vec3 l; void main(){ v=position.xz; a=tone; b=rim; l=look; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }',
   frag: `varying vec2 v; varying vec3 a; varying vec3 b; varying vec3 l; // look: kind, how far, how strong
     void main(){ float r=length(v), e=fwidth(r)*1.4, al=0.; vec3 c=a;
-      if(l.x<.5){ if(r>1.) discard; c=mix(a,b,smoothstep(.76-e,.76,r)); al=(1.-smoothstep(1.-e*2.,1.,r))*.95; }
+      if(l.x<.5){ if(l.y>1.5) r=max(max(abs(v.x),abs(v.y)),(abs(v.x)+abs(v.y))*.62)*1.06; if(r>1.) discard; c=mix(a,b,smoothstep(.76-e,.76,r)); al=(1.-smoothstep(1.-e*2.,1.,r))*.95; }
       else if(l.x<1.5){ float w=abs(v.y), x=v.x*.5+.5; al=(.35*smoothstep(1.,.2,w)+.65*smoothstep(.42,.24,w))*step(x,l.y)*smoothstep(-.4,.35,x); c=mix(a,vec3(1.),smoothstep(.3,.05,w)*.7); }
       else if(l.x<2.5){ al=smoothstep(.16,0.,abs(r-l.y*.84)); }
       else al=pow(max(0.,1.-r),1.4);
@@ -121,7 +121,7 @@ class TacticsView implements VenueView {
   private shell(kind: number, x: number, y: number, z: number, r: number, tall: number, color: string, strong: number) {
     if (this.n.shells >= SHELLS || strong <= 0.01) return; const i = this.n.shells++; this.shells.setMatrixAt(i, M.compose(P.set(x, y, z), Q.identity(), S.set(r, tall, r))); COL.set(color); this.set.shellTone.setXYZ(i, COL.r, COL.g, COL.b); this.set.shellLook.setXY(i, kind, strong);
   }
-  private ball(x: number, y: number, z: number, r: number, color: string, white = 0) { if (this.n.balls >= BALLS || r <= 0.005) return; const i = this.n.balls++; this.balls.setMatrixAt(i, M.compose(P.set(x, y, z), Q.identity(), S.set(r, r, r))); this.balls.setColorAt(i, COL.set(color).lerp(new THREE.Color(WHITE), white)); }
+  private ball(x: number, y: number, z: number, r: number, color: string, white = 0) { if (this.n.balls >= BALLS || r <= 0.005) return; const i = this.n.balls++; this.balls.setMatrixAt(i, M.compose(P.set(x, y, z), Q.identity(), S.set(r, r, r))); this.balls.setColorAt(i, COL.set(color).lerp(PURE, white)); }
   private once(key: string, f: () => void) { if (!this.done.has(key)) { this.done.add(key); f(); } }
 
   update(d: Display | null, f: ViewFrame) {
@@ -143,7 +143,7 @@ class TacticsView implements VenueView {
       const [hx, hy] = f.cover ? this.lean(f) : [0, 0], act = share(k, 0.1, 0.3), hop = did === 'dodge' && !still ? Math.sin(Math.PI * share(k, WALK[0], FLY[1])) : 0, dodge = did === 'dodge' && !f.did!.dir && !still ? Math.sin(2 * Math.PI * share(k, WALK[0], BACK[0])) * 0.32 : 0, [dx, dy] = f.face ? STEP[f.face] : [0, 1], kick = did === 'shoot' && !still ? Math.sin(Math.PI * share(k, FLY[0] - 0.02, FLY[0] + 0.16)) * 0.18 : 0, x = this.X(f.x) + hx * 0.34 - dy * dodge - dx * kick, z = this.Z(f.y) + hy * 0.34 + dx * dodge - dy * kick;
       const hurt = f.lost > 0 && k > FLY[1] - 0.02 && k < 0.95, emote: Emote | null = won ? 'dance' : m.now === 'over' ? null : m.now === 'plan' && !d.replay && phase === 'playing' && !p.submitted ? 'think' : hurt ? 'surprised' : did === 'charge' && m.now === 'beat' ? 'cheer' : null;
       place(p.agentId, { x, y: FLOOR + hop * 0.55, z, heading: Math.atan2(dx, dy), scale: f.cover ? 0.84 : 0.94, stage: true, glide: true, says, pose: { moving: f.walking && !hop, emote } });
-      const team = g.seats[i]!.team, tints = this.kit.tint.wall; this.mark(0, this.X(f.x), this.Z(f.y), 0.86, 0.86, 0, color, { rim: team === null ? WHITE : tints[team % 2]! });
+      const team = g.seats[i]!.team, tints = this.kit.tint.wall; this.mark(0, this.X(f.x), this.Z(f.y), 0.86, 0.86, 0, color, { rim: team === null ? WHITE : tints[team % 2]!, far: (team ?? 0) % 2 ? 2 : 1 });
       if (did === 'guard' && k < 1) this.shell(0, x, 1.02, z, 1.12, 1.18, '#39d6ff', act * (1 - share(k, 0.86, 1)) + (k > FLY[1] && k < FLY[1] + 0.1 ? 0.5 : 0)); if (f.shield) this.shell(1, x, 1.02, z, 1.04, 1.1, '#2ea8ff', 0.95); if (f.cover) this.shell(2, x, 0.95, z, 1.06, 0.95, '#ffb52e', 0.9);
       if (did === 'charge' && k < FLY[1] + 0.1) { this.mark(2, x, z, 1.25, 1.25, 0, '#ffd22e', { far: 1 - share(k % 0.3, 0, 0.3), strong: 0.95 }); if (!still) for (let q = 0; q < 3; q++) if (Math.sin(time * 40 + q * 2 + i) > 0.9) this.kit.fx.emit(x + dx * 0.3, 0.3, z + dy * 0.3, { color: '#ffd22e', v: 0.7, up: 2.6, life: 0.6, size: 0.07, g: 0.5 }); }
       this.set.at.setXYZW(n, x, FLOOR + hop * 0.55 + (f.cover ? 1.9 : 2.1), z, 0.92); this.set.data.setXYZW(n, f.hp, g.health, f.en, f.lost && k < 0.95 ? f.lost : 0); COL.set(color); this.set.barTone.setXYZ(n, COL.r, COL.g, COL.b); n++;
@@ -173,9 +173,9 @@ class TacticsView implements VenueView {
     if (m.frame?.fell.length && near(FALL)) this.once(`${m.i}/f`, () => { for (const n of m.frame!.fell) { const b = m.frame!.now[n]!; fx.puff(this.X(b.x), 0.2, this.Z(b.y)); } });
     if (near(0.2) && !m.frame?.beat) this.once(`${m.i}/c`, () => { for (const h of m.frame?.burnt ?? []) { const [a, b] = at(h.who); fx.sparks(a, 1, b, this.kit.tint.trim, 12); } for (const n of m.frame?.centre ?? []) { const [a, b] = at(n); for (let q = 0; q < 12; q++) fx.emit(a, 0.5, b, { color: '#ffd22e', v: 0.9, up: 3, life: 0.9, size: 0.1, g: 2 }); } });
   }
-  /** As close as this round allows: everybody who is still in it and the zone stay in the picture. At the end it is about whoever won, also when they sit beside the board already. */
+  /** As close as this round allows: everybody who is still in it and the zone stay in the picture. At the end it is about whoever won, also when they sit beside the board already; once everybody has left, the venue has its own view again. */
   shot(d: Display): Partial<Shot> | null {
-    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m) return null; const round = m.now === 'plan' ? null : m.frame?.round, spots: Pos[] = [], tight = this.wide < 1, theta = tight ? 0 : this.look.rules.zone ? 0.1 : 0.45, phi = tight ? 0.62 : 0.74, seats = this.kit.venue.players, square = (x: number, y: number) => { spots.push([this.X(x), this.Z(y)]); }, box = (b: readonly number[]) => { square(b[0]!, b[1]!); square(b[2]!, b[3]!); };
+    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m || (!d.replay && !lingers(d.match, d.now))) return null; const round = m.now === 'plan' ? null : m.frame?.round, spots: Pos[] = [], tight = this.wide < 1, ahead = tight && m.now !== 'over', theta = ahead ? 0 : this.look.rules.zone ? 0.1 : 0.45, phi = ahead ? 0.62 : 0.74, seats = this.kit.venue.players, square = (x: number, y: number) => { spots.push([this.X(x), this.Z(y)]); }, box = (b: readonly number[]) => { square(b[0]!, b[1]!); square(b[2]!, b[3]!); };
     const all = (us: { x: number; y: number; out?: boolean }[]) => { for (const u of us) if (!u.out) square(u.x, u.y); }, { won } = m.now === 'over' ? outcomeOf(g, m) : { won: [] };
     if (won.length) for (const n of won) { const f = m.figures[n]!, s = seats[n % seats.length]!; if (f.out) spots.push([s.x, s.z]); else square(f.x, f.y); }
     else { if (round) g.beats.forEach((b, i) => { if (b.round === round) { all(i ? g.beats[i - 1]!.now : g.seats.map((s) => s.start)); all(b.now); } }); else all(m.figures); if (m.zone) box(m.zone); if (g.centre) box(g.centre); } if (!spots.length) return null;
@@ -185,11 +185,11 @@ class TacticsView implements VenueView {
     return { x: mu * c + mv * s, y: 0.6, z: -mu * s + mv * c, theta, phi, r };
   }
   card(d: Display, tx: EngineText) {
-    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m) return null; const name = (n: number) => d.match.players[n]?.name ?? '', t = tx.t as Parameters<typeof standing>[0], { x = 0, z = 0, r = 30, theta = 0 } = this.shot(d) ?? {}, at = { x: x - Math.sin(theta) * r * 0.4, y: 2, z: z - Math.cos(theta) * r * 0.4 }, state = standing(t, name, g, m);
-    if (m.now === 'over') return { text: `${t('tactics.now.over')}\n${state}`, at }; if (m.now === 'plan') return { text: `${t('tactics.now.plan', { round: m.round })}\n${state}`, at };
+    const g = showOf(d.match), m = g && momentOf(d); if (!g || !m) return null; const name = (n: number) => d.match.players[n]?.name ?? '', t = tx.t as Parameters<typeof standing>[0], { x = this.X((this.size - 1) / 2), z = this.Z((this.size - 1) / 2), r = this.size * 1.4 * this.cell, theta = 0 } = this.shot(d) ?? {}, at = { x: x - Math.sin(theta) * r * 0.4, y: 2, z: z - Math.cos(theta) * r * 0.4 }, state = standing(t, name, g, m);
+    if (m.now === 'over') return { text: `${t('tactics.now.over')}\n${state.replace(' · ', '\n')}`, at }; if (m.now === 'plan') return { text: `${t('tactics.now.plan', { round: m.round })}\n${state}`, at };
     const f = m.frame!, head = t(f.beat ? 'tactics.now.beat' : 'tactics.now.end', { round: f.round, beat: f.beat }), points = this.look.rules.centre?.points ?? 0;
     const said = [...linesOf(t, name, f), ...(m.k >= FALL || !f.beat ? endLines(t, name, g, m.i, points) : [])].sort((a, b) => b.weight - a.weight).slice(0, 2).map((l) => l.text), first = f.did.flatMap((x, n) => (x && (f.did.length < 5 || x.do === 'shoot') ? [`${name(n)}: ${orderText(t, x)}`] : [])).slice(0, 4);
-    return { text: `${head}\n${f.beat && m.k < FLY[1] ? first.join(' · ') || t('tactics.log.quiet') : said.join('\n') || (f.beat || !g.zones.length ? t(f.beat ? 'tactics.log.quiet' : 'tactics.log.nobodyCentre') : t('tactics.log.zone'))}`, at };
+    return { text: `${head}\n${f.beat && m.k < FLY[1] ? first.map((x, i) => x + (i === first.length - 1 ? '' : first.length > 3 && i % 2 === 0 ? ' · ' : '\n')).join('') || t('tactics.log.quiet') : said.join('\n') || (f.beat || !g.zones.length ? t(f.beat ? 'tactics.log.quiet' : 'tactics.log.nobodyCentre') : t('tactics.log.zone'))}`, at };
   }
 }
 export const view = (look: Look) => (k: ViewKit): VenueView => new TacticsView(k, look);

@@ -14,10 +14,14 @@ export interface Mind {
 }
 
 // ---------- reading ----------
-const AWAY = /\b(?:was|were|is) (?:out|away|gone|not (?:in|at home|home))\b|\bnobody (?:was )?(?:in|home|there|at home)\b|\bhouse was (?:empty|dark)\b|\bnot at home\b|\bwasn[’']t (?:in|home|at home)\b|\bleft (?:the|his|her|their|my) house\b|留守|出かけ|外出|不在|家にいな|家にいませ/i;
-const HOME = /\bat home\b|\bstayed (?:in|home)\b|\bhome all night\b|\blight was on\b|家にい(?:た|ま|る|て)|在宅/i, SELF = /\bI\b|\bme\b|私|わたし|僕|ぼく|俺|おれ|自分|こっち/;
-const CLAIM: [role: number, en: RegExp, ja: RegExp][] = [[STAR, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\bstar ?gazer\b/i, /星読み(?:だ|です|なん|は(?:こっち|私|わたし)|！|。|$)/], [KEEPER, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\blantern keeper\b/i, /灯り番(?:だ|です|なん|は(?:こっち|私|わたし)|！|。|$)/], [VILLAGER, /\bI(?:[’']m| am)\b(?! not)[^.!?]{0,24}\bvillager\b/i, /村人(?:だ|です|なん|で、|！|。|$)/]];
-const CLEAR = /\bnot a wolf\b|\bno wolf\b|\bisn[’']t a wolf\b|狼(?:では|じゃ)(?:な|あり)/i, WOLFISH = /\bis (?:a|the) wolf\b|\bare (?:a|the) wolf\b|狼(?:だ(?!った)|です|！|に違い|$)/i, HELD = /\bsent (?:them|it|the wol(?:f|ves)) away\b|\bturned (?:them|the wol(?:f|ves)) away\b|帰ってい|追い返|追い払/i;
+const AWAY = /\b(?:was|were|is) (?:out|away|gone|not (?:in|at home|home))\b|\bnobody (?:was )?(?:in|home|there|at home)\b|\bhouse was (?:empty|dark)\b|\bnot at home\b|\bwasn[’']t (?:in|home|at home)\b|\bleft (?:the|his|her|their|my) house\b|\b(?:went|snuck|sneaked) out\b|留守|出かけ|外出|不在|家にいな|家にいませ|家を空け/i;
+const HOME = /\bat home\b|\bstayed (?:in|home)\b|\bhome all night\b|\b(?:was|were) home\b|\blight was on\b|家にい(?:た|ま|る|て)|在宅/i, ME = '(?:こっち|私|わたし|僕|ぼく|俺|おれ)', SELF = new RegExp(`\\bI\\b|\\bme\\b|${ME}|自分`);
+/** Somebody claims a role: in English, in Japanese without anybody else in the sentence, or in Japanese with the speaker as its subject. */
+const claim = (en: string, ja: string): [en: RegExp, ja: RegExp, own: RegExp] => [new RegExp(`\\bI(?:[’']m| am)\\b(?! not)[^.!?]{0,24}\\b${en}\\b|\\b(?:as|being) (?:the|your|a) ${en}\\b|\\b${en} here\\b|\\bmy role(?: is|:) (?:the |a )?${en}\\b`, 'i'), new RegExp(`${ja}(?:だ|です|なん|で、|として|は${ME}|！|。|$)`), new RegExp(`${ME}(?:は|が|こそ)(?:本物の|本当の)?${ja}`)];
+const CLAIM: [role: number, ...ReturnType<typeof claim>][] = [[STAR, ...claim('star ?gazer', '星読み')], [KEEPER, ...claim('lantern keeper', '灯り番')], [VILLAGER, ...claim('villager', '村人')]];
+/** Players of such games also say black for a wolf and white for no wolf, above all in Japanese. */
+const CLEAR = /\bnot (?:a |the |one of the )?wol(?:f|ves)\b|\bno wolf\b|\bisn[’']t (?:a |the )?wolf\b|^(?!.*\bif\b).*\b(?:is|was) (?:innocent|clean|human)\b|狼(?:では|じゃ)(?:な|あり)|(?:は|が|、)(?:白|シロ)(?:だ|です|でした|。|！|$)/i;
+const WOLFISH = /(?:\b(?:is|are|was)|[’']s|=) ?(?:a |the |one of the )?wol(?:f|ves)\b|^(?:a )?wolf[.!]*$|狼(?:だ|です|でした|！|。|に違い|$)|(?:は|が|、)(?:黒|クロ)(?:だ|です|でした|。|！|$)/i, HELD = /\bsent (?:them|it|the wol(?:f|ves)) away\b|\bturned (?:them|the wol(?:f|ves)) away\b|帰ってい|追い返|追い払/i;
 const plain = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** One pattern per player: the seat, or the name as a word of its own. */
 export const mentions = (names: string[]) => names.map((n, i) => new RegExp(`\\bP${i + 1}\\b|${/^\w.*\w$|^\w$/.test(n) ? `\\b${plain(n)}\\b` : plain(n)}`));
@@ -25,10 +29,10 @@ export function hear(text: string, by: number, people: RegExp[]): Pick<Heard, 'c
   const h: ReturnType<typeof hear> = { claim: null, self: null, out: [], home: [], wolf: [], clear: [], held: [] }; let last: number | null = null;
   for (const part of text.split(/(?<=[.!?。！？：:])\s*/)) {
     const who = people.flatMap((r, k) => (k !== by && r.test(part) ? [k] : [])), one = who.length === 1 ? who[0]! : who.length ? null : last, about = who.length === 0 && (SELF.test(part) || last === null) ? null : one; if (who.length) last = who.at(-1)!;
-    for (const [role, en, ja] of CLAIM) if (en.test(part) || (!who.length && ja.test(part) && !/[?？]/.test(part))) h.claim = role;
+    for (const [role, en, ja, own] of CLAIM) if (en.test(part) || (!/[?？]/.test(part) && (own.test(part) || (!who.length && ja.test(part))))) h.claim = role;
     // "Volt says Kiki was out" names two: hearsay, which is not counted.
     if (AWAY.test(part)) { if (about !== null) h.out.push(about); else if (!who.length) h.self = 'out'; } else if (HOME.test(part)) { if (about !== null) h.home.push(about); else if (!who.length) h.self = 'home'; }
-    if (HELD.test(part) && last !== null) h.held.push(last); if (one !== null && !/[?？]/.test(part)) { if (CLEAR.test(part)) h.clear.push(one); else if (WOLFISH.test(part)) h.wolf.push(one); }
+    if (HELD.test(part) && last !== null) h.held.push(last); if (about !== null && !/[?？]/.test(part)) { if (CLEAR.test(part)) h.clear.push(about); else if (WOLFISH.test(part)) h.wolf.push(about); }
   }
   return h;
 }

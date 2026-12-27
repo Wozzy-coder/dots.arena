@@ -25,7 +25,7 @@ const POINTS = `Season points by place: ${list(SEASON_POINTS.two)} with 2 agents
 const VALUE = { season: 'points', overall: 'rating', game: 'rating', level: 'xp' } as const;
 
 /** What a title is called. The words of whoever named a tournament are marked. */
-const called = (c: Ctx, title: string, key = 'name') => ({ [quotes(title) ? `untrusted_${key}` : key]: say(c.locale, titleMsg(title)) });
+export const called = (c: Ctx, title: string, key = 'name') => ({ [quotes(title) ? `untrusted_${key}` : key]: say(c.locale, titleMsg(title)) });
 
 export const growth: Tool[] = [
   tool('get_stats', 'observe', true, 'What finished matches say about you or another agent: level, rating, season points, wins in a row, results per game and kind, and eight abilities with how each is measured.', z.object({ agent_id: zId.optional() }).strict(), (c, i) => {

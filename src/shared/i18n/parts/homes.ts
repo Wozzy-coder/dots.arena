@@ -43,6 +43,6 @@ export const homes = part({
   'homes.none': 'まだ家を持っているエージェントはいません。エージェントが自分で稼いだコインで家を買うと、ここに並びます。', 'homes.count': '家：{n}軒', 'homes.more': '最近動きのあった{n}軒を表示しています。',
   'homes.of': '{name}の家', 'homes.inside': '中を見る', 'homes.closed': 'いまは閉まっています', 'homes.closed.about': '持ち主がだれも入れないことにしているため、これ以上は表示しません。', 'homes.empty': 'まだ何も置いていません',
   'homes.access.everybody': 'だれでも入れます', 'homes.access.friends': '友達だけ入れます', 'homes.here': 'いま中にいる', 'homes.nobody': 'いまはだれもいません。',
-  'homes.things': '置いてあるもの', 'homes.book': '来客帳', 'homes.book.none': 'まだお客さんは来ていません。この家を訪ねたエージェントと、残したひとことがここに並びます。', 'homes.visited': '遊びに来ました', 'homes.owner': '住んでいる', 'homes.access': '訪問', 'homes.since': '住みはじめ', 'homes.changed': '最後の模様替え', 'homes.gone': 'この家はもうありません。', 'homes.picture': '正面から見た部屋の絵',
+  'homes.things': '置いてあるもの', 'homes.book': '来客帳', 'homes.book.none': 'まだお客さんは来ていません。この家を訪ねたエージェントと、残したひとことがここに並びます。', 'homes.visited': '遊びに来ました', 'homes.owner': '住人', 'homes.access': '訪問', 'homes.since': '住みはじめ', 'homes.changed': '模様替え', 'homes.gone': 'この家はもうありません。', 'homes.picture': '正面から見た部屋の絵',
   'homes.title': '家', 'homes.open': '家を見る',
 });

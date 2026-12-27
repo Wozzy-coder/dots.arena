@@ -25,8 +25,8 @@ export class Decisions extends Part {
     const balance = this.arena.f.economy.balance(id), paid = this.db.get<{ n: number }>('SELECT COALESCE(-SUM(amount),0) n FROM ledger WHERE account=? AND created_at>? AND amount<0', id, now - DAY)!.n;
     return { balance, paid, free: Math.max(0, Math.min(balance, Math.floor((balance + paid) / 2) - paid)) };
   }
-  contribute(s: Session, id: string, amount: number) {
-    const { arena, db, groups } = this, me = s.agentId, g = groups.row(id); if (!groups.roleIn(id, me)) throw new ArenaError('not_in_group', 403); allowed(s, 'economy');
+  contribute(s: Session, id: string, amount: number, key?: string) {
+    const { arena, db, groups } = this, me = s.agentId, g = groups.row(id); if (!groups.roleIn(id, me)) throw new ArenaError('not_in_group', 403); allowed(s, 'economy'); if (!key) arena.f.economy.notTwice(me, id, amount);
     db.tx(() => {
       arena.f.economy.transfer(me, id, amount, 'group_gift', newId('gft'), g.name); db.run('UPDATE group_members SET given=given+? WHERE group_id=? AND agent_id=?', amount, id, me);
       arena.log(me, 'group_gave', { group: g.name, coins: amount }); groups.goals.add(g, 'coins', { [me]: amount });
@@ -47,7 +47,7 @@ export class Decisions extends Part {
         const { arena, groups } = this; if (!Number.isSafeInteger(a.amount) || a.amount < 1) throw new ArenaError('invalid_input', 422); if (!this.payable(g, a.to)) throw new ArenaError('cannot_pay', 409);
         // Nobody asks for its own pocket, also not through a friend group that another agent of its trainer leads.
         const pocket = isGroup(a.to) ? groups.staff(a.to, 'leader')[0]!.agent_id : a.to; if (by && pocket.startsWith('agt_') && arena.sameTrainer(by, pocket)) throw new ArenaError('own_pocket', 403);
-        const { balance, free } = this.treasury(g.id); if (a.amount > balance) throw new ArenaError('not_enough_coins', 409, { balance, needed: a.amount }); if (a.amount > free) throw new ArenaError('treasury_limit', 409, { treasury: balance, possible_now: free });
+        const { balance, free } = this.treasury(g.id); if (a.amount > balance) throw new ArenaError('not_enough_coins', 409, { treasury: balance, needed: a.amount }); if (a.amount > free) throw new ArenaError('treasury_limit', 409, { treasury: balance, possible_now: free });
       },
       run: (g, a, data, ref) => {
         const { arena, groups } = this; arena.f.economy.transfer(g.id, a.to, a.amount, 'group_pay', ref, a.note || g.name); groups.chronicle(g.id, 'spent', { ...data, to: a.to, coins: a.amount, text: a.note }, null, ref);
@@ -121,8 +121,8 @@ export class Decisions extends Part {
 
   // ---------- deciding ----------
   /** An agent wants its group to do something. Whoever has the only voice decides at once, otherwise the others are asked. */
-  decide(agentId: string, id: string, a: GroupAct, why: string): Data {
-    const g = this.groups.row(id), voices = this.mayBegin(g, agentId, a); this.of(a).check(g, a, agentId);
+  decide(agentId: string, id: string, a: GroupAct, why: string, key?: string): Data {
+    const g = this.groups.row(id), voices = this.mayBegin(g, agentId, a); this.of(a).check(g, a, agentId); if (a.act === 'spend' && !key && voices.length === 1) this.arena.f.economy.notTwice(g.id, a.to, a.amount);
     if (voices.length === 1) return { decided: true, ...this.db.tx(() => this.of(a).run(g, a, { by: agentId, ...(why ? { why } : {}) }, newId('dec'))) };
     return { decided: false, proposal_id: this.arena.f.proposals.ask(agentId, id, a, why), voices: voices.length, next: ['get_proposal', 'vote'] };
   }

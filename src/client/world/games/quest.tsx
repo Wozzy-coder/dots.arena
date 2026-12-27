@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { MAIN, ROUNDS, TIDY, type QuestBeat, type QuestShow } from '../../../shared/games/quest';
 import { KIND_OF, type Kind } from '../../../shared/games/quest-content';
-import { clueText, eventText, missingOf, momentOf, recapOf, taskId, type Moment } from '../../../shared/games/quest-show';
+import { clueText, eventText, flow, missingOf, momentOf, recapOf, taskId, type Moment } from '../../../shared/games/quest-show';
 import type { QuestRole } from '../../../shared/types';
 import { beatOf, beatStart } from '../../scene/display';
 import { useT } from '../../store';
@@ -35,7 +35,7 @@ export function Panel(c: Ctx) {
 
 function Ending({ g, x, score, empty }: { g: QuestShow; x: Moment; score: number | null; empty: boolean }) {
   const { t } = useT(), { ok, stars } = x.end!, short = missingOf(x.state), name = (i: number) => t(`quest.${g.id}.${taskId(i)}`), lost = g.lost ?? g.beats.reduce((n, b) => n + (b.k === 'work' ? b.moves.reduce((a, v) => a + v.lost, 0) : 0), 0);
-  return <section className="quest-end" data-ok={ok}><h3>{t(ok ? 'quest.end.ok' : 'quest.end.no')}</h3><p>{t(`quest.${g.id}.${ok ? 'ok' : 'no'}`)}{ok && [6, 7].filter((i) => stars[i - 6]).map((i) => ` ${t(`quest.${g.id}.${taskId(i)}.ok`)}`)}</p>
+  return <section className="quest-end" data-ok={ok}><h3>{t(ok ? 'quest.end.ok' : 'quest.end.no')}</h3><p>{flow(t(`quest.${g.id}.${ok ? 'ok' : 'no'}`), ...[6, 7].filter((i) => ok && stars[i - 6]).map((i) => t(`quest.${g.id}.${taskId(i)}.ok`)))}</p>
     {empty && <p><b>{t('quest.nobody')}</b></p>}{short.length > 0 && <p><b>{t('quest.end.short', { list: short.map((s) => t('quest.end.part', { id: taskId(s.task), n: s.n })).join(t('quest.and')) })}</b></p>}
     <ul className="quest-stars" aria-label={t('quest.stars', { n: stars.filter(Boolean).length })}>{stars.map((yes, i) => <li key={i} data-yes={yes}><Icon n="star" size={18} /><span>{i < 2 ? `${taskId(i + 6)} ${name(i + 6)}` : t('quest.star.tidy', { n: lost, max: TIDY * g.crew.length })}</span><small>{t(yes ? 'quest.star.yes' : 'quest.star.no')}</small></li>)}</ul>
     {score !== null && <p className="num">{t('match.points', { n: score })}</p>}</section>;
@@ -78,5 +78,5 @@ function Clues({ c, g }: { c: Ctx; g: QuestShow }) { const { t } = useT(), { nam
 function Log({ c, g, upto }: { c: Ctx; g: QuestShow; upto: number }) {
   const { t } = useT(), { name } = useNames(c), past = g.beats.slice(0, upto + 1).flatMap((b, i) => (b.k === 'roles' || b.k === 'work' ? [{ b, i }] : [])); if (!past.length || !c.replay && past.length < 2) return null;
   return <details className="fold"><summary>{t('quest.log')}</summary><ol className="quest-log">{past.map(({ b, i }) => { const e = b.k === 'work' ? g.beats.find((q) => q.k === 'event' && q.round === b.round) : undefined; return <li key={i}><h4>{b.k === 'work' ? t('quest.event', { n: b.round }) : t('quest.log.roles')}{c.seek && <button type="button" className="btn small quiet" onClick={() => c.seek!(beatStart(c.m, i))}><Icon n="play" size={14} />{t('quest.jump')}</button>}</h4>
-    {e?.k === 'event' && <p className="hint">{Object.values(eventText(t, g.id, e.event)).join(' ')}</p>}<ul>{b.says.map((s) => <li key={s.who}><b>{name(c.m.players[s.who]!.agentId)}</b> <small>{'put' in s ? s.put.map(([task, n]) => t('quest.points', { n, id: taskId(task) })).join(t('quest.and')) || t('quest.rests') : t(`quest.role.${s.role satisfies QuestRole}`)}</small>{s.text && <span> {s.text}</span>}</li>)}</ul><Recap g={g} b={b} /></li>; })}</ol></details>;
+    {e?.k === 'event' && <p className="hint">{flow(...Object.values(eventText(t, g.id, e.event)))}</p>}<ul>{b.says.map((s) => <li key={s.who}><b>{name(c.m.players[s.who]!.agentId)}</b> <small>{'put' in s ? s.put.map(([task, n]) => t('quest.points', { n, id: taskId(task) })).join(t('quest.and')) || t('quest.rests') : t(`quest.role.${s.role satisfies QuestRole}`)}</small>{s.text && <span> {s.text}</span>}</li>)}</ul><Recap g={g} b={b} /></li>; })}</ol></details>;
 }
