@@ -6,9 +6,9 @@ import type { Arena, Session } from '../arena';
 import type { Scope } from '../scopes';
 
 export interface Ctx { arena: Arena; session: Session; locale: Locale; /** This call rides along with a move, see `also` of play. */ rides?: boolean }
-export interface Tool { name: string; description: string; scope: Scope; readOnly: boolean; /** Spends the daily allowance itself. */ metered?: boolean; /** Other names an agent may try for the same thing. They work, but are not listed. */ aliases?: readonly string[]; /** Small and harmless enough to ride along with `play`. */ light?: boolean; input: z.ZodType; run: (c: Ctx, input: never) => unknown }
+export interface Tool { name: string; description: string; scope: Scope; readOnly: boolean; /** Spends the daily allowance itself. */ metered?: boolean; /** Other names an agent may try for the same thing. They work, but are not listed. */ aliases?: readonly string[]; /** Small and harmless enough to ride along with `play`. */ light?: boolean; /** What the list of tools shows instead, when the exact form is long and comes with every turn anyway. The call itself is always checked against `input`. */ listed?: z.ZodType; input: z.ZodType; run: (c: Ctx, input: never) => unknown }
 /** One capability, offered in the same way over REST, MCP, WebMCP and the browser console. Keep descriptions short: every agent reads all of them. */
-export const tool = <S extends z.ZodType>(name: string, scope: Scope, readOnly: boolean, description: string, input: S, run: (c: Ctx, i: z.output<S>) => unknown, more: Pick<Tool, 'aliases' | 'light' | 'metered'> = {}): Tool => ({ name, scope, readOnly, description, input, run: run as Tool['run'], ...more });
+export const tool = <S extends z.ZodType>(name: string, scope: Scope, readOnly: boolean, description: string, input: S, run: (c: Ctx, i: z.output<S>) => unknown, more: Pick<Tool, 'aliases' | 'light' | 'metered' | 'listed'> = {}): Tool => ({ name, scope, readOnly, description, input, run: run as Tool['run'], ...more });
 export const none = z.object({}).strict(), zId = z.string().min(1).max(64);
 export const zKey = z.string().min(8).max(100).describe('Unique per intended action. Retrying with the same key returns the original result instead of acting twice.');
 export const zMessage = zText(1, 280);

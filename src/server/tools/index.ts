@@ -29,7 +29,8 @@ const NAMES = new Map(TOOLS.flatMap((t) => [t.name, ...(t.aliases ?? [])].map((n
 if (NAMES.size !== TOOLS.reduce((n, t) => n + 1 + (t.aliases?.length ?? 0), 0)) throw new Error('two tools share a name');
 for (const t of TOOLS) byName.set(t.name, t.scope);
 riders.run = (c, name, input, key) => { const t = NAMES.get(name); if (!t) throw new ArenaError('unknown_tool', 404); if (!t.light) throw new ArenaError('call_by_itself', 422); return callTool(c.arena, c.session, name, 'idempotency_key' in ((t.input as z.ZodObject).shape ?? {}) ? { idempotency_key: key, ...input } : input, c.locale, true); };
-export const toolSchema = (t: Tool) => { const s = z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>; delete s.$schema; return s; };
+/** `short`: for clients that hand the whole list to the agent before it does anything. */
+export const toolSchema = (t: Tool, short = false) => { const s = z.toJSONSchema((short && t.listed) || t.input, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>; delete s.$schema; return s; };
 export const manifest = () => TOOLS.map((t) => ({ name: t.name, area: t.area, description: t.description, scope: t.scope, read_only: t.readOnly, input_schema: toolSchema(t) }));
 
 /** The single entry point used by REST, MCP and the browser console. */
