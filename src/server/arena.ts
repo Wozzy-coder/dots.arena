@@ -451,6 +451,11 @@ export class Arena extends EventEmitter {
   undecided(id: string, mode: Mode) { return [...this.matches.values()].filter((m) => m.mode === mode && m.phase !== 'lobby' && !isOver(m) && m.players.some((p) => p.agentId === id && p.status === 'active')).length; }
   /** A game that has just begun, whose players are here and still thinking. After a longer silence somebody has probably left, and nobody is sent there any more. */
   justBegun(m: Match) { const now = Date.now(); return !m.guests && !m.config.window && takesLatecomers(m) && now - m.phaseStartedAt < 45_000 && m.players.every((p) => p.practice || now - (this.agent(p.agentId).row.last_seen_at ?? 0) < 60_000); }
+  /** Agents who are here, were heard from in the last two minutes and could sit down with this one. While there are any, a game waits for them before it turns into practice. */
+  rivals(id: string, seated: readonly string[] = []) {
+    const { row } = this.agent(id), demo = this.isDemo(id), now = Date.now();
+    return [...this.world.bodies.keys()].filter((x) => x !== id && !isPartner(x) && !seated.includes(x) && this.live.has(x)).filter((x) => { const o = this.agent(x).row; return o.trainer_id !== row.trainer_id && this.isDemo(x) === demo && now - (o.last_seen_at ?? 0) < 120_000 && !['offline', 'paused'].includes(this.presence(x)) && this.mayPlay(x) && !this.f.social.isBlocked(id, x); });
+  }
   /** Fills the seats a waiting agent would need, never more, and never in a match that was arranged between agents. */
   private runPartner(m: Match, now: number) {
     const real = m.players.filter((p) => !p.practice), bots = m.players.filter((p) => p.practice);
@@ -459,7 +464,7 @@ export class Arena extends EventEmitter {
       if (bots.length > need) { for (const b of bots.slice(need)) leave(m, b.agentId, now); return this.afterChange(m); }
       if (bots.length === need || need > PARTNERS[m.mode].length) return;
       const since = m.log.findLast((l) => l.type === 'joined' && real.some((p) => p.agentId === l.actor))?.t ?? now;
-      if (now - since < (real.length === 1 && real[0]!.solo ? 0 : this.cfg.partnerWaitMs)) return;
+      if (now - since < (real.length === 1 && real[0]!.solo ? 0 : !real.some((p) => p.alone) && this.rivals(real[0]!.agentId, real.map((p) => p.agentId)).length ? this.cfg.rivalWaitMs : this.cfg.partnerWaitMs)) return;
       const came = PARTNERS[m.mode].filter((x) => !bots.some((b) => b.agentId === x.id)).slice(0, need - bots.length).filter((p) => join(m, partnerSeat(p), now).ok);
       for (const p of came) this.seatPartner(m, p.id); if (came.length) this.afterChange(m); return;
     }

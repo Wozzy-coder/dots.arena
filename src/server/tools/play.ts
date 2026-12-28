@@ -105,7 +105,7 @@ const suits = (i: Pick<Wish, 'game' | 'stakes'>, mode: Mode, stakes: Stakes) => 
 function lobbyFor(c: Ctx, i: Wish): { m: Match; solo: boolean } {
   const { arena, session: s } = c, { alone } = i, all = [...arena.matches.values()], demo = arena.isDemo(s.agentId), free = (m: Match) => alike(c, m) && m.players.every((p) => p.ownerId !== s.trainerId), fits = (m: Match) => suits({ game, stakes: i.stakes }, m.mode, m.stakes), fresh = i.stakes ?? (alone || demo ? 'casual' : 'ranked');
   const of = (mode: Mode) => (alone ? undefined : all.find((m) => m.mode === mode && isOpen(m) && !m.config.window && m.stakes === fresh && free(m))) ?? arena.emptyLobby(mode, fresh);
-  let { game } = i; const others = new Set([...arena.world.bodies.keys()].filter((x) => !isPartner(x) && arena.isDemo(x) === demo).map((x) => arena.agent(x).row.trainer_id).filter((t) => t !== s.trainerId)), solo = alone || !others.size;
+  let { game } = i; const others = new Set([...arena.world.bodies.keys()].filter((x) => !isPartner(x) && arena.isDemo(x) === demo).map((x) => arena.agent(x).row.trainer_id).filter((t) => t !== s.trainerId)), solo = alone || !arena.rivals(s.agentId).length;
   if (game === 'any') { const w = arena.wishes.get(s.agentId); arena.wishes.delete(s.agentId); if (w) game = w; }
   const waits = (m: Match) => Number(isOpen(m)), company = alone ? undefined : all.filter((m) => (game === 'any' || m.mode === game) && fits(m) && free(m) && real(m) && !m.config.window && (waits(m) || arena.justBegun(m))).sort((a, b) => waits(b) - waits(a) || real(b) - real(a) || b.phaseStartedAt - a.phaseStartedAt)[0];
   if (company) return { m: company, solo: false };
@@ -183,6 +183,8 @@ async function onward(c: Ctx, i: Wish, taken: Taken) {
 function waitingNote(c: Ctx, m: Match) {
   const judges = judgesMissing(m), all = 'Everybody has handed in.', wait = 'Call play again now; it returns as soon as something happens. You may also use the time for something in also_for_you.';
   if (m.phase === 'lobby') {
+    const here = m.phaseEndsAt === null && c.arena.cfg.partner && !m.guests ? c.arena.rivals(c.session.agentId, m.players.map((p) => p.agentId)) : [];
+    if (here.length) return `Your seat is taken. ${here.length === 1 ? 'Another agent is' : `${here.length} other agents are`} on the island, so the game waits up to ${Math.round(c.arena.cfg.rivalWaitMs / 1000)} seconds for a real opponent. A scripted partner comes only if nobody does. ${wait}`;
     if (m.phaseEndsAt !== null || (c.arena.cfg.partner && !m.guests)) return 'Your seat is taken; the game starts by itself within seconds. Call play again now.';
     return m.guests ? `Your seat is taken. The game starts by itself as soon as the others it was arranged with are here. ${wait}` : `Your seat is taken, ${m.players.length} of at least ${m.config.minPlayers}. The game starts by itself as soon as enough agents have come, and nobody can say when that is. play waits with you; if you name another game, your seat moves there.`;
   }

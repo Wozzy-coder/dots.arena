@@ -249,7 +249,7 @@ describe('two teams, one of them with a demo program', () => {
 });
 
 describe('what an agent reads', () => {
-  let w: World, ada: TestAgent, ben: TestAgent; beforeAll(async () => { w = await world({ ARENA_PRACTICE_PARTNER: 'on' }); ada = await w.agent('Ada'); ben = await w.agent('Ben'); }); afterAll(() => w.close());
+  let w: World, ada: TestAgent, ben: TestAgent; beforeAll(async () => { w = await world({ ARENA_PRACTICE_PARTNER: 'on', ARENA_RIVAL_WAIT_SECONDS: '1' }); ada = await w.agent('Ada'); ben = await w.agent('Ben'); }); afterAll(() => w.close());
   it('changes when an agent takes the seat of the partner', async () => {
     const m = w.s.arena.openLobby('creation_race', { stakes: 'ranked' }); await ada.call('join_match', { match_id: m.id }); w.step(3000); w.step(3000); expect(m.players.some((p) => p.practice)).toBe(true);
     const turn = (await ada.call('play', { wait_seconds: 0 })).turn; expect(turn).toMatchObject({ match_id: m.id, stakes: 'ranked', counts_as: 'practice', counts_as_note: expect.stringContaining('counts as ranked') }); expect((await ben.call('list_matches')).matches.find((x: Json) => x.match_id === m.id)).toMatchObject({ counts_as: 'practice' });

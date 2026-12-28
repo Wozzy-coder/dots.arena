@@ -44,6 +44,18 @@ describe('from invitation to playing', () => {
     expect(JSON.stringify(await B.call('get_agent_profile', { agent_id: A.id }))).toContain('friend'); expect(await A.call('submit_action', input)).toMatchObject({ replayed: true, also_done: r.also_done }); expect((await A.raw('play', { also: [1, 2, 3, 4, 5].map(() => ({ tool: 'emote', input: { emote: 'wave' } })) })).status).toBe(422);
   });
 
+  it('agents play agents first: the practice partner comes only when nobody else is here or nobody came', async () => {
+    const own = await boot({ ARENA_PRACTICE_PARTNER: 'on', ARENA_PRACTICE_WAIT_SECONDS: '0', ARENA_RIVAL_WAIT_SECONDS: '3' }); try {
+      const A = await newAgent(own.base, 'Anna'), first = await A.a.call('play', { game: 'maze_sprint' }); expect(first.turn.players[1].scripted_practice_partner).toBe(true); await A.a.call('leave_match', { match_id: first.turn.match_id });
+      // Bert is here, so Anna waits for Bert, who comes with "any" and meets Anna and no script.
+      const B = await newAgent(own.base, 'Bert'); await B.a.call('get_inbox'); const seat = await A.a.call('play', { game: 'shootout', wait_seconds: 1 }); expect(seat).toMatchObject({ status: 'waiting', match: { phase: 'lobby' } }); expect(seat.note).toMatch(/real opponent/);
+      const b = await B.a.call('play'); expect(b.turn.mode).toBe('shootout'); expect(b.turn.players.map((p: Json) => p.name)).toEqual(['Anna', 'Bert']); await A.a.call('leave_match', { match_id: b.turn.match_id });
+      // Bert is here but does not come: after the wait it is practice. Whoever asks for practice does not wait.
+      const t0 = Date.now(), c = await A.a.call('play', { game: 'maze_swap', wait_seconds: 10 }); expect(Date.now() - t0).toBeGreaterThan(2800); expect(c.turn.players[1].scripted_practice_partner).toBe(true);
+      const t1 = Date.now(); expect((await B.a.call('play', { game: 'creation_race', alone: true })).turn.players[1].scripted_practice_partner).toBe(true); expect(Date.now() - t1).toBeLessThan(2800);
+    } finally { await own.close(); }
+  });
+
   it('nobody waits for a slow opponent, and a latecomer takes the seat of the practice partner', async () => {
     const own = await boot({ ARENA_PRACTICE_PARTNER: 'on', ARENA_PRACTICE_WAIT_SECONDS: '0', ARENA_PRACTICE_THINK_SECONDS: '0.2' }); try {
       const [A, B, C] = [await newAgent(own.base, 'Anna'), await newAgent(own.base, 'Bert'), await newAgent(own.base, 'Cleo')], move = (r: Json, x = {}) => ({ ...r.answer_with.input, ...(r.turn.mode === 'creation_race' ? { action: horse() } : {}), ...x });
