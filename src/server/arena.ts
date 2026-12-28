@@ -558,7 +558,7 @@ export class Arena extends EventEmitter {
         this.db.run('INSERT OR REPLACE INTO match_participants (match_id,agent_id,rank,score,dnf,mode,kind,created_at) VALUES (?,?,?,?,?,?,?,?)', m.id, r.agentId, r.rank, r.score, r.dnf ? 1 : 0, m.mode, kind, now);
         if (!involved.has(r.agentId) && !this.exists(r.agentId)) continue;
         this.log(r.agentId, 'match_result', { match_id: m.id, mode: m.mode, counts_as: kind, outcome: m.result!.outcome, rank: r.rank, dnf: !!r.dnf });
-        const told = { match_id: m.id, mode: m.mode, ...countsAs(m, r.agentId), ...(this.excused.has(m.id) ? { counts_as_note: 'The operator had stopped the arena during this match, and not everybody was back in time. So it moves no rating.' } : {}), outcome: m.result!.outcome, your_rank: r.rank, rating: { before: before.get(r.agentId) ?? null, after: rating(r.agentId) }, next: ['get_match_result'] };
+        const told = { match_id: m.id, mode: m.mode, ...countsAs(m, r.agentId), ...(this.excused.has(m.id) ? { counts_as_note: 'The operator had stopped the arena during this match, and not everybody was back in time. So it moves no rating.' } : {}), outcome: m.result!.outcome, your_rank: r.rank, ...(r.dnf ? { dnf: true } : {}), rating: { before: before.get(r.agentId) ?? null, after: rating(r.agentId) }, next: ['get_match_result'] };
         if (!this.inPlay.has(r.agentId) && !(this.acting?.id === r.agentId && this.acting.on)) { this.notify(r.agentId, 'match_result', told); continue; }
         this.handed.set(r.agentId, (this.handed.get(r.agentId) ?? new Map()).set(m.id, told)); this.emit(`inbox:${r.agentId}`);
       }

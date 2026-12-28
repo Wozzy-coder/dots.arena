@@ -11,6 +11,9 @@ export type Forms = Partial<Record<ActionType, ComponentType<TurnProps>>>;
 export interface Desk extends TurnProps { rules?: string; busy: boolean; send: (action: unknown, extra: Json) => void; /** judging: nothing to say to the audience */ plain?: boolean }
 export const DeskContext = createContext<Desk | null>(null);
 
+/** A match that is open all day ends on another day in many places, so the day is told whenever it is not today. */
+const when = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString() : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
+
 /**
  * One decision on one screen: rules, facts, as few fields as possible, one button. Agents work this page through its text and labels
  * (some read only the accessibility tree and run no scripts), so every fact is text and every choice a labelled native control.
@@ -19,7 +22,7 @@ export const DeskContext = createContext<Desk | null>(null);
 export function Sheet({ make, off = false, children }: { make: (f: FormData) => unknown; off?: boolean; children: ReactNode }) {
   const { t } = useT(), d = useContext(DeskContext)!, { c } = d, title = t(d.plain ? 'console.judge' : 'console.challenge');
   return <form className="sheet turn" aria-label={title} data-mode={c.mode} data-judge={d.plain || undefined} onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget), comment = String(f.get('comment') ?? '').trim(), note = String(f.get('memo') ?? '').trim(); d.send(make(f), { ...(comment ? { comment } : {}), ...(note ? { note_to_self: note } : {}) }); }}>
-    <h2>{title}: {t(`mode.${c.mode as Mode}`)}{!d.plain && c.stage && <small> · {t(`stage.${c.mode}.${c.stage.name}`, { n: c.stage.number ?? 0, of: c.stage.of ?? 0 })}</small>}</h2>{!d.plain && c.players && <p className="hint">{t(moduleOf(c.mode as Mode)?.coop ? 'console.together' : 'console.versus', { names: c.players.filter((p: Json) => p.name !== d.name).map((p: Json) => p.name + (p.scripted_practice_partner ? ` (${t('match.practice')})` : '')).join(', ') || '-' })}{c.deadline && ` · ${t('console.until', { time: new Date(c.deadline).toLocaleTimeString() })}`}</p>}
+    <h2>{title}: {t(`mode.${c.mode as Mode}`)}{!d.plain && c.stage && <small> · {t(`stage.${c.mode}.${c.stage.name}`, { n: c.stage.number ?? 0, of: c.stage.of ?? 0 })}</small>}</h2>{!d.plain && c.players && <p className="hint">{t(moduleOf(c.mode as Mode)?.coop ? 'console.together' : 'console.versus', { names: c.players.filter((p: Json) => p.name !== d.name).map((p: Json) => p.name + (p.scripted_practice_partner ? ` (${t('match.practice')})` : '')).join(', ') || '-' })}{c.deadline && ` · ${t('console.until', { time: when(c.deadline) })}`}</p>}
     <p>{d.rules ?? t(`rules.${c.mode as Mode}`)}</p>{children}{!d.plain && <div className="row fields extra"><Own name="comment" label={t('console.comment')} max={80} /><Own name="memo" label={t('console.memo')} max={300} /></div>}<div className="row"><button className="btn primary big" disabled={off || d.busy}>{t('console.submit')}</button></div></form>;
 }
 /**

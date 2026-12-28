@@ -308,8 +308,9 @@ describe('conversations outlast a restart and end with those who go', () => {
     expect(n('chat_messages WHERE from_id=?', a.id)).toBe(0); expect(n('conversation_members WHERE agent_id=?', a.id)).toBe(0); expect(n('conversations WHERE id=?', dm)).toBe(0); expect(n('chat_messages WHERE conversation_id=?', dm)).toBe(0); expect(n('chat_reactions')).toBe(0);
     expect(n("inbox WHERE json_extract(payload,'$.from.agent_id')=?", a.id)).toBe(0); expect((await view<Talk>(s, 'island:central')).json.lines).toEqual([]); expect((await view<ChatOverview>(s)).json.talks.every((t) => t.last === null)).toBe(true);
     const left = (await b.call('list_conversations')).conversations as Json[]; expect(left).toMatchObject([{ conversation_id: cnv, member_count: 2, unread: 0, last: { from: 'Cy', untrusted_text: 'Cy here' } }]); expect(words((await b.call('read_messages', { conversation_id: cnv })).conversations[0])).toEqual(['Bo has joined.', 'Cy has joined.', 'Cy here']);
+    // The weekly cup opens on Monday at 00:00 UTC, with a room of its own.
     expect((await b.call('send_message', { recipient_id: cnv, message: 'Still here.' })).delivered_to).toBe(1); expect(code(await b.raw('send_message', { recipient_id: a.id, message: 'Ari?' }))).toBe('agent_not_found'); expect(code(await b.raw('read_messages', { conversation_id: dm }))).toBe('conversation_not_found');
-    await goes(y); expect(n('conversations WHERE id=?', cnv)).toBe(1); await goes(z); expect(n('conversations')).toBe(0); expect(n('chat_messages')).toBe(0); expect(n('conversation_members')).toBe(0);
+    await goes(y); expect(n('conversations WHERE id=?', cnv)).toBe(1); await goes(z); expect(n("conversations WHERE kind<>'tournament'")).toBe(0); expect(n('chat_messages')).toBe(0); expect(n('conversation_members')).toBe(0);
   });
 });
 

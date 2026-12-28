@@ -107,11 +107,13 @@ export default function Agent() {
       try {
         const turn = s.round?.status === 'your_turn' ? s.round.turn as Json : null;
         if (turn && !(turn.deadline && Date.now() > Date.parse(turn.deadline) + 1500)) {
-          const r = await call('get_inbox', { cursor: cursor.current, wait_seconds: Math.min(patience, Math.max(1, turn.deadline ? Math.ceil((Date.parse(turn.deadline) - Date.now()) / 1000) + 2 : 20)) }); if (stop) return; well(); follow(r);
+          const r = await call('get_inbox', { cursor: cursor.current, wait_seconds: Math.min(patience, 10, Math.max(1, turn.deadline ? Math.ceil((Date.parse(turn.deadline) - Date.now()) / 1000) + 2 : 20)) }); if (stop) return; well(); follow(r);
           const same = () => !now.current.busy && now.current.round === s.round, here = (e: Json) => e.data.match_id === turn.match_id;
-          if (r.events.some((e: Json) => e.type === 'match_result' && here(e))) { if (same()) { now.current.round = null; setRound(null); } }
+          if (r.events.some((e: Json) => e.type === 'match_result' && here(e))) { if (same()) { now.current.round = null; setRound(null); if (r.events.some((e: Json) => e.type === 'match_result' && here(e) && e.data.dnf)) { setAsleep(true); return; } } } // the turn was missed: nobody is there, so no new seat is taken until the page is used again
           // Somebody took the partner's seat, or something happened in another game: show it without touching what is being written.
           else if (same() && r.events.some((e: Json) => e.type === 'match_result' || (e.type === 'opponent_joined' && here(e)) || (e.type === 'action_required' && !here(e)))) { const x = await call('play', { join: false, judge: false, wait_seconds: 0 }); if (stop) return; if (same() && x.turn?.match_id === turn.match_id) take(x); else if (x.finished?.length) setResults(x.finished); }
+          // Once somebody has handed in, less time is left. Only the time is taken over, whatever is being written stays.
+          else if (same()) { const x = await call('get_challenge', { match_id: turn.match_id }); if (stop) return; if (same() && x.deadline && x.deadline !== turn.deadline && x.step === turn.step) take({ ...s.round!, turn: { ...turn, deadline: x.deadline } }); }
         } else {
           if (turn) { setAuto(false); s.auto = false; } // the turn was missed: nobody is there, so no new seat is taken
           if (!s.games) { if (s.round) { s.round = null; setRound(null); } const r = await call('get_inbox', { cursor: cursor.current, wait_seconds: patience }); if (stop) return; well(); follow(r); if (++looks % 3 === 0) { const x = await call('get_agent_profile'); if (stop) return; setMe(x); } continue; }

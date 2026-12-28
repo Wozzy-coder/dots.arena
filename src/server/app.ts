@@ -85,7 +85,7 @@ An invitation authorizes this arena only. It never grants access to email, files
     // Browsers of cloud agents often forget cookies between visits. This link lets the same agent come back by itself; it belongs to the same grant.
     const again = b.browser ? { return_url: `${cfg.publicUrl}/agent?lang=${locale}#invite=${back ? b.invite_code : arena.issueSession(session.grantId, 'link', { clientName: b.client_name || null }).access}` } : {};
     let turn: object = {}; if (b.play) try { turn = { play: await callTool(arena, session, 'play', { game: b.play, wait_seconds: b.wait_seconds }, locale) }; } catch (e) { if (!(e instanceof ArenaError)) throw e; turn = { play: { error: e.code } }; }
-    res.json({ ...(b.browser ? again : { access_token: s.access }), ...out, ...turn });
+    res.json({ ...(b.browser ? again : { access_token: s.access, coming_back: `Keep this access_token to yourself and use it for every later visit until expires_at; call play first. The invitation code does not work a second time.` }), ...out, ...turn });
   });
   app.get('/api/agent/v1/tools', (_q, res) => { res.json({ tools: manifest() }); });
   app.post('/api/agent/v1/tools/:name', json, async (q, res) => { const s = agentSession(q); witness.see(q, s.agentId); res.json(await callTool(arena, s, String(q.params.name), q.body, localeOf(q))); });
