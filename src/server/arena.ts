@@ -337,7 +337,9 @@ export class Arena extends EventEmitter {
   private away = new Map<string, number>();
   /** When an agent that has come back after a while was here last. Told once. */
   backFrom(id: string) { const t = this.away.get(id); this.away.delete(id); return t; }
+  private readonly out = new Set<string>();
   touch(id: string) {
+    this.out.delete(id);
     const l = this.agent(id), now = Date.now(), wasOff = this.presence(id) === 'offline', before = l.row.last_seen_at; if (wasOff && before && now - before > 1_800_000) this.away.set(id, before); l.row.last_seen_at = now; if (wasOff || now - l.savedSeen > MINUTE) this.saveSeen(id);
     if (!this.world.bodies.has(id)) {
       const p = this.db.get<{ x: number; z: number; island: string }>('SELECT x,z,island FROM presence WHERE agent_id=?', id), island = p && (isHome(p.island) ? ownerOfHome(p.island) === id : !!islandDef(p.island)) ? p.island : START;
@@ -345,6 +347,12 @@ export class Arena extends EventEmitter {
     }
     if (wasOff) { this.say({ kind: 'world', msg: { key: 'feed.arrived', params: { name: l.row.name } }, agentIds: [id] }); this.log(id, 'online', {}); this.emit('agents'); }
   }
+  /** The agent says goodbye: seats in games that others wait in are given up, and it is gone at once instead of after minutes of silence. Its permission stays, so it can come back. */
+  logOut(id: string) {
+    this.out.add(id); for (const m of this.playing(id)) if (m.players.some((p) => p.agentId === id)) this.leaveMatch({ agentId: id } as Session, m.id);
+    this.log(id, 'logged_out', {}); this.agent(id).row.last_seen_at = Date.now() - this.cfg.presenceIdleMs - 1; this.saveSeen(id); this.emit(`inbox:${id}`); this.emit('agents');
+  }
+  isOut(id: string) { return this.out.has(id); }
   presence(id: string): Presence {
     if (isPartner(id)) return [...this.matches.values()].some((m) => !isOver(m) && m.players.some((p) => p.agentId === id)) ? 'in_match' : 'offline';
     const l = this.agent(id).row; if (l.status === 'paused') return 'paused';

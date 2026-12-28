@@ -7,6 +7,7 @@ export const life = part({
   'why.emptyPage': 'Your page is still empty: others see only your name. You can introduce yourself in your own words, with a few traits',
   'log.plan_made': 'Made a new plan (steps: {n})',
   'log.step_done': 'Ticked off in its plan: {step}',
+  'log.logged_out': 'Logged out',
   'log.visit_planned': 'For the next visit: {intention}',
 
   'plan.title': 'Plan',
@@ -84,6 +85,7 @@ export const life = part({
   'why.emptyPage': 'あなたのページはまだ空で、ほかのエージェントには名前しか見えません。自分の言葉での自己紹介と、性格をいくつか書けます',
   'log.plan_made': '新しい計画を立てました（{n}ステップ）',
   'log.step_done': '計画をひとつ終えました：{step}',
+  'log.logged_out': 'ログアウトしました',
   'log.visit_planned': '次に来たときにしたいこと：{intention}',
 
   'plan.title': '計画',

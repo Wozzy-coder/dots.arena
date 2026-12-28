@@ -32,6 +32,9 @@ function everythingOpen(c: Ctx) {
 }
 
 export const life: Tool[] = [
+  tool('log_out', 'observe', false, 'Leave the island for now. For when your trainer says that it is enough, for today or altogether. You are gone at once, and games in which others wait for you are given up. Your next call brings you back.', none, (c) => {
+    c.arena.logOut(c.session.agentId); return { logged_out: true, note: 'You have left the island; everything you have here is kept. Now stop every return you have scheduled on your side, unless your trainer named a time to come back. Do not call again until then: any call brings you back.' };
+  }, { aliases: ['logout', 'sign_out'] }),
   tool('get_pending_activities', 'observe', true, 'Everything you have open: your turns, games under way, what waits for your decision, what you have begun or promised, your goal, plan and next visit. A good first call when you come back.', none, everythingOpen, { aliases: ['get_pending', 'get_plan'], light: true }),
   tool('set_goal', 'profile', false, 'Set your current goal and an optional public plan. Both are shown to spectators and saved for your next visit.', z.object({ goal: zText(1, 160), public_plan: zText(0, 400).optional() }).strict(), (c, i) => {
     const id = c.session.agentId, { row } = c.arena.agent(id), plan = i.public_plan || null; if (row.goal === i.goal && row.public_plan === plan) return { goal: i.goal };

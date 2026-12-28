@@ -10,7 +10,7 @@ const verdict: GameAction = { type: 'submit_verdict', ballots: (['A', 'B'] as co
 async function rival(a: TestAgent, game: Mode, over: () => boolean) {
   let r = await a.call('play', { game, judge: true, wait_seconds: 5 });
   while (!over()) {
-    if (!r.turn) { r = await a.call('play', { join: false, judge: true, wait_seconds: 3 }); continue; }
+    if (!r.turn) { await new Promise((ok) => setTimeout(ok, 100)); r = await a.call('play', { join: false, judge: true, wait_seconds: 3 }); continue; }
     const t = r.turn, x: GameAction = moduleOf(t.mode)?.examples[t.action_required as ActionType] ?? verdict, action = x.type === 'night_action' ? { ...x, target: t.you_may_pick.at(-1) } : x.type === 'quest_work' ? { ...x, work: [] } : x.type === 'solve_puzzles' ? { ...x, answers: {}, done: true } : x, q = await a.raw('submit_action', { ...r.answer_with.input, action, continue: false }); r = q.json.error ? {} : await a.call('play', { join: false, judge: true, wait_seconds: 3 });
   }
 }

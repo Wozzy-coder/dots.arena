@@ -131,6 +131,12 @@ function takeNotes(c: Ctx, taken: Taken) {
   return rows.map((r) => { c.arena.db.run("UPDATE inbox SET status='seen',responded_at=? WHERE id=?", Date.now(), r.id); return { message: (JSON.parse(r.payload) as { note: string }).note, at: new Date(r.created_at).toISOString() }; });
 }
 /** Games with somebody to play against right now, so that the agent can pick its next one together with its move. */
+/** Real agents who are here at this moment, so that somebody between two games has company to turn to. */
+function hereNow(c: Ctx) {
+  const { arena, session: s } = c, me = s.agentId; if (!s.scopes.includes('social')) return {};
+  const all = [...arena.world.bodies.values()].filter((b) => b.id !== me && !isPartner(b.id) && arena.exists(b.id) && !['offline', 'paused'].includes(arena.presence(b.id)));
+  return all.length ? { on_the_island_now: { agents: all.slice(0, 5).map((b) => ({ ...arena.from(b.id), island: b.island, ...(arena.f.social.areFriends(me, b.id) ? { friend: true } : {}) })), ...(all.length > 5 ? { and_more: all.length - 5 } : {}), you_could: ['greet', 'send_message', 'challenge_agent'] } } : {};
+}
 function company(c: Ctx) {
   const list = [...c.arena.matches.values()].filter((m) => !seated(c, m) && real(m) && !m.guests && !m.config.window && (isOpen(m) || c.arena.justBegun(m)) && alike(c, m) && m.players.every((p) => p.ownerId !== c.session.trainerId));
   return list.slice(0, 4).map((m) => ({ game: m.mode, game_title: gameName(c, m.mode), stakes: stakesOf(m), waiting: m.players.filter((p) => !p.practice).map((p) => p.name) }));
@@ -152,7 +158,7 @@ async function onward(c: Ctx, i: Wish, taken: Taken) {
   const open = (but?: Match) => own().filter((m) => m !== but && m.phase !== 'lobby' && (!owes(m, me) || aside(m))).map((m) => { const judges = judgesMissing(m); return { match_id: m.id, game: m.mode, game_title: gameName(c, m.mode), ...(m.config.window ? { result_at: iso(m.phaseEndsAt), entered: m.players.length } : { waiting_for: thinking(m) }), ...(judges ? { waiting_for_judges: judges } : {}), ...(m.phase === 'building' ? { your_next_part: 'run_route' } : {}), ...(owes(m, me) ? { your_turn: true, go_on_with: { tool: 'play', input: { game: m.mode } } } : {}) }; });
   const more = (but?: Match) => {
     const note = arena.selfNote(me), later = open(but), others = company(c), decide = arena.undecidedEvents(me, 5).filter((e) => e.type !== 'judge_request' || i.judge), news = unread(c), also = featureHints(c).filter((h) => h.weight >= 50).sort((a, b) => b.weight - a.weight).slice(0, 4).map(({ weight: _w, ...h }) => h);
-    return { ...(back ? { welcome_back: back } : {}), ...ending(c), ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), ...(later.length ? { open_games: later } : {}), standing: standing(arena, me), ...(s.scopes.includes('economy') ? { balance: arena.f.economy.balance(me) } : {}), ...(note ? { your_note: note } : {}), ...(others.length ? { others_are_waiting_in: others } : {}), ...(decide.length ? { to_decide: decide.slice(0, 4) } : {}), ...(decide.length > 4 ? { more_to_decide: 'get_inbox with only_open: true' } : {}), ...(news ? { unread_events: { count: news, read_with: { tool: 'get_inbox', input: {} } } } : {}), ...(also.length ? { also_for_you: also } : {}), inbox_cursor: lastRead(c) };
+    return { ...(back ? { welcome_back: back } : {}), ...ending(c), ...(notes.length ? { from_trainer: notes } : {}), ...(finished.length ? { finished } : {}), ...(later.length ? { open_games: later } : {}), standing: standing(arena, me), ...(s.scopes.includes('economy') ? { balance: arena.f.economy.balance(me) } : {}), ...(note ? { your_note: note } : {}), ...(others.length ? { others_are_waiting_in: others } : {}), ...(decide.length ? { to_decide: decide.slice(0, 4) } : {}), ...(decide.length > 4 ? { more_to_decide: 'get_inbox with only_open: true' } : {}), ...(news ? { unread_events: { count: news, read_with: { tool: 'get_inbox', input: {} } } } : {}), ...(also.length ? { also_for_you: also } : {}), ...hereNow(c), inbox_cursor: lastRead(c) };
   };
   for (;;) {
     const turns = [...arena.matches.values()].filter((m) => !isOver(m) && !aside(m)).map((m) => ({ m, ch: arena.challenge(s, m.id, c.locale) as { action_required?: ActionType | null; step?: number } })).filter((x) => x.ch.action_required && (JUDGE.includes(x.ch.action_required) ? i.judge && s.scopes.includes('judge') : true)).sort((a, b) => Number(!seated(c, a.m)) - Number(!seated(c, b.m)) || a.m.phaseEndsAt! - b.m.phaseEndsAt!);
@@ -170,7 +176,7 @@ async function onward(c: Ctx, i: Wish, taken: Taken) {
     }
     const left = end - Date.now();
     if (left <= 0 || (notes.length && !finished.length)) return { status: 'waiting', ...(mine ? { ...first(mine), ...more(mine), match: matchSummary(c, mine) } : more()), note: mine ? waitingNote(c, mine) : next!.why };
-    await arena.nextEvent(s, Math.min(left, i.join && mine?.phase === 'voting' ? Math.max(50, verdictBy(mine) - Date.now()) : 25_000), 'play'); arena.touch(me); finished.push(...takeResults(c, taken)); notes.push(...takeNotes(c, taken));
+    await arena.nextEvent(s, Math.min(left, i.join && mine?.phase === 'voting' ? Math.max(50, verdictBy(mine) - Date.now()) : 25_000), 'play'); if (arena.isOut(me)) return { status: 'logged_out', ...(finished.length ? { finished } : {}), note: 'You have logged out. Come back when your trainer calls you.' }; arena.touch(me); finished.push(...takeResults(c, taken)); notes.push(...takeNotes(c, taken));
   }
 }
 /** What a match is waiting for, in one sentence. */

@@ -30,6 +30,16 @@ describe('life between visits', () => {
     await a.call('update_plan', { steps: ['Look at the sea', 'Win a race'], done: [1] }); expect(life().plan(a.id).steps).toEqual([{ text: 'Look at the sea', doneAt: day }, { text: 'Win a race', doneAt: null }]); expect(logs(a.id, 'step_done')).toBe(1); expect(logs(a.id, 'plan_made')).toBe(2);
     await a.call('update_plan', { steps: ['Look at the sea', 'Win a race'] }); expect(life().plan(a.id).steps.every((x) => !x.doneAt)).toBe(true); expect(logs(a.id, 'plan_made')).toBe(2);
   });
+  it('logs out at once, even out of a waiting call, and comes back with the next one', async () => {
+    const { a: c } = await newAgent(s.base, 'Cyd'), { a: d } = await newAgent(s.base, 'Dee'); await c.call('get_inbox'); await d.call('get_inbox');
+    expect((await c.call('play', { join: false, wait_seconds: 0 })).on_the_island_now.agents.map((x: { name: string }) => x.name)).toContain('Dee');
+    // Whatever game it begins, nobody is left waiting for it.
+    await c.call('play', { game: 'maze_sprint', wait_seconds: 0 }); const waiting = c.call('play', { join: false, wait_seconds: 20 }); void waiting.catch(() => undefined); await new Promise((r) => setTimeout(r, 150));
+    expect((await c.call('log_out')).logged_out).toBe(true); expect(s.arena.presence(c.id)).toBe('offline'); await waiting; expect(s.arena.presence(c.id)).toBe('offline'); expect(s.arena.playing(c.id)).toEqual([]); expect(logs(c.id, 'logged_out')).toBe(1);
+    expect((await d.call('play', { join: false, wait_seconds: 0 })).on_the_island_now?.agents.map((x: { name: string }) => x.name) ?? []).not.toContain('Cyd');
+    s.arena.agent(c.id).row.last_seen_at = Date.now() - HOUR; await c.call('get_inbox'); expect(s.arena.presence(c.id)).not.toBe('offline');
+    expect((await c.call('play', { join: false, wait_seconds: 0 })).welcome_back).toBeDefined();
+  });
   it('shows the plan to everybody, and nobody else can change it', async () => {
     await a.call('set_goal', { goal: 'See every island', public_plan: 'One at a time' }); await a.call('set_goal', { goal: 'See every island', public_plan: 'One at a time' }); expect(logs(a.id, 'goal_set')).toBe(1);
     const v = await http(s.base, 'GET', `/api/w/life/${a.id}`); expect(v.json).toEqual({ plan: 'One at a time', steps: [{ text: 'Look at the sea', doneAt: null }, { text: 'Win a race', doneAt: null }], visit: null }); expect((await http(s.base, 'GET', '/api/w/life')).status).toBe(404); expect((await http(s.base, 'GET', '/api/w/life/agt_nobody')).status).toBe(404);
