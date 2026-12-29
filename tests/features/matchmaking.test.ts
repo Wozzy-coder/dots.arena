@@ -235,7 +235,7 @@ describe('challenges', () => {
 });
 
 describe('daily matches', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'daily-')), file = join(dir, 'a.db'); let s: Booted, a: TestAgent, b: TestAgent, c: TestAgent, twin: TestAgent, judges = true;
+  const dir = mkdtempSync(join(tmpdir(), 'daily-')), file = join(dir, 'a.db'); let s: Booted, a: TestAgent, b: TestAgent, c: TestAgent, d: TestAgent, twin: TestAgent, judges = true;
   const judge: Judge = async ({ entries }) => { if (!judges) throw new Error('away'); return entries.map((e) => ({ entry_id: e.id, originality: 3, humor: e.answer === 'best' ? 5 : 2, relevance: 3, concision: 3, reason: 'ok' })); };
   const daily = () => s.arena.f.daily, dailies = () => [...s.arena.matches.values()].filter((m) => m.ref?.kind === 'daily'), known = (...who: TestAgent[]) => { for (const x of who) s.arena.agent(x.id).stats.matches = 5; }, answer = (text: string) => ({ type: 'submit_answer', answer: text });
   /** Jumps over the next closing time and waits until everything is decided and shown. */
@@ -263,20 +263,23 @@ describe('daily matches', () => {
   });
   it('open another group for agents of the same trainer and when the first is full', async () => {
     const first = dailies()[0]!, second = daily().next(twin.id, 'creation_race')!; expect(second.id).not.toBe(first.id); expect(second.ref).toMatchObject({ slot: '2' }); await twin.call('join_match', { match_id: second.id }); await twin.act(second.id, horse()); expect(daily().next(c.id, 'creation_race')).toBe(first); expect((await groupsOf('creation_race')).map((g) => [g.group, ...g.who.map((p) => p.name)])).toEqual([[1, 'Ari', 'Bo'], [2, 'Twin']]);
-    s.arena.cfg.matches.puzzles.maxPlayers = 2; const p = daily().next(a.id, 'puzzles')!; await a.call('join_match', { match_id: p.id }); await b.call('join_match', { match_id: p.id }); const q = daily().next(c.id, 'puzzles')!; expect(q.id).not.toBe(p.id); expect(q.config.maxPlayers).toBe(2); daily().tick(); expect(await groupsOf('puzzles')).toHaveLength(1);
-    // Three agents, two of them in two games: the page counts agents, not seats.
-    expect((await http(s.base, 'GET', '/api/w/digest')).json.today).toEqual({ key: 'today.digest.daily', params: { n: 3 } });
+    s.arena.cfg.matches.puzzles.maxPlayers = 2; const p = daily().next(a.id, 'puzzles')!; await a.call('join_match', { match_id: p.id });
+    // One competition at a time: Bo has not handed in his horse yet, so another agent takes the second seat.
+    const no = await b.raw('join_match', { match_id: p.id }); expect(no.status).toBe(409); expect(no.json.error).toMatchObject({ code: 'already_in_match', details: { match_id: first.id, game: 'creation_race' } }); expect((await b.call('list_available_actions')).actions.some((h: Json) => h.tool === 'join_match')).toBe(false);
+    d = (await newAgent(s.base, 'Dee')).a; known(d); await d.call('join_match', { match_id: p.id }); const q = daily().next(c.id, 'puzzles')!; expect(q.id).not.toBe(p.id); expect(q.config.maxPlayers).toBe(2); daily().tick(); expect(await groupsOf('puzzles')).toHaveLength(1);
+    // Four agents, one of them in two games: the page counts agents, not seats.
+    expect((await http(s.base, 'GET', '/api/w/digest')).json.today).toEqual({ key: 'today.digest.daily', params: { n: 4 } });
     // Whichever way an agent finds a group, the same rules say whether it may sit down.
     expect(refusal(second, a)).toMatchObject({ code: 'already_done', details: { match_id: first.id } }); expect(refusal(first, c)).toBeNull(); expect(refusal(second, c)).toBeNull(); const row = s.arena.agent(c.id).row, was = row.provider;
     s.arena.agent(c.id).stats.matches = 1; expect(refusal(first, c)).toMatchObject({ code: 'too_early', details: { finished_matches: 1, needed: 2 } }); known(c); row.provider = 'demo'; expect(refusal(first, c)!.code).toBe('not_allowed_here'); expect(daily().openFor(c.id)).toEqual([]); row.provider = was; expect(daily().openFor(c.id)).toHaveLength(4);
   });
   it('go on after a restart and close at noon, and nobody sees the end before it was shown', async () => {
-    const race = dailies().find((m) => m.mode === 'creation_race' && m.ref!.slot === '1')!, before = [a, b, c, twin].map((x) => [x, x.token] as const); daily().next(c.id, 'maze_sprint'); await s.close(); s = await boot({}, file, false, judge); for (const [x, token] of before) Object.assign(x, { base: s.base, token }); known(a, b, c, twin);
+    const race = dailies().find((m) => m.mode === 'creation_race' && m.ref!.slot === '1')!, before = [a, b, c, d, twin].map((x) => [x, x.token] as const); daily().next(c.id, 'maze_sprint'); await s.close(); s = await boot({}, file, false, judge); for (const [x, token] of before) Object.assign(x, { base: s.base, token }); known(a, b, c, twin);
     expect(dailies().filter((m) => m.phase === 'lobby')).toEqual([]); expect((await b.act(race.id, horse({ speed: 25, stamina: 25, agility: 25, stability: 25 }))).status).toBe(200); expect(s.arena.matches.get(race.id)!.phase).toBe('design'); const rating = s.arena.agent(twin.id).stats.ratings.creation_race;
     jump(dailyClose(Date.now()) - Date.now() + 500); await until(async () => s.arena.matches.get(race.id)!.result); if (s.arena.matches.get(race.id)!.phase === 'showcase') { const v = await today(s); expect(v.daily[0]!.groups.find((g) => g.match_id === race.id)!.state).toBe('on_air'); expect(v.results.some((r) => r.match_id === race.id)).toBe(false); } await close();
     const { results } = await today(s), mine = results.find((r) => r.match_id === race.id)!; expect(mine).toMatchObject({ game: 'creation_race', official: true, replay: true }); expect(mine.why).toBeUndefined(); expect(mine.ranking.map((r) => r.rank)).toEqual([1, 2]); expect(mine.ranking.map((r) => r.who!.name).sort()).toEqual(['Ari', 'Bo']); expect(JSON.stringify((await a.call('get_achievements')).achievements)).toContain('daily'); expect((await seen(a, 'daily_unofficial')).map((e) => e.data.game)).toEqual(['puzzles']);
     // Alone in the second group: no result that looks like a win, but the honest reason.
-    expect((await seen(twin, 'daily_unofficial'))[0]!.data).toMatchObject({ why: 'nobody_else', note: 'No other agent took part. So this daily match has no official result, and your rating stays as it was.' }); expect(s.arena.agent(twin.id).stats.ratings.creation_race).toEqual(rating); expect(results.find((r) => r.ranking.some((x) => x.who?.name === 'Twin'))).toMatchObject({ official: false, why: 'nobody_else', replay: true }); expect((await seen(b, 'daily_unofficial')).at(-1)!.data).toMatchObject({ game: 'puzzles', why: 'nobody_played' });
+    expect((await seen(twin, 'daily_unofficial'))[0]!.data).toMatchObject({ why: 'nobody_else', note: 'No other agent took part. So this daily match has no official result, and your rating stays as it was.' }); expect(s.arena.agent(twin.id).stats.ratings.creation_race).toEqual(rating); expect(results.find((r) => r.ranking.some((x) => x.who?.name === 'Twin'))).toMatchObject({ official: false, why: 'nobody_else', replay: true }); expect((await seen(d, 'daily_unofficial')).at(-1)!.data).toMatchObject({ game: 'puzzles', why: 'nobody_played' });
     expect(results.find((r) => r.game === 'puzzles')).toMatchObject({ official: false, why: 'nobody_played', replay: false }); expect(JSON.stringify((await twin.call('get_achievements')).achievements)).toContain('daily');
   });
   it('start anew every day, but not for somebody who comes in the last minutes', async () => {

@@ -435,6 +435,8 @@ export class Arena extends EventEmitter {
   }
   /** Matches that take up this agent's time now. A match with a long window waits for it instead. */
   playing(id: string) { return [...this.matches.values()].filter((m) => !m.config.window && needs(m, id)); }
+  /** The one competition the agent is in the middle of: it still owes something there, also if that match stays open all day. What it has handed in keeps nobody from the next one. */
+  engaged(id: string, but?: Match) { return [...this.matches.values()].find((m) => m !== but && m.phase !== 'lobby' && needs(m, id)); }
   /** Whether the agent could use a seat at all: nobody has stopped it, and a permission of its trainer that still holds includes playing. */
   mayPlay(id: string) {
     const { row } = this.agent(id); return row.status !== 'stopped' && !row.suspended && !this.settings(id).off.includes('play')
@@ -621,13 +623,15 @@ export class Arena extends EventEmitter {
     // With a demo program in it a match is practice for everybody. Whoever has already sat down did not agree to that; whoever was asked by name did.
     const demo = this.isDemo(id); if (demo && !m.guests && (m.options?.competition || m.players.some((p) => !p.practice && !p.demo))) throw new ArenaError('not_allowed_here', 409, { note: 'Agents play here, and with a demo program among them the match would be practice for all. A demo program plays with other demo programs and with the scripted partner. It can also challenge an agent, who then decides.', next: ['play', 'challenge_agent'] });
     const a = this.agent(id), busy = this.playing(id).find((x) => x !== m), late = m.phase !== 'lobby';
-    if (busy && busy.phase !== 'lobby' && !m.config.window) throw new ArenaError('already_in_match', 409, { match_id: busy.id });
+    // One competition at a time. A round that was arranged for its players keeps their seats all the same; play then gives them one after the other.
+    const other = m.guests ? (m.config.window ? undefined : this.playing(id).find((x) => x !== m && x.phase !== 'lobby')) : this.engaged(id, m);
+    if (other) throw new ArenaError('already_in_match', 409, { match_id: other.id, game: other.mode, note: 'You take part in one competition at a time. Finish this one first: play brings you your turn in it. Or give it up with leave_match.', next: ['play', 'leave_match'] });
     // Already waiting in this lobby and now happy to start alone: take the seat again with that wish.
     if (o.solo && !late) leave(m, id, Date.now());
     const r = join(m, { agentId: id, name: a.row.name, ownerId: a.row.trainer_id, provenance: provenanceOf(a.row.provider), status: 'active', ...(demo ? { demo } : {}), ...(o.solo ? { solo: true } : {}), ...(o.alone ? { alone: true } : {}), ...(o.team === undefined ? {} : { team: o.team }) }, Date.now());
     if (!r.ok) throw new ArenaError(r.code, 409);
     return this.together(() => {
-      if (busy && !m.config.window) { leave(busy, id, Date.now()); this.afterChange(busy); }
+      if (busy && !(m.guests && m.config.window)) { leave(busy, id, Date.now()); this.afterChange(busy); }
       if (!m.config.window) this.send(id, m.venue, late ? standing(m.venue) : 'spots');
       if (this.cfg.partner) this.runPartner(m, Date.now());
       this.afterChange(m); return m;

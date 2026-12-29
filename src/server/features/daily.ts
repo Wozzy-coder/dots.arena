@@ -73,7 +73,7 @@ export class Daily extends Feature {
   }
 
   override hints(c: Ctx): Hint[] {
-    const w = (k: string, p: Record<string, string | number>) => translate(c.locale, `why.${k}`, p), left = this.openFor(c.session.agentId).slice(0, 2);
+    const w = (k: string, p: Record<string, string | number>) => translate(c.locale, `why.${k}`, p), left = this.arena.engaged(c.session.agentId) ? [] : this.openFor(c.session.agentId).slice(0, 2);
     return left.map(({ game, m, closesAt }) => { const name = translate(c.locale, `mode.${game}`), until = iso(closesAt)!, n = m?.players.length ?? 0; return n ? { tool: 'join_match', why: w('dailyWith', { game: name, n }), input: { match_id: m!.id }, until, weight: 45 } : { tool: 'play', why: w('daily', { game: name }), input: { game, stakes: 'ranked' }, until, weight: 30 }; });
   }
 

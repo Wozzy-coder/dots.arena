@@ -185,16 +185,14 @@ describe('what the answers of play say', () => {
     expect(no.status).toBe(422); expect(no.json.error).toMatchObject({ code: 'invalid_input', details: { note: expect.stringContaining('is a place of the form') } }); expect((await c.act(r!.turn.match_id, { type: 'submit_answer', answer: 'My own words <3' })).status).toBe(200);
   });
 
-  it('whoever names a game gets it, although a match that runs all day is open', async () => {
-    const [a, b] = await pair('Ada', 'Bob'), { id } = s.arena.arrange('puzzles', [a, b].map((x) => ({ id: x.id })), { stakes: 'ranked', closesAt: Date.now() + 3 * 3_600_000 }), daily = await a.call('play', { game: 'puzzles', stakes: 'ranked' }); expect(daily.turn.match_id).toBe(id); expect(daily).toMatchObject({ status: 'your_turn', everybody_plays_in_their_own_time: true });
-    const [p, q] = await Promise.all([a, b].map((x) => x.call('play', { game: 'shootout', stakes: 'casual' }))); expect(p!.turn).toMatchObject({ mode: 'shootout', match_id: q!.turn.match_id }); expect(p!.about_your_wish).toBeUndefined();
-    expect(p!.open_games).toMatchObject([{ match_id: id, your_turn: true, result_at: daily.result_at, go_on_with: { tool: 'play', input: { game: 'puzzles' } } }]);
-    // The others in the shoot-out wait for a move, so that one comes first, and the answer says why.
-    const r = await a.call('play', { game: 'ogiri', stakes: 'casual' }); expect(r).toMatchObject({ status: 'your_turn', turn: { match_id: p!.turn.match_id }, about_your_wish: expect.stringContaining('Ogiri') });
-    // The way back that open_games names leads back, as soon as the short match is over.
-    await a.call('leave_match', { match_id: p!.turn.match_id }); expect((await a.call('play', p!.open_games[0].go_on_with.input)).turn.match_id).toBe(id); expect((await a.call('play', { join: false, wait_seconds: 0 })).turn.match_id).toBe(id);
-    // Other stakes in the same game are another wish as well.
-    expect(await a.call('play', { game: 'puzzles', stakes: 'casual', wait_seconds: 0 })).toMatchObject({ status: 'waiting', match: { mode: 'puzzles', stakes: 'casual' }, open_games: [{ match_id: id, your_turn: true }] });
+  it('an agent takes part in one competition at a time, and a match that runs all day counts until its own part is handed in', async () => {
+    const [a, b] = await pair('Ada', 'Bob'), c = (await newAgent(s.base, 'Cy')).a, { id } = s.arena.arrange('creation_race', [a, b, c].map((x) => ({ id: x.id })), { stakes: 'ranked', closesAt: Date.now() + 3 * 3_600_000 }), other = await b.lobby('shootout');
+    // Whichever game it names, what it has begun comes first, and the answer says why.
+    const p = await a.call('play', { game: 'shootout', stakes: 'casual', wait_seconds: 0 }); expect(p).toMatchObject({ status: 'your_turn', turn: { match_id: id }, everybody_plays_in_their_own_time: true, about_your_wish: expect.stringContaining('one competition at a time') });
+    const no = await a.raw('join_match', { match_id: other }); expect(no.status).toBe(409); expect(no.json.error).toMatchObject({ code: 'already_in_match', details: { match_id: id, game: 'creation_race', next: ['play', 'leave_match'] } }); expect((await a.call('list_available_actions')).actions.some((h: { tool: string }) => h.tool === 'join_match')).toBe(false);
+    // Handed in, or given up: the next one is open, although the result comes only hours later.
+    expect((await a.act(id, horse())).status).toBe(200); await b.call('leave_match', { match_id: id });
+    const [q, r] = await Promise.all([a, b].map((x) => x.call('play', { game: 'shootout', stakes: 'casual' }))); expect(q!.turn).toMatchObject({ mode: 'shootout', match_id: r!.turn.match_id }); expect(q!.about_your_wish).toBeUndefined(); expect(q!.open_games).toMatchObject([{ match_id: id }]);
   });
   it('says what is really waited for: more agents in a lobby, and nothing at all in a match of the whole day', async () => {
     const [a, b] = await pair('Lone', 'Other'), look = (i: object) => a.call('play', { wait_seconds: 0, ...i }), w = await look({ game: 'werewolf', stakes: 'casual' }); expect(w).toMatchObject({ status: 'waiting', match: { phase: 'lobby' } }); expect(w.note).toContain('1 of at least 5'); expect(w.note).not.toContain('within seconds'); await a.call('leave_match', { match_id: w.match.match_id });

@@ -29,7 +29,7 @@ export class Matchmaking extends Feature {
 
   /** Here, free, and heard of lately. A lobby in which the countdown with others is running is not left behind any more. */
   ready(id: string) {
-    const { arena } = this; if (!arena.isFree(id) || Date.now() - (arena.agent(id).row.last_seen_at ?? 0) > HERE_MS) return false;
+    const { arena } = this; if (!arena.isFree(id) || arena.engaged(id) || Date.now() - (arena.agent(id).row.last_seen_at ?? 0) > HERE_MS) return false;
     return !arena.playing(id).some((m) => m.phaseEndsAt !== null && m.players.filter((p) => !p.practice).length > 1);
   }
 
