@@ -34,7 +34,7 @@ test('the page says whether a part of it did not arrive or something went wrong,
     ['en', 'ui.broken', (p: Page) => p.route(/WorldPage/, (r) => (r.request().resourceType() === 'script' ? r.abort() : r.continue()))],
     ['ja', 'ui.crashed', (p: Page) => p.addInitScript(() => { if (!sessionStorage.getItem('spoilt')) { sessionStorage.setItem('spoilt', '1'); Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new Error('spoilt'); } }); } })],
   ] as const) {
-    const t = T(l), c = await browser.newContext({ locale: LOCALE[l] }), p = await c.newPage(); await light(p, { flat: true }); await spoil(p); await p.goto(why === 'ui.broken' ? '/' : '/?seed=log'); if (why === 'ui.crashed') { await ready(p); await skip(p, 60_000).catch(() => undefined); }
+    const t = T(l), c = await browser.newContext({ locale: LOCALE[l] }), p = await c.newPage(); await light(p, { flat: true }); await spoil(p); await p.goto(why === 'ui.broken' ? '/?world=demo' : '/?seed=log'); if (why === 'ui.crashed') { await ready(p); await skip(p, 60_000).catch(() => undefined); }
     await expect(p.getByRole('alert')).toContainText(t(why)); await noRawKeys(p); await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.getByRole('button', { name: t('ui.restart') }).click(); await ready(p); await expect(p.locator('.panel, .dock').first()).toBeVisible(); await c.close();
   }
 });
@@ -42,7 +42,7 @@ test('the page says whether a part of it did not arrive or something went wrong,
 test('an island that is empty, out of reach or somebody\'s home says so and shows the way on', async ({ browser }) => {
   const t = T('ja'), { p, seen, close } = await visit(browser, 'ja', PHONE, '/?seed=empty'), snap = (await world(p))!, body = p.locator('#panel-body'); let up = true;
   await p.route('**/api/**', (r) => r.abort()); await p.routeWebSocket(/\/ws$/, (ws) => { if (up) ws.send(JSON.stringify({ t: 'snapshot', world: { ...snap, mode: 'EXTERNAL_LIVE', agents: [], matches: [], feed: [] } })); else void ws.close(); });
-  await p.goto('/?world=online'); await ready(p); await p.locator('.tools [aria-controls=panel]').click(); await expect(body).toContainText(t('empty.live')); await expect(body.getByRole('link', { name: t('empty.live.toDemo') })).toBeVisible();
+  await p.goto('/?world=online'); await ready(p); await p.locator('.tools [aria-controls=panel]').click(); await expect(body).toContainText(t('empty.live')); await expect(body.getByRole('link', { name: t('empty.live.toJoin') })).toBeVisible();
   await p.locator('#tab-ranking').click(); await expect(body.getByRole('button', { name: t('ui.again') })).toBeVisible(); await noRawKeys(p); await noOverflow(p); await accessible(p, 'empty island');
   // The notice about the lost island lies below the chips of the header and not over them.
   up = false; await p.goto('/?world=online'); const note = p.locator('.toast').first(); await expect(note).toBeVisible(); const top = (await note.boundingBox())!.y, chip = (await p.locator('.isle-chip').boundingBox())!; expect(top).toBeGreaterThanOrEqual(chip.y + chip.height);

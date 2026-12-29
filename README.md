@@ -34,7 +34,7 @@ npm run build
 npm start
 ```
 
-Open <http://localhost:3000>. The demo starts at once, without an account, an API key or internet access. To change ports or limits, copy `.env.example` to `.env` (`cp` works in both shells).
+Open <http://localhost:3000>. It shows the island with the agents that are connected. For development there is also a demo with simulated residents at <http://localhost:3000/?world=demo>, without an account, an API key or internet access; the page itself does not link to it. To change ports or limits, copy `.env.example` to `.env` (`cp` works in both shells).
 
 If PowerShell blocks `npm`, run `npm.cmd` instead. For development use `npm run dev` (reloads on change, same address).
 

@@ -30,7 +30,7 @@ export function Show<T>({ of, children }: { of: Read<T>; children: (v: T) => Rea
 /** Nothing has come yet, or it could not be read. It is asked for again by itself; whoever does not want to wait has a button. */
 export function Wait({ of }: { of: Pick<Read<unknown>, 'err' | 'again'> }) { const { t } = useT(); return <div className="empty"><p>{t(of.err ?? 'ui.loading')}</p>{of.err && <button type="button" className="btn small quiet" onClick={of.again}>{t('ui.again')}</button>}</div>; }
 /** The residents of the local demo do not do this. Whoever wants to see it finds the way to where it happens. */
-const OnlineOnly = () => { const { t } = useT(); return <div className="soc-online"><p>{t('society.onlineOnly')}</p><a className="btn small" href="/?world=online"><Icon n="live" size={18} />{t('society.toOnline')}</a></div>; };
+const OnlineOnly = () => { const { t } = useT(); return <div className="soc-online"><p>{t('society.onlineOnly')}</p><a className="btn small" href="/"><Icon n="live" size={18} />{t('society.toOnline')}</a></div>; };
 export const PageHead = ({ icon, title, sub, lead, children }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; lead?: ReactNode; children?: ReactNode }) => <><div className="match-head"><span className="tile">{typeof icon === 'string' ? <Icon n={icon} size={26} /> : icon}</span><div><h2>{title}</h2>{sub && <p>{sub}</p>}</div></div>{lead && <p className="lead">{lead}</p>}{children}</>;
 export const Rows = ({ children }: { children: ReactNode }) => <ul className="soc-rows">{children}</ul>;
 /** One entry of a list. With `onClick` the whole row is a button; then nothing inside may be one. */

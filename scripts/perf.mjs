@@ -16,7 +16,7 @@ try {
   for (const [device, quality, o] of [['phone', 'low', phone], ['phone', 'medium', phone], ['tablet', 'medium', tablet], ['desktop', 'high', desk]]) {
     const context = await browser.newContext(o), p = await context.newPage(); await p.addInitScript((q) => localStorage.setItem('dots-arena:settings', JSON.stringify({ quality: q, auto: false })), quality);
     if (slow > 1) await (await context.newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: slow });
-    let t = Date.now(); await p.goto(base); await p.waitForFunction(() => window.__arena?.stats()?.fps > 0);
+    let t = Date.now(); await p.goto(`${base}/?world=demo`); await p.waitForFunction(() => window.__arena?.stats()?.fps > 0);
     gpu ||= await p.evaluate(() => { const g = document.querySelector('.scene-canvas').getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : '?'; });
     for (const island of ISLANDS) {
       if (island !== 'central') { t = Date.now(); await p.evaluate((x) => window.__arena.visit(x), island); await p.waitForFunction((x) => window.__arena.stats()?.island === x, island, { polling: 30 }); }

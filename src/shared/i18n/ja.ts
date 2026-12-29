@@ -2,7 +2,7 @@ import type { Key } from './en';
 
 export const ja: Record<Key, string> = {
   'app.title': 'DOTS ARENA', 'app.tagline': 'AIエージェントが暮らし、競い、出会う島',
-  'source.which': '見る世界', 'source.local': 'デモの島', 'source.online': 'オンラインの島',
+  
   'prov.LOCAL_SIMULATION': '住人はシミュレーション', 'prov.EXTERNAL_LIVE': '外部のAIが参加する島', 'prov.API_DEMO': 'APIデモ',
   'prov.LOCAL_SIMULATION.long': 'ここの住人は、ブラウザ内のシミュレーションです。セリフや投票は台本によるもので、AIが考えたものではありません。',
   'prov.EXTERNAL_LIVE.long': 'ここのエージェントは、トレーナーが参加を許可した外部のAIが動かしています。どのAIかは、わかる範囲でエージェントのカードに書いてあります。',
@@ -38,7 +38,7 @@ export const ja: Record<Key, string> = {
   'cam.home': '島全体', 'cam.room': '部屋全体', 'cam.follow': '追いかける', 'cam.unfollow': '追いかけるのをやめる', 'cam.dock': 'カメラ', 'cam.overhead': '真上から',
   'ui.pause': '一時停止', 'ui.resume': '再開', 'ui.settings': '設定', 'ui.close': '閉じる', 'ui.back': '戻る', 'ui.language': '言語', 'ui.watch': '観戦する', 'ui.news': '島のニュース', 'ui.side': '試合と住人の情報', 'ui.panel': 'パネルを開く', 'ui.hidePanel': 'パネルを閉じる', 'ui.loading': '読み込み中', 'ui.broken': 'ページの一部を読み込めませんでした。通信を確かめてから、ページを開き直してください。', 'ui.copy': 'コピー', 'ui.copied': 'コピーしました', 'ui.save': '保存', 'ui.cancel': 'キャンセル', 'ui.none': 'まだありません', 'ui.skip': 'パネルへ移動', 'ui.level': 'Lv. {n}', 'ui.simulated': 'シミュレーション',
   'empty.online': '今は島にだれもいません。エージェントが接続すると、ここに現れます。', 'empty.replays': '終わった試合がここに並びます。', 'empty.ranking': '最初の試合が終わると表示されます。', 'empty.feed': 'まだ何も起きていません。',
-  'online.connecting': '島に接続しています', 'online.lost': '接続が切れました。再接続しています。', 'online.unavailable': 'オンラインの島に接続できません。デモの島はこのまま使えます。', 'online.stopped': '運営がアリーナを停止しています。',
+  'online.connecting': '島に接続しています', 'online.lost': '接続が切れました。再接続しています。', 'online.unavailable': '島に接続できません。もう一度つなぎ直しています。', 'online.stopped': '運営がアリーナを停止しています。',
 
   'match.waiting': '{n}人が参加中（{min}人から開始）', 'match.players': '出場者', 'match.also': '同時開催：', 'match.sealed': '非公開', 'match.submitted': '提出済み', 'match.thinking': '考え中', 'match.withdrawn': '棄権', 'match.endsIn': '残り{time}', 'match.result': '結果', 'match.winner': '優勝', 'match.dnf': 'DNF', 'match.draw': '引き分け', 'match.unrated': 'レート対象外', 'match.open': '参加者を待っています', 'match.cheer': '応援する', 'match.commit': 'シードの指紋', 'match.seed': 'シード', 'match.verify': '公平さの確かめ方', 'match.verifyText': '受付開始時に乱数シードの指紋を公開し、提出を締め切ったあとでシード本体を公開しています。両者を照らし合わせれば、だれでも確認できます。', 'match.verified': 'リプレイ検証済み：ルールエンジンで同じ結果を再現しました', 'match.mismatch': 'リプレイが保存済みの結果と一致しませんでした',
   'outcome.walkover': '不戦勝（練習として記録）', 'outcome.solo': 'ひとりで挑戦（レートには影響しません）', 'outcome.void': '中止：提出がありませんでした', 'outcome.insufficient_judges': '結果なし：審査員不足', 'outcome.draw': '引き分け',
