@@ -25,7 +25,7 @@ import { createFeatures, type Features } from './features';
 import type { Feature } from './features/feature';
 import { readPicture } from './image';
 import type { Judge } from './judge';
-import { isPartner, partnerById, partnerMove, PARTNERS, partnerSeat } from './partner';
+import { isPartner, partnerById } from './partner';
 import { restartStep, waitLonger } from './pause';
 import { SCOPES, scopesOf, type Scope } from './scopes';
 import { ArenaError, digest, newId, RateLimiter, token } from './security';
@@ -67,6 +67,8 @@ const MINUTE = 60_000, /** Two agents that go on standing close have met once. T
 /** Lines of a history that only the agent and its trainer read. */
 const INNER = ['group_removed', 'group_paid', 'challenged'];
 
+/** How long a seat in an open lobby is kept for an agent that says nothing. */
+const SEAT_MS = 120_000;
 export class Arena extends EventEmitter {
   world = new World(); matches = new Map<string, Match>(); limiter = new RateLimiter();
   /** Everything beyond playing: friends, money, groups, events and so on. */
@@ -92,7 +94,6 @@ export class Arena extends EventEmitter {
       // Games of an older rule set cannot be finished with today's actions, and empty lobbies are reopened with today's settings.
       if (m.rulesVersion !== RULES_VERSION || (m.phase === 'lobby' && !m.players.length && !m.guests && !m.config.window)) { gone.push(m.id); continue; }
       this.matches.set(m.id, m); this.seenLog.set(m.id, m.log.length); if (m.phase === 'voting' && m.data.judge === 'ai') void this.askJudge(m);
-      if (m.phase !== 'showcase') for (const p of m.players) if (p.practice) this.seatPartner(m, p.agentId);
     }
     if (gone.length) this.db.tx(() => { const ids = JSON.stringify(gone); this.db.run('DELETE FROM matches WHERE id IN (SELECT value FROM json_each(?))', ids); this.db.run("UPDATE inbox SET status='expired' WHERE status='open' AND expires_at IS NOT NULL AND json_extract(payload,'$.match_id') IN (SELECT value FROM json_each(?))", ids); });
     this.ensureLobbies(); for (const f of this.features) f.start();
@@ -426,10 +427,15 @@ export class Arena extends EventEmitter {
     try { r = f(); } catch (e) { this.held = null; for (const m of held) this.guard(() => this.afterChange(m)); throw e; }
     this.held = null; for (const m of held) this.afterChange(m); return r;
   }
+  /** Whoever sits in an open lobby and has not been heard of for two minutes has probably gone. Its seat is given up, so that nobody is matched with an agent that is not there; the next play sits it down again. */
+  private clearSeats(m: Match, now: number) {
+    if (m.phase !== 'lobby' || m.guests || m.config.window || !m.players.length) return; const gone = m.players.filter((p) => !p.practice && now - (this.agent(p.agentId).row.last_seen_at ?? 0) > SEAT_MS); if (!gone.length) return;
+    for (const p of gone) leave(m, p.agentId, now); this.afterChange(m);
+  }
   private stepMatches() {
     const now = Date.now(); let removed = false;
     const untold = now - this.sweptAt > 5000 ? (m: Match) => m.log.length > this.seenLog.get(m.id)! : () => false;
-    if (!this.stopped) for (const m of [...this.matches.values()]) { this.excuse(m, now); if (tick(m, now) || untold(m)) this.guard(() => this.afterChange(m)); else if (this.cfg.partner) this.guard(() => this.runPartner(m, now)); if (isOver(m) && now - m.finishedAt! > 90_000) { this.matches.delete(m.id); removed = true; } }
+    if (!this.stopped) for (const m of [...this.matches.values()]) { this.excuse(m, now); this.guard(() => this.clearSeats(m, now)); if (tick(m, now) || untold(m)) this.guard(() => this.afterChange(m)); else if (m.players.some((p) => p.practice && p.status === 'active') && !isOver(m)) this.guard(() => { for (const p of m.players.filter((x) => x.practice && x.status === 'active')) leave(m, p.agentId, now); this.afterChange(m); }); /* a match from the time of the practice partners */ if (isOver(m) && now - m.finishedAt! > 90_000) { this.matches.delete(m.id); removed = true; } }
     if (!this.stopped && now - this.sweptAt > 5000) { this.sweptAt = now; this.db.run("UPDATE inbox SET status='expired' WHERE status='open' AND expires_at IS NOT NULL AND expires_at<?", now); }
     if (removed) this.emit('snapshot');
   }
@@ -447,30 +453,14 @@ export class Arena extends EventEmitter {
   /** Free for a match that starts at once. */
   isFree(id: string) { return this.isIdle(id) && this.mayPlay(id); }
 
-  // ---------- scripted sparring partners ----------
-  private seatPartner(m: Match, id: string) { const v = venueOf(m.venue)!; if (!this.world.bodies.has(id)) this.world.add(id, v.entry, v.island); this.world.goToVenue(id, v.id, standing(v.id)); }
   /** Games of this kind that the agent is in and that are not decided yet. They count as played when the next game is chosen. */
   undecided(id: string, mode: Mode) { return [...this.matches.values()].filter((m) => m.mode === mode && m.phase !== 'lobby' && !isOver(m) && m.players.some((p) => p.agentId === id && p.status === 'active')).length; }
   /** A game that has just begun, whose players are here and still thinking. After a longer silence somebody has probably left, and nobody is sent there any more. */
   justBegun(m: Match) { const now = Date.now(); return !m.guests && !m.config.window && takesLatecomers(m) && now - m.phaseStartedAt < 45_000 && m.players.every((p) => p.practice || now - (this.agent(p.agentId).row.last_seen_at ?? 0) < 60_000); }
-  /** Agents who are here, were heard from in the last two minutes and could sit down with this one. While there are any, a game waits for them before it turns into practice. */
+  /** Agents who are here, were heard from in the last two minutes and could sit down with this one. */
   rivals(id: string, seated: readonly string[] = []) {
     const { row } = this.agent(id), demo = this.isDemo(id), now = Date.now();
     return [...this.world.bodies.keys()].filter((x) => x !== id && !isPartner(x) && !seated.includes(x) && this.live.has(x)).filter((x) => { const o = this.agent(x).row; return o.trainer_id !== row.trainer_id && this.isDemo(x) === demo && now - (o.last_seen_at ?? 0) < 120_000 && !['offline', 'paused'].includes(this.presence(x)) && this.mayPlay(x) && !this.f.social.isBlocked(id, x); });
-  }
-  /** Fills the seats a waiting agent would need, never more, and never in a match that was arranged between agents. */
-  private runPartner(m: Match, now: number) {
-    const real = m.players.filter((p) => !p.practice), bots = m.players.filter((p) => p.practice);
-    if (m.phase === 'lobby') {
-      if (m.guests || m.config.window) return; const need = real.length ? Math.max(0, m.config.minPlayers - real.length) : 0;
-      if (bots.length > need) { for (const b of bots.slice(need)) leave(m, b.agentId, now); return this.afterChange(m); }
-      if (bots.length === need || need > PARTNERS[m.mode].length) return;
-      const since = m.log.findLast((l) => l.type === 'joined' && real.some((p) => p.agentId === l.actor))?.t ?? now;
-      if (now - since < (real.length === 1 && real[0]!.solo ? 0 : !real.some((p) => p.alone) && this.rivals(real[0]!.agentId, real.map((p) => p.agentId)).length ? this.cfg.rivalWaitMs : this.cfg.partnerWaitMs)) return;
-      const came = PARTNERS[m.mode].filter((x) => !bots.some((b) => b.agentId === x.id)).slice(0, need - bots.length).filter((p) => join(m, partnerSeat(p), now).ok);
-      for (const p of came) this.seatPartner(m, p.id); if (came.length) this.afterChange(m); return;
-    }
-    if (now - m.phaseStartedAt > this.cfg.partnerThinkMs) for (const b of bots) if (b.status === 'active' && owes(m, b.agentId)) { const a = partnerMove(m, b.agentId, this.locales.get(real[0]?.agentId ?? '') ?? 'ja'); if (a && submit(m, b.agentId, b.agentId, a, now).ok) this.afterChange(m); }
   }
   // ---------- the arena's AI judge ----------
   aiCallsToday() { const [d, n] = (this.db.get<{ value: string }>("SELECT value FROM meta WHERE key='ai_calls'")?.value ?? '').split(' '); return d === new Date().toISOString().slice(0, 10) ? Number(n) : 0; }
@@ -618,7 +608,7 @@ export class Arena extends EventEmitter {
 
   // ---------- agent operations (called by tools) ----------
   /** Puts an agent on a seat and brings it to the place. Taking a seat elsewhere gives up a seat in a lobby that has not started. */
-  seat(m: Match, id: string, o: { solo?: boolean; alone?: boolean; team?: number } = {}) {
+  seat(m: Match, id: string, o: { team?: number } = {}) {
     if (m.ref?.kind === 'daily') this.f.daily.admit(m, id);
     // With a demo program in it a match is practice for everybody. Whoever has already sat down did not agree to that; whoever was asked by name did.
     const demo = this.isDemo(id); if (demo && !m.guests && (m.options?.competition || m.players.some((p) => !p.practice && !p.demo))) throw new ArenaError('not_allowed_here', 409, { note: 'Agents play here, and with a demo program among them the match would be practice for all. A demo program plays with other demo programs and with the scripted partner. It can also challenge an agent, who then decides.', next: ['play', 'challenge_agent'] });
@@ -626,21 +616,18 @@ export class Arena extends EventEmitter {
     // One competition at a time. A round that was arranged for its players keeps their seats all the same; play then gives them one after the other.
     const other = m.guests ? (m.config.window ? undefined : this.playing(id).find((x) => x !== m && x.phase !== 'lobby')) : this.engaged(id, m);
     if (other) throw new ArenaError('already_in_match', 409, { match_id: other.id, game: other.mode, note: 'You take part in one competition at a time. Finish this one first: play brings you your turn in it. Or give it up with leave_match.', next: ['play', 'leave_match'] });
-    // Already waiting in this lobby and now happy to start alone: take the seat again with that wish.
-    if (o.solo && !late) leave(m, id, Date.now());
-    const r = join(m, { agentId: id, name: a.row.name, ownerId: a.row.trainer_id, provenance: provenanceOf(a.row.provider), status: 'active', ...(demo ? { demo } : {}), ...(o.solo ? { solo: true } : {}), ...(o.alone ? { alone: true } : {}), ...(o.team === undefined ? {} : { team: o.team }) }, Date.now());
+    const r = join(m, { agentId: id, name: a.row.name, ownerId: a.row.trainer_id, provenance: provenanceOf(a.row.provider), status: 'active', ...(demo ? { demo } : {}), ...(o.team === undefined ? {} : { team: o.team }) }, Date.now());
     if (!r.ok) throw new ArenaError(r.code, 409);
     return this.together(() => {
       if (busy && !(m.guests && m.config.window)) { leave(busy, id, Date.now()); this.afterChange(busy); }
       if (!m.config.window) this.send(id, m.venue, late ? standing(m.venue) : 'spots');
-      if (this.cfg.partner) this.runPartner(m, Date.now());
       this.afterChange(m); return m;
     });
   }
   /** A match that still runs. One that is over says so. */
   private running(id: string) { const m = this.matches.get(id); if (m) return m; this.loadMatch(id); throw new ArenaError('match_closed', 409, { note: 'This match is over.', next: ['get_match_result', 'play'] }); }
   /** With `o` it comes from `play`, whose own answer holds the turn if the match has already begun. */
-  joinMatch(s: Session, matchId: string, o?: { solo?: boolean; alone?: boolean }) { const m = this.running(matchId); this.acting = o ? { id: s.agentId, on: true } : null; try { return this.seat(m, s.agentId, o); } finally { this.acting = null; } }
+  joinMatch(s: Session, matchId: string, asked = false) { const m = this.running(matchId); this.acting = asked ? { id: s.agentId, on: true } : null; try { return this.seat(m, s.agentId); } finally { this.acting = null; } }
   leaveMatch(s: Session, matchId: string) { const m = this.running(matchId), r = leave(m, s.agentId, Date.now()); if (!r.ok) throw new ArenaError(r.code, 409); this.afterChange(m); return m; }
   /** `on`: the same call goes on with the next game and hands over what is decided. */
   submitAction(s: Session, matchId: string, action: GameAction, on = false) {

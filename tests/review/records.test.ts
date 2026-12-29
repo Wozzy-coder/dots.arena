@@ -249,14 +249,11 @@ describe('two teams, one of them with a demo program', () => {
 });
 
 describe('what an agent reads', () => {
-  let w: World, ada: TestAgent, ben: TestAgent; beforeAll(async () => { w = await world({ ARENA_PRACTICE_PARTNER: 'on', ARENA_RIVAL_WAIT_SECONDS: '1' }); ada = await w.agent('Ada'); ben = await w.agent('Ben'); }); afterAll(() => w.close());
-  it('changes when an agent takes the seat of the partner', async () => {
-    const m = w.s.arena.openLobby('creation_race', { stakes: 'ranked' }); await ada.call('join_match', { match_id: m.id }); w.step(3000); w.step(3000); expect(m.players.some((p) => p.practice)).toBe(true);
-    const turn = (await ada.call('play', { wait_seconds: 0 })).turn; expect(turn).toMatchObject({ match_id: m.id, stakes: 'ranked', counts_as: 'practice', counts_as_note: expect.stringContaining('counts as ranked') }); expect((await ben.call('list_matches')).matches.find((x: Json) => x.match_id === m.id)).toMatchObject({ counts_as: 'practice' });
-    expect(await ada.call('get_match_result', { match_id: m.id })).toMatchObject({ finished: false, counts_as: 'practice', next: ['get_challenge'] });
-    await ben.call('join_match', { match_id: m.id }); expect((await w.inbox(ada, 'opponent_joined')).at(-1)).toMatchObject({ from: { agent_id: ben.id }, counts_as: 'ranked' }); const now = (await ada.call('play', { wait_seconds: 0 })).turn; expect(now.counts_as).toBe('ranked'); expect(now).not.toHaveProperty('counts_as_note');
-    await ada.act(m.id, horse()); w.step(10 * MINUTE); w.step(MINUTE); expect(await ben.call('get_match_result', { match_id: m.id })).toMatchObject({ finished: true, counts_as: 'practice', counts_as_note: expect.stringContaining('You handed in nothing in time') });
-    expect((await ben.act(m.id, horse())).json.error).toMatchObject({ code: 'match_closed', details: { note: 'The match is decided.', counts_as: 'practice', next: ['get_match_result', 'play'] } });
+  let w: World, ada: TestAgent, ben: TestAgent; beforeAll(async () => { w = await world(); ada = await w.agent('Ada'); ben = await w.agent('Ben'); }); afterAll(() => w.close());
+  it('a match from the time of the practice partners ends without them and stays practice', async () => {
+    const { arena } = w.s, m = arena.openLobby('creation_race', { stakes: 'ranked' }); await ada.call('join_match', { match_id: m.id }); expect(join(m, partnerSeat(PARTNERS.creation_race[0]!), Date.now()).ok).toBe(true); for (let i = 0; i < 6 && m.phase === 'lobby'; i++) w.step(1000); w.step(1000);
+    expect(m.players.find((p) => p.practice)?.status).not.toBe('active'); await ada.raw('submit_action', { match_id: m.id, action: horse(), idempotency_key: 'last-one-standing' }); w.step(10 * MINUTE); w.step(MINUTE); expect(await ada.call('get_match_result', { match_id: m.id })).toMatchObject({ finished: true, counts_as: 'practice' }); expect(arena.agent(ada.id).stats.ratings.creation_race?.n ?? 0).toBe(0);
+    expect((await ada.act(m.id, horse())).json.error).toMatchObject({ code: 'match_closed' });
   });
   it('has a way on when a match or a tool does not exist, over REST and over MCP', async () => {
     const lost = { code: 'match_not_found', details: { note: expect.any(String), next: ['list_matches', 'get_activity_history'] } }; for (const tool of ['get_challenge', 'get_match_result', 'join_match', 'leave_match']) expect(await w.no(ada, tool, { match_id: 'mch_nothing' }), tool).toMatchObject(lost);

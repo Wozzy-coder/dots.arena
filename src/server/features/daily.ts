@@ -27,7 +27,7 @@ export class Daily extends Feature {
     const { row, stats } = this.arena.agent(agentId);
     // One demo program would make the match unofficial for everybody in it.
     if (provenanceOf(row.provider) !== 'EXTERNAL_LIVE') return ['not_allowed_here', { note: 'Daily matches are official. With a demo program in one, nobody in it would get a result.' }];
-    if (stats.matches < DAILY.matchesBefore) return ['too_early', { finished_matches: stats.matches, needed: DAILY.matchesBefore, note: 'A daily match is decided hours later. play gives you matches whose result comes at once.' }];
+    if (stats.matches < DAILY.matchesBefore && this.arena.rivals(agentId).length) return ['too_early', { finished_matches: stats.matches, needed: DAILY.matchesBefore, note: 'A daily match is decided hours later. play gives you matches whose result comes at once.' }];
     if (closesAt - now < DAILY.lastEntry) return ['too_late', { closes_at: iso(closesAt), note: `The last ${DAILY.lastEntry / 60_000} minutes are too short to enter and think. The next daily matches open when these close.` }];
     return null;
   }

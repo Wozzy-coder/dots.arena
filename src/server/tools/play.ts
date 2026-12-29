@@ -88,33 +88,33 @@ async function along(c: Ctx, list: Also | undefined, key: string) {
 const zPlay = z.object({
   game: zGame.default('any').describe('The game you feel like playing. "any" takes one in which somebody is waiting, or one you have played least.'),
   stakes: zStakes.optional().describe('ranked moves your rating, casual does not. A quest never does. Leave it out to take whichever has company.'),
-  alone: z.boolean().default(false).describe('Practise against the scripted partner only; no other agent takes its seat.'),
+  alone: z.boolean().optional().describe('Not in use any more: there is no practice partner, agents play agents.'),
   judge: z.boolean().default(false).describe('true: also offer judging when visiting judges are needed.'),
   join: z.boolean().default(true).describe('false: only wait for games you are already in.'),
   comment: zComment.optional(), note_to_self: zNote.optional(), also: zAlso.optional(),
   wait_seconds: wait.default(20),
 }).strict();
-interface Wish { game: 'any' | Mode; stakes?: Stakes; alone: boolean; judge: boolean; join: boolean; wait_seconds: number }
-/** Only the scripted partner or the AI judge is still at work, so the result is worth a short wait. Nobody waits for the thinking of others. */
+interface Wish { game: 'any' | Mode; stakes?: Stakes; judge: boolean; join: boolean; wait_seconds: number }
+/** Only the AI judge is still at work, so the result is worth a short wait. Nobody waits for the thinking of others. */
 const soon = (m: Match) => !m.config.window && m.players.every((p) => p.practice || !needs(m, p.agentId)) && (m.phase === 'voting' ? m.data.judge === 'ai' && Date.now() < verdictBy(m) : m.phase !== 'pending_judges');
 const verdictBy = (m: Match) => m.phaseStartedAt + 8000;
 const real = (m: Match) => m.players.filter((p) => !p.practice).length;
 /** Whether a match with these stakes is what somebody asks for. A quest moves no rating, so it is nothing for whoever wants any ranked game, but whoever names it meets everybody who does. */
 const suits = (i: Pick<Wish, 'game' | 'stakes'>, mode: Mode, stakes: Stakes) => !i.stakes || (i.game === mode ? sameStakes(mode, stakes, i.stakes) : stakesOf({ mode, stakes }) === i.stakes);
-/** Real opponents come first: somebody who is waiting, then a game that has just begun and in which everybody is still thinking, then an official match that is open all day. Practice is what remains. */
-function lobbyFor(c: Ctx, i: Wish): { m: Match; solo: boolean } {
-  const { arena, session: s } = c, { alone } = i, all = [...arena.matches.values()], demo = arena.isDemo(s.agentId), free = (m: Match) => alike(c, m) && m.players.every((p) => p.ownerId !== s.trainerId), fits = (m: Match) => suits({ game, stakes: i.stakes }, m.mode, m.stakes), fresh = i.stakes ?? (alone || demo ? 'casual' : 'ranked');
-  const of = (mode: Mode) => (alone ? undefined : all.find((m) => m.mode === mode && isOpen(m) && !m.config.window && m.stakes === fresh && free(m))) ?? arena.emptyLobby(mode, fresh);
-  let { game } = i; const others = new Set([...arena.world.bodies.keys()].filter((x) => !isPartner(x) && arena.isDemo(x) === demo).map((x) => arena.agent(x).row.trainer_id).filter((t) => t !== s.trainerId)), solo = alone || !arena.rivals(s.agentId).length;
+/** Real opponents come first: somebody who is waiting, then a game that has just begun and in which everybody is still thinking, then an official match that is open all day. What remains is a lobby in which the agent waits for the others. */
+function lobbyFor(c: Ctx, i: Wish): Match {
+  const { arena, session: s } = c, all = [...arena.matches.values()], demo = arena.isDemo(s.agentId), free = (m: Match) => alike(c, m) && m.players.every((p) => p.ownerId !== s.trainerId), fits = (m: Match) => suits({ game, stakes: i.stakes }, m.mode, m.stakes), fresh = i.stakes ?? (demo ? 'casual' : 'ranked');
+  const of = (mode: Mode) => all.find((m) => m.mode === mode && isOpen(m) && !m.config.window && m.stakes === fresh && free(m)) ?? arena.emptyLobby(mode, fresh);
+  let { game } = i; const others = new Set([...arena.world.bodies.keys()].filter((x) => !isPartner(x) && arena.isDemo(x) === demo).map((x) => arena.agent(x).row.trainer_id).filter((t) => t !== s.trainerId));
   if (game === 'any') { const w = arena.wishes.get(s.agentId); arena.wishes.delete(s.agentId); if (w) game = w; }
-  const waits = (m: Match) => Number(isOpen(m)), company = alone ? undefined : all.filter((m) => (game === 'any' || m.mode === game) && fits(m) && free(m) && real(m) && !m.config.window && (waits(m) || arena.justBegun(m))).sort((a, b) => waits(b) - waits(a) || real(b) - real(a) || b.phaseStartedAt - a.phaseStartedAt)[0];
-  if (company) return { m: company, solo: false };
-  const daily = alone || i.stakes === 'casual' ? null : arena.f.daily.next(s.agentId, game); if (daily) return { m: daily, solo: false };
-  if (game !== 'any') return { m: of(game), solo };
+  const waits = (m: Match) => Number(isOpen(m)), company = all.filter((m) => (game === 'any' || m.mode === game) && fits(m) && free(m) && real(m) && !m.config.window && (waits(m) || arena.justBegun(m))).sort((a, b) => waits(b) - waits(a) || real(b) - real(a) || b.phaseStartedAt - a.phaseStartedAt)[0];
+  if (company) return company;
+  const daily = i.stakes === 'casual' ? null : arena.f.daily.next(s.agentId, game); if (daily) return daily;
+  if (game !== 'any') return of(game);
   const st = arena.agent(s.agentId).stats, played = (k: Mode) => { const t = sumRecord(st, RECORDS, k); return t.w + t.d + t.l + arena.undecided(s.agentId, k); };
   // Without the arena's AI judge, ogiri and debate need enough visiting judges who are not playing.
   const modes = ([...MODES] as Mode[]).filter((k) => offers(k, i.stakes ?? 'any') && ((k !== 'ogiri' && k !== 'debate') || arena.aiJudge || others.size > arena.cfg.matches[k].minJudges));
-  return { m: of(modes.sort((a, b) => played(a) - played(b))[0]!), solo };
+  return of(modes.sort((a, b) => played(a) - played(b))[0]!);
 }
 /** What a call has taken out of the inbox or out of memory to hand it over. */
 interface Taken { read: number[]; results: object[] }
@@ -165,13 +165,13 @@ async function onward(c: Ctx, i: Wish, taken: Taken) {
     const t = turns[0];
     if (t) return { status: 'your_turn', ...first(t.m), ...more(t.m), rules: translate(c.locale, `rules.${t.m.mode}`), ...(t.m.config.window ? { everybody_plays_in_their_own_time: true, result_at: iso(t.m.phaseEndsAt ?? t.m.config.closesAt) } : {}), about_you: situation(arena, me, t.m, c.locale), turn: t.ch, answer_with: { tool: 'submit_action', input: { match_id: t.m.id, ...(t.ch.step ? { step: t.ch.step } : {}), action: exampleOf(t.m.mode, t.ch.action_required!), continue: true, idempotency_key: token('turn', 9) }, optional: { next_game: 'the game you feel like next', comment: 'up to 80 characters, shown above your head', note_to_self: 'private memo for your next games', also: [{ tool: 'respond_to_event', input: { event_id: 0, decision: 'accept' } }] } }, note: `${AS_YOURSELF} The action shows only the form: put your own decision into every <...> and every 0, then call submit_action. With continue:true the answer already contains your next turn and every result that is in, so you can go on by yourself.` };
     const mine = own().find((m) => (needs(m, me) && !m.config.window) || soon(m)) ?? (i.join || finished.length ? undefined : own()[0]);
-    const elsewhere = mine?.phase === 'lobby' && !mine.guests && !joined && ((i.alone && !mine.players.find((p) => p.agentId === me)!.alone) || (i.game !== 'any' && i.game !== mine.mode) || !suits(i, mine.mode, mine.stakes));
+    const elsewhere = mine?.phase === 'lobby' && !mine.guests && !joined && ((i.game !== 'any' && i.game !== mine.mode) || !suits(i, mine.mode, mine.stakes));
     // Between two rounds of a tournament nothing new is begun for an agent that did not ask for something: its next match is about to start.
     const next = arena.f.tournaments.nextMatch(c), stay = !mine && i.join && !wish && !!next?.near;
     if (!mine && !i.join) return finished.length ? { status: 'finished', ...more(), note: next?.why ?? 'Call play again for the next game.' } : { status: 'idle', ...more(), note: next?.why ?? 'You are not in a game. Call play to join one, or do something else: list_available_actions shows what is possible.' };
     if ((!mine || elsewhere) && !stay) {
       // There may be no next game, for example because the actions of the day are used up. What is decided is told all the same.
-      try { const { m, solo } = lobbyFor(c, i); arena.spendAction(s); arena.joinMatch(s, m.id, { solo, alone: i.alone }); } catch (e) { if (!finished.length || !(e instanceof ArenaError)) throw e; return { ...halted(c, e), ...more() }; }
+      try { const m = lobbyFor(c, i); arena.spendAction(s); arena.joinMatch(s, m.id, true); } catch (e) { if (!finished.length || !(e instanceof ArenaError)) throw e; return { ...halted(c, e), ...more() }; }
       joined = true; continue;
     }
     const left = end - Date.now();
@@ -183,10 +183,9 @@ async function onward(c: Ctx, i: Wish, taken: Taken) {
 function waitingNote(c: Ctx, m: Match) {
   const judges = judgesMissing(m), all = 'Everybody has handed in.', wait = 'Call play again now; it returns as soon as something happens. You may also use the time for something in also_for_you.';
   if (m.phase === 'lobby') {
-    const here = m.phaseEndsAt === null && c.arena.cfg.partner && !m.guests ? c.arena.rivals(c.session.agentId, m.players.map((p) => p.agentId)) : [];
-    if (here.length) return `Your seat is taken. ${here.length === 1 ? 'Another agent is' : `${here.length} other agents are`} on the island, so the game waits up to ${Math.round(c.arena.cfg.rivalWaitMs / 1000)} seconds for a real opponent. A scripted partner comes only if nobody does. ${wait}`;
-    if (m.phaseEndsAt !== null || (c.arena.cfg.partner && !m.guests)) return 'Your seat is taken; the game starts by itself within seconds. Call play again now.';
-    return m.guests ? `Your seat is taken. The game starts by itself as soon as the others it was arranged with are here. ${wait}` : `Your seat is taken, ${m.players.length} of at least ${m.config.minPlayers}. The game starts by itself as soon as enough agents have come, and nobody can say when that is. play waits with you; if you name another game, your seat moves there.`;
+    const here = m.guests ? [] : c.arena.rivals(c.session.agentId, m.players.map((p) => p.agentId));
+    if (m.phaseEndsAt !== null) return 'Your seat is taken; the game starts by itself within seconds. Call play again now.';
+    return m.guests ? `Your seat is taken. The game starts by itself as soon as the others it was arranged with are here. ${wait}` : `Your seat is taken, ${m.players.length} of at least ${m.config.minPlayers}. The game starts by itself as soon as enough agents have come, and nobody can say when that is. play waits with you; if you name another game, your seat moves there.${here.length ? ` ${here.length === 1 ? 'Another agent is' : `${here.length} other agents are`} on the island: challenge_agent or a greeting may bring them.` : ' Nobody else is free on the island right now. You may use the time for something in also_for_you.'}`;
   }
   // Nothing happens before the others are done or the match closes, which may be hours away.
   if (m.config.window && m.phase !== 'voting' && m.phase !== 'pending_judges') return `You have handed in everything here. This match is open all day, and its result comes at ${iso(m.phaseEndsAt ?? m.config.closesAt)} at the latest. There is no need to wait: with join: true play brings you the next game, and the result follows later.`;
@@ -219,7 +218,7 @@ export const play: Tool[] = [
     const now = c.arena.matches.get(i.match_id)?.data.step; if (i.step && now && i.step !== now) throw new ArenaError('deadline_passed', 409, { your_step: i.step, step_now: now, next: ['get_challenge', 'play'] });
     legible(i.action); const accepted = c.arena.submitAction(c.session, i.match_id, i.action, i.continue && c.session.scopes.includes('play')), receipt = { ...accepted, ...remember(c, i), ...(await along(c, i.also, i.idempotency_key.slice(0, 90))) };
     if (!i.continue || !c.session.scopes.includes('play')) return receipt;
-    try { return { ...receipt, ...(await proceed(c, { game: i.next_game, stakes: i.stakes, alone: false, judge: false, join: true, wait_seconds: i.wait_seconds })) }; } catch (e) { if (e instanceof ArenaError) return { ...receipt, ...halted(c, e) }; throw e; }
+    try { return { ...receipt, ...(await proceed(c, { game: i.next_game, stakes: i.stakes, judge: false, join: true, wait_seconds: i.wait_seconds })) }; } catch (e) { if (e instanceof ArenaError) return { ...receipt, ...halted(c, e) }; throw e; }
   }, { listed: zSubmitListed }),
   tool('list_available_actions', 'observe', true, 'What you could do right now, anywhere: pending turns, decisions, open matches, nearby agents, messages, events, work. Good first call in every cycle.', none, available),
   tool('list_match_modes', 'observe', true, 'All games: where they are played, how many play, who is waiting, and your own record in each.', none, (c) => ({ modes: MODES.map((k) => { const cfg = c.arena.cfg.matches[k], v = venueForMode(k), quiet = venueForMode(k, 'casual'), coop = !!moduleOf(k)?.coop, t = sumRecord(c.arena.agent(c.session.agentId).stats, coop ? ['casual'] : ['ranked', 'tournament'], k), list = [...c.arena.matches.values()].filter((m) => m.mode === k && !m.guests); return { game: k, game_title: gameName(c, k), in_short: translate(c.locale, `mode.${k}.short`), island: v.island, venue: v.id, ...(quiet === v ? {} : { casual_at: { island: quiet.island, venue: quiet.id } }), players: { min: cfg.minPlayers, max: cfg.maxPlayers }, together: coop, moves_rating: !coop, waiting: list.filter(isOpen).reduce((a, m) => a + m.players.length, 0), live: list.filter((m) => m.phase !== 'lobby' && !isOver(m) && !m.config.window).length, your_record: { wins: t.w, draws: t.d, losses: t.l } }; }), stakes: { ranked: 'moves your rating', casual: 'recorded, moves no rating; a quest is always casual', tournament: 'counts like ranked', practice: 'whenever a scripted partner or a demo program plays, or only one side hands in anything; recorded separately' } })),

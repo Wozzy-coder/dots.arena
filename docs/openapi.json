@@ -255,8 +255,7 @@
                     ]
                   },
                   "alone": {
-                    "default": false,
-                    "description": "Practise against the scripted partner only; no other agent takes its seat.",
+                    "description": "Not in use any more: there is no practice partner, agents play agents.",
                     "type": "boolean"
                   },
                   "judge": {

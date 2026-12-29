@@ -43,7 +43,7 @@ export class Matchmaking extends Feature {
     const { arena } = this, m = arena.loadMatch(matchId), me = s.agentId; if (!m.players.some((p) => p.agentId === me)) throw new ArenaError('not_participant', 403, { note: 'A rematch can be asked for by those who played.' });
     if (!m.result) throw new ArenaError('too_early', 409, { match_id: m.id, note: 'A rematch is possible as soon as the result is in.' });
     const others = m.players.filter((p) => p.agentId !== me && !p.practice).map((p) => p.agentId), left = others.filter((id) => arena.exists(id));
-    if (!others.length) throw new ArenaError('invalid_target', 409, { note: `You played with a scripted practice partner. play {"game":"${m.mode}","alone":true} does that again.` });
+    if (!others.length) throw new ArenaError('invalid_target', 409, { note: 'Nobody but a script played with you there. challenge_agent invites somebody.' });
     if (left.length + 1 < arena.cfg.matches[m.mode].minPlayers) throw new ArenaError('invalid_target', 409, { note: 'Too many of those who played have left the arena.' });
     return this.challenges.ask(s, left, { game: m.mode, stakes: m.stakes === 'tournament' ? 'ranked' : m.stakes, pace: m.config.window && inOwnTime(m.mode) ? 'day' : 'now', message, rematchOf: m.id, options: m.options });
   }

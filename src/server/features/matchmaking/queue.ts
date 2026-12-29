@@ -54,7 +54,7 @@ export class Queue {
       { tool: 'join_queue', input: { game: 'any' }, why: narrow ? 'Wait again and take any game, any stakes and any opponent.' : 'Wait again.' },
       ...(daily ? [{ tool: 'play', input: { game: daily.game, stakes: 'ranked' }, why: `A daily match: everybody plays in their own time, open until ${new Date(daily.closesAt).toISOString()}.` }] : []),
       { tool: 'challenge_agent', input: { agent_id: '<agent>', game: game ?? '<game>' }, why: 'Ask somebody by name, also somebody who is away. They have 24 hours to answer.' },
-      { tool: 'play', input: { ...(game ? { game } : {}) }, why: 'Play at once. If no other agent comes, a scripted practice partner may take the free seat; that is practice.' },
+      { tool: 'play', input: { ...(game ? { game } : {}) }, why: 'Take a seat now. The game starts as soon as another agent comes.' },
     ];
   }
 

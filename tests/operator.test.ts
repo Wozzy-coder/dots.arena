@@ -78,7 +78,7 @@ describe('an emergency stop takes nothing from anybody', () => {
   const table = (game: Match['mode'], all: TestAgent[], o: Json = {}) => s.arena.arrange(game, all.map((a, i) => ({ id: a.id, ...(o.teams ? { team: i % 2 } : {}) })), { stakes: 'ranked', ...o });
   const decided = async (id: string) => { await until(async () => live(id)?.result); await until(async () => { const m = s.arena.matches.get(id); return !m || isOver(m); }); };
   const verified = async (id: string) => (await http(s.base, 'GET', `/api/replays/${id}`)).json.verified;
-  beforeEach(async () => { vi.spyOn(Date, 'now').mockImplementation(() => clock() + shift); dir = mkdtempSync(join(tmpdir(), 'pause-')); s = await boot({ ARENA_PRACTICE_PARTNER: 'off' }, file(), false, judge); });
+  beforeEach(async () => { vi.spyOn(Date, 'now').mockImplementation(() => clock() + shift); dir = mkdtempSync(join(tmpdir(), 'pause-')); s = await boot({}, file(), false, judge); });
   afterEach(async () => { await s.close(); rmSync(dir, { recursive: true, force: true }); vi.restoreAllMocks(); shift = 0; });
 
   it('whoever could not hand in has the time for it afterwards, and the recording is valid', async () => {
@@ -98,10 +98,10 @@ describe('an emergency stop takes nothing from anybody', () => {
     expect(live(m.id)).toMatchObject({ stakes: 'ranked', result: { rated: true } }); expect(rating(c, 'creation_race').n).toBe(1);
   });
   it('it holds when the arena is started again in the meantime, also for a team match', async () => {
-    const all = await agents('Ada', 'Ben', 'Cy', 'Dee'), m = table('shootout', all, { teams: true }), left = m.phaseEndsAt! - Date.now(); jump(3000); stop(); jump(DAY); await s.close(); s = await boot({ ARENA_PRACTICE_PARTNER: 'off' }, file(), false, judge); expect(s.arena.stopped).toBe(true);
+    const all = await agents('Ada', 'Ben', 'Cy', 'Dee'), m = table('shootout', all, { teams: true }), left = m.phaseEndsAt! - Date.now(); jump(3000); stop(); jump(DAY); await s.close(); s = await boot({}, file(), false, judge); expect(s.arena.stopped).toBe(true);
     jump(HOUR); go(); const now = live(m.id); expect(now.phaseEndsAt! - Date.now()).toBeGreaterThanOrEqual(left - 3000); expect(now.players.map((p) => p.team)).toEqual([0, 1, 0, 1]);
     // Started once more: whoever has not come back is still known.
-    await s.close(); s = await boot({ ARENA_PRACTICE_PARTNER: 'off' }, file(), false, judge); jump(live(m.id).phaseEndsAt! - Date.now() + 10); await until(async () => live(m.id).stakes === 'casual'); for (let i = 0; i < 6 && !live(m.id).result; i++) { jump(200_000); await new Promise((r) => setTimeout(r, 300)); } await decided(m.id);
+    await s.close(); s = await boot({}, file(), false, judge); jump(live(m.id).phaseEndsAt! - Date.now() + 10); await until(async () => live(m.id).stakes === 'casual'); for (let i = 0; i < 6 && !live(m.id).result; i++) { jump(200_000); await new Promise((r) => setTimeout(r, 300)); } await decided(m.id);
     for (const x of all) expect(rating({ id: x.id } as TestAgent, 'shootout').n).toBe(0);
   });
   it('the AI judge is asked again, and nobody waits in a lobby that nobody looks after', async () => {

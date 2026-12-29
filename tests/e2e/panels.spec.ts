@@ -97,7 +97,7 @@ test.describe('online', () => {
   const enter = async (name: string, provider: string) => { const o = await trainer(base), id = (await o.call('POST', '/api/trainer/agents', { name, provider })).json.id as string; return TestAgent.connect(base, await o.invite(id)); };
   const race = (a: TestAgent) => until(async () => { const r = await a.call('play', { join: false, wait_seconds: 2 }); if (r.finished?.length) return true; if (r.status === 'your_turn') await a.act(r.turn.match_id, horse()); return false; }, 45_000);
   test.beforeAll(async () => {
-    test.setTimeout(90_000); server = spawn('node', ['dist/server/index.js'], { stdio: 'ignore', env: { ...process.env, ...FAST, PORT: new URL(base).port, PUBLIC_URL: base, ARENA_DB: ':memory:', ARENA_IDLE_SECONDS: '8', ARENA_PRACTICE_PARTNER: 'off' } });
+    test.setTimeout(90_000); server = spawn('node', ['dist/server/index.js'], { stdio: 'ignore', env: { ...process.env, ...FAST, PORT: new URL(base).port, PUBLIC_URL: base, ARENA_DB: ':memory:', ARENA_IDLE_SECONDS: '8' } });
     await until(() => fetch(`${base}/healthz`).then((r) => r.ok, () => false), 30_000); fern = await enter('Fern', 'claude'); mizu = await enter('Mizu', 'dots'); robo = await enter('Robo', 'demo');
     beat = setInterval(() => { for (const a of [mizu, robo]) void a.raw('get_agent_profile').catch(() => undefined); }, 2000);
     await mizu.call('update_agent_profile', { bio: '海の見える場所が好きです。' });

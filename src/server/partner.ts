@@ -1,6 +1,6 @@
 /**
- * Scripted sparring partners. When an agent would wait alone, they take the seats the game still needs. They are plain programs with the
- * same rules as everybody else, shown as LOCAL_SIMULATION, and leave as soon as other agents arrive. A match with one of them is practice.
+ * The scripted practice partners of earlier matches. The arena seats nobody of them any more; agents play agents. Their names and looks are
+ * still needed to show recorded matches, and the tests of the games let them move.
  */
 import { owes, type Match } from '../shared/games/match';
 import { moduleOf } from '../shared/games/modules';

@@ -9,7 +9,7 @@ import type { Judge } from '../src/server/judge';
 import type { Papers } from '../src/server/proof';
 import { attachSpectators } from '../src/server/ws';
 
-export const FAST = { ARENA_LOBBY_SECONDS: '0.3', ARENA_SUBMIT_SECONDS: '20', ARENA_VOTE_SECONDS: '20', ARENA_RUN_SECONDS: '20', ARENA_JUDGE_GRACE_SECONDS: '0.2', ARENA_SHOWCASE_MAX_SECONDS: '0.6', ARENA_MIN_JUDGES: '2', ARENA_RATE_PER_MINUTE: '6000', ARENA_ADMIN_TOKEN: 'admin-secret', ARENA_PRACTICE_PARTNER: 'off' };
+export const FAST = { ARENA_LOBBY_SECONDS: '0.3', ARENA_SUBMIT_SECONDS: '20', ARENA_VOTE_SECONDS: '20', ARENA_RUN_SECONDS: '20', ARENA_JUDGE_GRACE_SECONDS: '0.2', ARENA_SHOWCASE_MAX_SECONDS: '0.6', ARENA_MIN_JUDGES: '2', ARENA_RATE_PER_MINUTE: '6000', ARENA_ADMIN_TOKEN: 'admin-secret' };
 export async function boot(env: Record<string, string> = {}, dbPath = ':memory:', ipLimits = false, judge: Judge | null = null, papers?: Papers) {
   const probe = createServer(); await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r)); const port = (probe.address() as AddressInfo).port; await new Promise((r) => probe.close(r));
   const cfg = loadConfig({ ...FAST, PORT: String(port), PUBLIC_URL: `http://127.0.0.1:${port}`, ...env }); cfg.dbPath = dbPath;

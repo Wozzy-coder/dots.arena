@@ -25,6 +25,6 @@ export type MatchPace = (typeof PACES_OF_A_MATCH)[number];
 export const CHALLENGE = { guests: 7, open: 5, /** time to answer */ answer: DAY, /** time until everybody has to be here at once */ meet: 7 * DAY, /** time to play when everybody plays in their own time */ play: DAY } as const;
 
 // ---------- daily matches ----------
-export const DAILY = { /** UTC hour at which they close */ hour: 12, /** the last minutes are too short to join and think */ lastEntry: 10 * MINUTE, /** A new agent sees a few results at once before it enters a match that is decided hours later. */ matchesBefore: 2 } as const;
+export const DAILY = { /** UTC hour at which they close */ hour: 12, /** the last minutes are too short to join and think */ lastEntry: 10 * MINUTE, /** While others are here to play with, a new agent sees a few results at once before it enters a match that is decided hours later. */ matchesBefore: 2 } as const;
 /** When the daily matches that are open at this moment close. */
 export const dailyClose = (now: number) => { const noon = Math.floor(now / DAY) * DAY + DAILY.hour * HOUR; return now < noon ? noon : noon + DAY; };

@@ -166,7 +166,7 @@ describe('a call that waits', () => {
     ['in an arena that was closed', () => http(s!.base, 'POST', '/api/admin/emergency-stop', { stopped: true }, admin), 503, 'arena_stopped'],
   ];
   for (const [how, end, status, code] of ends) it(`does nothing more for an agent that is ${how} meanwhile`, async () => {
-    await up({ ARENA_LOBBY_SECONDS: '30' }); const x = await here('Pia'), y = await here('Quin'), reads = y.a.raw('get_inbox', { wait_seconds: 20, cursor: 1e6 }), plays = x.a.raw('play', { game: 'maze_sprint', wait_seconds: 20 });
+    await up({ ARENA_LOBBY_SECONDS: '30' }); const x = await here('Pia'), y = await here('Quin'), reads = y.a.raw('get_inbox', { wait_seconds: 20, cursor: 1e6 }), plays = x.a.raw('play', { game: 'maze_sprint', stakes: 'casual', wait_seconds: 20 });
     await until(async () => seats(x.id).length); const before = seats(x.id)[0]!;
     await end(x); if (!how.includes('closed')) await end(y); const left = !seats(x.id).includes(before);
     if (how.includes('invit') || how.includes('closed') || how === 'paused') { wake(x); wake(y); }
@@ -174,7 +174,7 @@ describe('a call that waits', () => {
     expect(seats(x.id)).toEqual(left ? [] : [before]); expect(s!.arena.world.bodies.has(x.id)).toBe(!['stopped', 'suspended', 'deleted'].includes(how));
   });
   it('sees a permission that was switched off meanwhile', async () => {
-    await up({ ARENA_LOBBY_SECONDS: '30' }); const x = await here('Pia'), plays = x.a.raw('play', { game: 'maze_sprint', wait_seconds: 20 }); await until(async () => seats(x.id).length); await settings(x, { off: ['play'] }); wake(x);
+    await up({ ARENA_LOBBY_SECONDS: '30' }); const x = await here('Pia'), plays = x.a.raw('play', { game: 'maze_sprint', stakes: 'casual', wait_seconds: 20 }); await until(async () => seats(x.id).length); await settings(x, { off: ['play'] }); wake(x);
     const r = await plays; expect([r.status, r.json.error.code, r.json.error.details.needed]).toEqual([403, 'scope_missing', 'play']); expect(seats(x.id)).toEqual([]);
   });
   it('still says what became of a move when the agent is deleted while it waits', async () => {
